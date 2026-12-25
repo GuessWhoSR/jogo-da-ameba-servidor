@@ -1,166 +1,97 @@
-# Jogo da Ameba — servidor relay
+# Jogo da Ameba — versão standalone (Render)
 
-Servidor WebSocket enxuto para o modo cooperativo do Jogo da Ameba.
+O jogo completo num serviço Node só, pronto pra hospedar no Render:
+cliente (HTML/JS/CSS), ações do jogo (progresso por código fixo,
+ranking, lista de salas públicas, Modo Aberto) e o relay rápido do
+coop (WebSocket na mesma origem, salas por código de 5 caracteres,
+até 4 jogadores, snapshots a ~20/s e inputs a ~30/s, ping visível).
 
-Hoje o anfitrião simula a partida no próprio celular e o convidado recebe o
-estado por polling lento, o que causa lag para quem entra. Este servidor é a
-primeira versão externa: um **relay rápido**. Anfitrião e convidados conectam
-aqui, entram numa sala por código, e o servidor só repassa mensagens:
+## Por que esta versão existe
 
-- convidado → anfitrião: inputs (joystick, impulso, habilidades);
-- anfitrião → convidados: snapshots e eventos da partida.
+O link público do Muse recusa sincronizar quando o jogo contém
+conexão externa — foi o que bloqueou a v22. Então a versão que usa o
+servidor rápido mora fora da plataforma: aqui. O jogo no Muse
+continua existindo e sincronizável, sem conexão externa; esta pasta é
+a cópia que roda no Render, na Virgínia, perto dos jogadores.
 
-Ele **não** simula o jogo, não tem banco de dados e não guarda progresso.
-É só presença de salas + repasse com o mínimo de latência.
+## Como funciona por dentro
 
-Hospedagem alvo: **Render, região Virginia (US East), plano free**.
-Não há região no Brasil no Render; Virginia é a mais perto. Ping esperado do
-Brasil: ~110–125 ms. Bem melhor que o esquema atual, mas não é zero lag.
-No plano free o serviço hiberna após ~15 minutos sem tráfego e leva cerca de
-1 minuto para acordar — abrir `https://<nome>.onrender.com/health` antes de
-jogar acorda ele.
+- `client/src/` — o jogo (copiado do Space por
+  `scripts/sincronizar-do-space.mjs`, com poucos ajustes: sem SDK da
+  plataforma, identidade e cópia do progresso salvas no navegador,
+  relay WebSocket real em `relay.ts`, ações via `POST /actions`).
+- `server/src/actions.ts` + `schema.ts` — as mesmas ações do Space,
+  sem alteração de regra: progresso, talentos, loja, ranking, salas,
+  lista pública e Modo Aberto (placa de até 30) funcionam igual.
+- `server/src/db.ts` — banco em memória com persistência em
+  `data/db.json` (progresso + ranking). Salas e placa pública vivem
+  só na memória: se o servidor reiniciar, as salas fecham (os
+  jogadores criam outra) e a placa recomeça.
+- `server/server.mjs` — HTTP (jogo + `/actions` + `/health`) e o
+  relay WebSocket em `/ws`, reaproveitando o protocolo já testado do
+  servidor relay original.
+- `build.mjs` — esbuild (cliente e servidor) + Tailwind v4.
 
-## Como rodar local
+## Rodar local
 
-Requer Node.js 20 ou mais novo (LTS atual: 24).
+Requer Node.js 20 ou mais novo.
 
 ```bash
-cd jogo-da-ameba-servidor
+cd jogo-da-ameba-render
 npm install
-npm start          # sobe na porta 10000 (ou $PORT)
-npm test           # sobe o servidor numa porta de teste e roda os clientes simulados
+npm run build
+npm start          # http://localhost:10000
+npm test           # teste de integração (sobe o serviço e joga coop simulado)
 ```
-
-Saúde: `GET http://localhost:10000/health` → `{"ok":true,"rooms":0,"uptime":...}`
-
-## Protocolo
-
-WebSocket com mensagens JSON pequenas. Toda mensagem tem o campo `t` (tipo).
-Conexão aceita de qualquer origem (o cliente roda no link público e no app).
-Sem autenticação nesta versão: quem tem o código da sala entra.
-
-Ao conectar, o servidor manda:
-
-```json
-{"t":"hello","id":7,"serverTs":1735689600000}
-```
-
-### Criar sala (anfitrião)
-
-Cliente → servidor (código opcional; sem código, o servidor gera um):
-
-```json
-{"t":"create","name":"Julio"}
-{"t":"create","name":"Julio","code":"ABC23"}
-```
-
-Servidor → anfitrião:
-
-```json
-{"t":"room_created","code":"K7QX2","you":{"id":7,"name":"Julio","host":true},
- "players":[{"id":7,"name":"Julio","host":true}]}
-```
-
-Códigos têm 5 caracteres sem ambíguos (sem `0/O`, `1/I/L`):
-`ABCDEFGHJKMNPQRSTUVWXYZ23456789`.
-
-### Entrar em sala (convidado, até 3 = 4 jogadores no total)
-
-```json
-{"t":"join","code":"K7QX2","name":"Amigo"}
-```
-
-Servidor → convidado: `{"t":"joined","code":"K7QX2","you":{...},"players":[...]}`
-Servidor → resto da sala: `{"t":"player_joined","code":"K7QX2","player":{...},"players":[...]}`
-
-### Relay (o coração)
-
-```json
-{"t":"relay","data":{ "...": "qualquer JSON do jogo" }}
-```
-
-- Se quem manda é o **anfitrião**, o servidor entrega para **todos os convidados**.
-- Se quem manda é um **convidado**, entrega **só para o anfitrião**.
-
-Quem recebe vê:
-
-```json
-{"t":"relay","from":7,"data":{ "...": "o mesmo data, intacto" }}
-```
-
-O conteúdo de `data` é livre: snapshot, input, evento, o que o cliente definir.
-O servidor não interpreta nada.
-
-### Sair / sala fechando
-
-```json
-{"t":"leave"}
-```
-
-- Convidado sai → resto da sala recebe `{"t":"player_left","player":{...},"players":[...]}`.
-- Anfitrião sai ou desconecta → sala fecha e todos recebem
-  `{"t":"room_closed","code":"K7QX2","reason":"host_left"}`.
-  (`reason` pode ser `host_left`, `disconnected` ou `empty`.)
-
-### Ping (medir latência)
-
-```json
-{"t":"ping","ts":1735689600000}
-```
-
-Resposta: `{"t":"pong","ts":1735689600000,"serverTs":...}`.
-Latência de ida e volta ≈ `Date.now() - ts` ao receber o pong.
-
-### Erros
-
-```json
-{"t":"error","error":"room_not_found"}
-```
-
-| erro | quando |
-| --- | --- |
-| `invalid_code` | código fora do formato (5 caracteres do alfabeto) |
-| `code_in_use` | anfitrião pediu um código que já existe |
-| `room_not_found` | sala não existe (ou anfitrião já saiu) |
-| `room_full` | sala já tem 4 jogadores |
-| `already_in_room` | já está numa sala; saia antes |
-| `not_in_room` | tentou relay sem estar em sala |
-| `missing_data` | relay sem campo `data` |
-| `invalid_json` / `invalid_message` / `unknown_type` | mensagem malformada |
-| `rate_limited` | passou de 240 mensagens/segundo na conexão |
-| `server_full` | limite de salas simultâneas atingido |
-
-### Limites
-
-- Mensagem máxima: 64 KB (snapshot cabe folgado; acima disso a conexão cai).
-- Rate limit: 240 mensagens/segundo por conexão.
-- Heartbeat do servidor a cada 25 s; conexão sem resposta é derrubada
-  (e a saída é avisada à sala como qualquer desconexão).
-- Sala fecha quando o anfitrião sai; salas órfãs são limpas em até 60 s.
 
 ## Deploy no Render
 
-O que depende da conta do Julio (o resto já está pronto neste pacote):
+1. Subir esta pasta num repositório GitHub.
+2. No Render: **New + → Blueprint**, selecionar o repositório. O
+   `render.yaml` já configura: web service Node, plano **free**,
+   região **Virginia**, build `npm install --include=dev && npm run
+   build`, start `npm start`, health check em `/health`.
+   (Alternativa sem Blueprint: **New + → Web Service** com os mesmos
+   valores.)
+3. Aguardar o deploy e abrir a URL, algo como
+   `https://jogo-da-ameba.onrender.com`. Esse é o endereço pra passar
+   pros amigos.
+4. Conferir `https://<nome>.onrender.com/health` →
+   `{"ok":true,...}`.
 
-1. Criar conta gratuita em render.com (pode entrar com Google ou GitHub).
-2. Colocar esta pasta num repositório Git (GitHub) — ou usar o deploy manual
-   do Render apontando para o repositório. O Render faz deploy a partir de Git.
-3. No painel do Render: **New + → Blueprint**, selecionar o repositório.
-   Ele lê o `render.yaml` desta pasta e já configura: web service Node,
-   plano free, região **Virginia**, health check em `/health`.
-   (Alternativa sem Blueprint: **New + → Web Service**, runtime Node,
-   região Virginia, build `npm install`, start `npm start`.)
-4. Aguardar o primeiro deploy e anotar a URL, algo como
-   `https://jogo-da-ameba-servidor.onrender.com`.
-5. Testar: abrir `https://<nome>.onrender.com/health` no navegador
-   (responde `{"ok":true,...}`) e conectar o cliente em
-   `wss://<nome>.onrender.com`.
+O servidor relay antigo (`jogo-da-ameba-servidor`) não é mais
+necessário depois que este estiver no ar — o relay mora aqui dentro.
+Ele pode ser desligado no painel do Render quando quiser.
 
-Depois disso, o passo seguinte é ligar o cliente do jogo neste servidor:
-trocar o polling atual por WebSocket usando o protocolo acima, mantendo o
-anfitrião como autoridade da simulação nesta primeira versão.
+## Atualizar o jogo
 
-Lembrete do plano free: hiberna após ~15 min sem uso e demora ~1 min para
-acordar. Se um dia quiser sempre ligado, o plano pago inicial do Render
-resolve; e o objetivo de longo prazo continua sendo um servidor no Brasil
-(ping de 5–15 ms) quando o jogo crescer.
+Quando o jogo mudar no Muse:
+
+```bash
+node scripts/sincronizar-do-space.mjs   # copia o jogo novo + ajustes
+npm run build && npm test               # confere local
+git add -A && git commit -m "atualiza o jogo" && git push
+```
+
+O Render faz deploy sozinho a partir do GitHub. Se o script de
+sincronização parar com erro, é porque algum trecho do jogo mudou de
+jeito que o ajuste não reconhece — ele avisa qual, em vez de gerar
+versão quebrada em silêncio.
+
+## Limitações honestas do plano free
+
+- **Hibernação:** após ~15 min sem visitas, o serviço dorme; a
+  primeira abertura depois disso leva ~1 minuto. Abrir o endereço
+  antes de jogar acorda ele.
+- **Disco efêmero:** redeploy ou reinício pode apagar `data/db.json`.
+  O progresso de cada jogador tem uma **cópia no navegador dele** e o
+  jogo restaura sozinho se o servidor voltar zerado; a conta (código
+  fixo) também fica lembrada no aparelho. O que pode resetar de
+  verdade num redeploy é o **ranking geral** (recordes de todo mundo)
+  e progresso de quem trocar de navegador sem anotar o código. Pra
+  persistência garantida, o próximo passo é um banco externo ou o
+  plano pago com disco — quando o jogo crescer.
+- **Ping:** Virgínia é a região do Render mais perto do Brasil;
+  espere ~110–125 ms. Bem melhor que o polling antigo, mas não é
+  zero lag. Um servidor no Brasil continua sendo o objetivo de longo
+  prazo.
