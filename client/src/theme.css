@@ -1,0 +1,119 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+@source "./";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+}
+
+:root {
+  color-scheme: dark;
+  --bg: #04141c;
+  --surface: #0a2a33;
+  --text: #e6fff5;
+  --dim: #8fc7b8;
+  --border: rgba(120, 230, 200, 0.22);
+  --accent: #2ee6a8;
+  --on-accent: #03251b;
+  --radius: 16px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+html,
+body {
+  background: var(--bg);
+  overscroll-behavior: none;
+}
+
+body {
+  font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2rem;
+  }
+}
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(-14px) scale(0.94); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.toast-in { animation: toast-in 0.28s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(26px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.rise-in { animation: rise-in 0.4s cubic-bezier(0.2, 1.2, 0.4, 1) both; }
+
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(46, 230, 168, 0.45); }
+  50% { box-shadow: 0 0 26px 4px rgba(46, 230, 168, 0.45); }
+}
+.pulse-glow { animation: pulse-glow 1.8s ease-in-out infinite; }
+
+/* Rarity frames: legendary/mythic cards breathe light so a great pull
+   reads instantly, even mid-horde. Color comes from --rarity inline. */
+@keyframes rarity-breathe {
+  0%, 100% { box-shadow: 0 0 0 1px var(--rarity), 0 0 14px -2px var(--rarity), inset 0 0 18px -10px var(--rarity); }
+  50% { box-shadow: 0 0 0 1px var(--rarity), 0 0 30px -2px var(--rarity), inset 0 0 26px -8px var(--rarity); }
+}
+.rarity-glow { animation: rarity-breathe 1.9s ease-in-out infinite; }
+
+@keyframes rarity-shine {
+  from { transform: translateX(-130%) skewX(-18deg); }
+  to { transform: translateX(240%) skewX(-18deg); }
+}
+.rarity-shine { position: relative; overflow: hidden; }
+.rarity-shine::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 42%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.22), transparent);
+  animation: rarity-shine 2.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes mythic-hue {
+  0%, 100% { filter: hue-rotate(0deg); }
+  50% { filter: hue-rotate(38deg); }
+}
+.mythic-hue { animation: mythic-hue 3.2s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-in, .rise-in, .pulse-glow, .rarity-glow, .mythic-hue { animation: none; }
+  .rarity-shine::after { animation: none; display: none; }
+}

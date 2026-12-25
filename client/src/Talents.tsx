@@ -1,0 +1,283 @@
+import { useState, type CSSProperties } from "react";
+import {
+  TALENTS,
+  TALENT_BRANCHES,
+  TALENT_TIER_POINTS,
+  branchPoints,
+  talentCost,
+  talentSpent,
+  totalTalentPoints,
+  type TalentDef,
+} from "./game";
+
+// Árvore de talentos: upgrades permanentes comprados com Essência
+// Primordial ✨, o XP que fica no personagem pra sempre. 4 ramos, cada
+// um fechando com um talento lendário; pontos no ramo liberam os
+// andares de cima. Reset devolve toda a essência, sem custo.
+
+interface TalentsProps {
+  essence: number;
+  talents: Record<string, number>;
+  msg: string;
+  buying: boolean;
+  onBuy: (talentId: string) => void;
+  onReset: () => void;
+  onClose: () => void;
+}
+
+export function Talents({ essence, talents, msg, buying, onBuy, onReset, onClose }: TalentsProps) {
+  const [confirmReset, setConfirmReset] = useState(false);
+  const points = totalTalentPoints(talents);
+  const maxPoints = TALENTS.reduce((sum, t) => sum + t.maxRank, 0);
+  const spent = talentSpent(talents);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 overflow-y-auto bg-[radial-gradient(ellipse_at_top,#2a1450_0%,#101a3d_45%,#04141c_100%)] text-[#e6fff5]"
+      role="dialog"
+      aria-label="Árvore de talentos permanentes"
+    >
+      <div className="mx-auto w-full max-w-md px-5 pt-6 pb-12">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-3xl font-black tracking-tight">
+              🌳 Árvore de <span className="text-[#c792ff]">Talentos</span>
+            </h2>
+            <p className="mt-1 text-sm font-bold text-white/70">
+              Upgrades permanentes: valem em toda partida, pra sempre.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar a árvore de talentos"
+            className="shrink-0 rounded-full border border-white/30 bg-black/35 px-4 py-2.5 font-black active:scale-95"
+          >
+            ✕ Fechar
+          </button>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#c792ff]/60 bg-[#c792ff]/15 px-4 py-1.5 font-black text-[#e3ccff]">
+            ✨ {essence} de essência
+          </span>
+          <span className="rounded-full border border-white/20 bg-black/30 px-3.5 py-1.5 text-sm font-black text-white/85">
+            🌳 {points}/{maxPoints} pontos investidos
+          </span>
+        </div>
+
+        <div className="mt-4 rounded-3xl border border-[#c792ff]/40 bg-black/30 p-4 text-[14px] leading-snug text-[#d8c8f5]">
+          <p>
+            <strong className="text-[#e3ccff]">Como ganha essência ✨:</strong> no fim de
+            cada partida — hordas vencidas, inimigos absorvidos, chefões e vitória
+            contam, e <strong>dificuldade maior multiplica</strong> (o Fim da Evolução rende
+            4× o Normal). O Modo Aberto também rende um pouquinho.
+          </p>
+          <p className="mt-2">
+            As dificuldades acima do Normal foram feitas contando com esses talentos:
+            sem investir, as hordas finais pesam. Invista nos ramos que combinam com
+            seu jeito de jogar — pontos num ramo liberam os andares de cima dele, e
+            cada ramo fecha com um <strong className="text-[#ffc24d]">talento lendário ★</strong>.
+          </p>
+        </div>
+
+        {msg && (
+          <p role="status" className="mt-3 rounded-2xl bg-black/40 px-4 py-2.5 text-center font-bold text-[#ffe9a8]">
+            {msg}
+          </p>
+        )}
+
+        {TALENT_BRANCHES.map((branch) => {
+          const invested = branchPoints(talents, branch.id);
+          const branchMax = TALENTS.filter((t) => t.branch === branch.id).reduce(
+            (sum, t) => sum + t.maxRank,
+            0,
+          );
+          return (
+            <section key={branch.id} className="mt-7" aria-label={`Ramo ${branch.name}`}>
+              <div className="flex flex-wrap items-end justify-between gap-2">
+                <h3 className="text-xl font-black" style={{ color: branch.color }}>
+                  {branch.icon} {branch.name}
+                </h3>
+                <span
+                  className="rounded-full border px-3 py-1 text-xs font-black"
+                  style={{ borderColor: `${branch.color}88`, color: branch.color, background: `${branch.color}14` }}
+                >
+                  {invested}/{branchMax} pontos no ramo
+                </span>
+              </div>
+              <p className="mt-0.5 text-sm font-bold text-white/60">{branch.tagline}</p>
+              <div
+                className="mt-2 h-2 overflow-hidden rounded-full bg-black/45"
+                role="progressbar"
+                aria-label={`Progresso do ramo ${branch.name}`}
+                aria-valuenow={invested}
+                aria-valuemin={0}
+                aria-valuemax={branchMax}
+              >
+                <div
+                  className="h-full rounded-full transition-all"
+                  style={{ width: `${(invested / branchMax) * 100}%`, background: branch.color }}
+                />
+              </div>
+
+              {[1, 2, 3, 4].map((tier) => {
+                const tierTalents = TALENTS.filter((t) => t.branch === branch.id && t.tier === tier);
+                const needed = TALENT_TIER_POINTS[tier - 1] ?? 0;
+                const locked = invested < needed;
+                return (
+                  <div key={tier} className="mt-3">
+                    <p className="text-[11px] font-black tracking-widest text-white/50 uppercase">
+                      {tier === 4
+                        ? "★ Talento lendário"
+                        : `Andar ${tier}`}
+                      {locked ? ` · 🔒 invista ${needed} pontos no ramo pra liberar` : ""}
+                    </p>
+                    <div className={`mt-1.5 grid gap-2 ${tier === 4 ? "grid-cols-1" : "grid-cols-2"}`}>
+                      {tierTalents.map((def) => (
+                        <TalentCard
+                          key={def.id}
+                          def={def}
+                          color={branch.color}
+                          rank={Math.min(def.maxRank, talents[def.id] ?? 0)}
+                          locked={locked}
+                          essence={essence}
+                          buying={buying}
+                          onBuy={onBuy}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </section>
+          );
+        })}
+
+        <section className="mt-9 rounded-3xl border border-white/15 bg-black/30 p-4" aria-label="Resetar talentos">
+          <h3 className="font-black">↩️ Mudar de ideia?</h3>
+          <p className="mt-1 text-sm font-bold text-white/65">
+            {spent > 0
+              ? `Resetar devolve as ✨ ${spent} de essência investidas e zera a árvore, de graça. Testa outra build!`
+              : "Você ainda não investiu nada. Quando quiser testar outra build, o reset devolve toda a essência, de graça."}
+          </p>
+          {confirmReset ? (
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                disabled={buying}
+                onClick={() => {
+                  setConfirmReset(false);
+                  onReset();
+                }}
+                className="flex-1 rounded-full bg-[#ff8a5c] px-4 py-3 font-black text-[#3a1503] active:scale-95 disabled:opacity-50"
+              >
+                Resetar e recuperar ✨ {spent}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmReset(false)}
+                className="rounded-full border border-white/30 px-5 py-3 font-black active:scale-95"
+              >
+                Cancelar
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={spent === 0 || buying}
+              onClick={() => setConfirmReset(true)}
+              className="mt-3 w-full rounded-full border-2 border-[#ff8a5c]/70 px-4 py-3 font-black text-[#ffb38a] active:scale-95 disabled:opacity-40"
+            >
+              Resetar a árvore (reembolso total)
+            </button>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function TalentCard({
+  def,
+  color,
+  rank,
+  locked,
+  essence,
+  buying,
+  onBuy,
+}: {
+  def: TalentDef;
+  color: string;
+  rank: number;
+  locked: boolean;
+  essence: number;
+  buying: boolean;
+  onBuy: (talentId: string) => void;
+}) {
+  const maxed = rank >= def.maxRank;
+  const cost = maxed ? 0 : talentCost(def, rank);
+  const afford = essence >= cost;
+  const legendary = def.tier === 4;
+  return (
+    <div
+      className={`flex flex-col rounded-[1.4rem] border-2 px-3 py-3 ${legendary ? "rarity-glow rarity-shine" : ""} ${
+        locked ? "opacity-55 saturate-50" : ""
+      }`}
+      style={
+        {
+          borderColor: rank > 0 || legendary ? color : "rgba(255,255,255,0.16)",
+          background:
+            rank > 0
+              ? `linear-gradient(165deg, ${color}2e, rgba(4,20,28,0.95) 62%)`
+              : "rgba(0,0,0,0.3)",
+          "--rarity": color,
+        } as CSSProperties
+      }
+    >
+      <div className="flex items-center gap-2">
+        <span className="text-2xl" aria-hidden="true">{def.icon}</span>
+        <span className="leading-tight font-black text-white/95">
+          {legendary ? "★ " : ""}{def.name}
+        </span>
+      </div>
+      <p className="mt-1.5 flex-1 text-[12.5px] leading-snug font-bold text-white/70">
+        {def.maxRank > 1 ? "Por nível: " : ""}{def.desc}
+        {rank > 1 && def.maxRank > 1 ? (
+          <span style={{ color }}> (agora: nível {rank})</span>
+        ) : null}
+      </p>
+      <div className="mt-2 flex items-center gap-1" aria-label={`Nível ${rank} de ${def.maxRank}`}>
+        {Array.from({ length: def.maxRank }, (_, i) => (
+          <span
+            key={i}
+            className="h-2 flex-1 rounded-full"
+            style={{ background: i < rank ? color : "rgba(255,255,255,0.16)" }}
+          />
+        ))}
+      </div>
+      {maxed ? (
+        <p className="mt-2.5 rounded-full bg-black/40 px-3 py-2 text-center text-sm font-black" style={{ color }}>
+          ✓ Nível máximo
+        </p>
+      ) : locked ? (
+        <p className="mt-2.5 rounded-full bg-black/40 px-3 py-2 text-center text-sm font-black text-white/55">
+          🔒 Andar bloqueado
+        </p>
+      ) : (
+        <button
+          type="button"
+          disabled={buying}
+          aria-label={`Comprar ${def.name} nível ${rank + 1} por ${cost} de essência${afford ? "" : `, faltam ${cost - essence}`}`}
+          onClick={() => onBuy(def.id)}
+          className={`mt-2.5 rounded-full px-3 py-2 text-sm font-black transition active:scale-95 disabled:opacity-50 ${
+            afford ? "text-[#1c0b33]" : "bg-white/12 text-white/55"
+          }`}
+          style={afford ? { background: color } : undefined}
+        >
+          {afford ? `✨ ${cost} · subir pro nível ${rank + 1}` : `✨ ${cost} · faltam ${cost - essence}`}
+        </button>
+      )}
+    </div>
+  );
+}
