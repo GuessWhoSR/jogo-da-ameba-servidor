@@ -1,0 +1,16 @@
+# Blueprint do Render — Jogo da Ameba (servidor relay)
+# Região: Virginia (US East), a mais perto do Brasil entre as do Render.
+# Plano free: hiberna após ~15 min sem tráfego e leva ~1 min para acordar.
+# Para acordar antes de jogar: abrir https://<nome>.onrender.com/health
+services:
+  - type: web
+    name: jogo-da-ameba-servidor
+    runtime: node
+    plan: free
+    region: virginia
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"

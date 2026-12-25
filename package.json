@@ -1,0 +1,1 @@
+{"dependencies":{"ws":"^8.18.0"},"description":"Servidor relay WebSocket para o modo cooperativo do Jogo da Ameba","engines":{"node":">=20"},"main":"server.js","name":"jogo-da-ameba-servidor","private":true,"scripts":{"start":"node server.js","test":"node test.js"},"type":"commonjs","version":"1.0.0"}
