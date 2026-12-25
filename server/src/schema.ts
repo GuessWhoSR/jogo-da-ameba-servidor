@@ -1,0 +1,138 @@
+import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+
+// A co-op room: the host simulates the game and publishes snapshots here;
+// the guest publishes its input. Both poll through actions.
+export const rooms = sqliteTable("rooms", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  code: text("code").notNull().unique(),
+  hostKey: text("host_key").notNull(),
+  guestKey: text("guest_key"),
+  hostName: text("host_name").notNull(),
+  guestName: text("guest_name"),
+  difficulty: integer("difficulty").notNull().default(0),
+  guestSkin: integer("guest_skin").notNull().default(1),
+  guestAccessory: text("guest_accessory"),
+  guestUnlocks: text("guest_unlocks"),
+  guestAvoid: text("guest_avoid"),
+  guestTalents: text("guest_talents"),
+  hostSkin: integer("host_skin").notNull().default(0),
+  hostAccessory: text("host_accessory"),
+  hostTalents: text("host_talents"),
+  // Public servers show up in the multiplayer server list while the
+  // host waits in the lobby; private rooms only take the join code.
+  isPublic: integer("is_public").notNull().default(0),
+  serverName: text("server_name"),
+  // Slots 2 and 3: rooms hold up to four players (host + three guests).
+  guest2Key: text("guest2_key"),
+  guest2Name: text("guest2_name"),
+  guest2Skin: integer("guest2_skin").notNull().default(2),
+  guest2Accessory: text("guest2_accessory"),
+  guest2Unlocks: text("guest2_unlocks"),
+  guest2Avoid: text("guest2_avoid"),
+  guest2Talents: text("guest2_talents"),
+  guest2Input: text("guest2_input"),
+  guest3Key: text("guest3_key"),
+  guest3Name: text("guest3_name"),
+  guest3Skin: integer("guest3_skin").notNull().default(3),
+  guest3Accessory: text("guest3_accessory"),
+  guest3Unlocks: text("guest3_unlocks"),
+  guest3Avoid: text("guest3_avoid"),
+  guest3Talents: text("guest3_talents"),
+  guest3Input: text("guest3_input"),
+  status: text("status", { enum: ["waiting", "playing", "finished"] })
+    .notNull()
+    .default("waiting"),
+  snapshot: text("snapshot"),
+  guestInput: text("guest_input"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Finished runs, for the best-runs list on the menu.
+export const records = sqliteTable("records", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  playerKey: text("player_key").notNull(),
+  name: text("name").notNull(),
+  mode: text("mode", { enum: ["solo", "coop"] }).notNull(),
+  seconds: integer("seconds").notNull(),
+  kills: integer("kills").notNull(),
+  level: integer("level").notNull(),
+  bosses: integer("bosses").notNull().default(0),
+  difficulty: integer("difficulty").notNull().default(0),
+  victory: integer("victory").notNull().default(0),
+  // Highest wave reached (21+ means endless mode).
+  wave: integer("wave").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Meta-progression per player: difficulties cleared unlock the next
+// difficulty, skins and locked powers. Coins earned in runs buy cosmetic
+// accessories in the shop; owned/equipped live here too.
+export const progress = sqliteTable("progress", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  playerKey: text("player_key").notNull().unique(),
+  cleared: integer("cleared").notNull().default(0),
+  victories: integer("victories").notNull().default(0),
+  bossesTotal: integer("bosses_total").notNull().default(0),
+  runs: integer("runs").notNull().default(0),
+  coins: integer("coins").notNull().default(0),
+  // Essência Primordial: o XP permanente que compra talentos na árvore.
+  essence: integer("essence").notNull().default(0),
+  // Árvore de talentos: JSON { talentoId: nível }.
+  talents: text("talents").notNull().default("{}"),
+  ownedAccessories: text("owned_accessories").notNull().default("[]"),
+  equippedAccessory: text("equipped_accessory"),
+  // Portable player code: type it on another device (e.g. playing from a
+  // shared link without signing in) to bring this progress along.
+  code: text("code").unique(),
+  // Player preferences live with the progress row in the space's own
+  // database (no browser storage, so the public link can be published).
+  displayName: text("display_name"),
+  muted: integer("muted").notNull().default(0),
+  preferredDifficulty: integer("preferred_difficulty").notNull().default(0),
+  preferredSkin: integer("preferred_skin").notNull().default(0),
+  // Powers picked in recent runs (JSON array); they rest in the next
+  // ones so builds stop repeating.
+  lastPicks: text("last_picks").notNull().default("[]"),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Modo Aberto: one public plate for up to 30 real players. The first
+// active player is the host and simulates; everyone else sends input and
+// renders the host snapshot stored in arena_world.
+export const arenaPlayers = sqliteTable("arena_players", {
+  playerKey: text("player_key").primaryKey(),
+  // Ephemeral public id shown to other arena players. The internal
+  // playerKey (which authorizes progress/coins for guests) never leaves
+  // the server.
+  publicId: text("public_id"),
+  name: text("name").notNull(),
+  skin: integer("skin").notNull().default(0),
+  accessory: text("accessory"),
+  // Talentos permanentes (JSON), lidos do progresso ao entrar na placa.
+  talents: text("talents").notNull().default("{}"),
+  input: text("input"),
+  joinedAt: integer("joined_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  lastSeen: integer("last_seen", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const arenaWorld = sqliteTable("arena_world", {
+  id: integer("id").primaryKey(),
+  hostKey: text("host_key"),
+  snapshot: text("snapshot"),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
