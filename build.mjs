@@ -42,7 +42,7 @@ await build({
   format: "iife",
   target: ["es2020", "safari15"],
   jsx: "automatic",
-  loader: { ".css": "empty", ".webp": "file" },
+  loader: { ".css": "empty", ".webp": "file", ".woff2": "file" },
   minify: true,
   define: { "process.env.NODE_ENV": '"production"' },
 });
