@@ -1,8 +1,10 @@
 // Teste de integração do standalone: sobe o serviço de verdade numa
 // porta de teste e exercita cliente estático, ações (progresso,
 // código fixo, sincronização/restauração, ranking, salas, lista
-// pública, Modo Aberto) e o relay do coop com 4 clientes simulados
-// (snapshots a 20/s, inputs a 30/s, ping).
+// pública, Modo Aberto) e o servidor autoritativo do coop com 4
+// clientes simulados (simulação no servidor, snapshots a 20/s pra
+// todos, inputs a 30/s, criador saindo sem fechar a sala, filtro de
+// nome, ping).
 //
 // Uso: npm run build && npm test
 
@@ -166,63 +168,73 @@ try {
   await action("leaveArena", { clientId: host });
   await action("leaveArena", { clientId: guest });
 
-  console.log("== relay do coop (4 jogadores) ==");
-  const relayHost = await wsClient();
-  await relayHost.waitFor((m) => m.t === "hello");
-  relayHost.send({ t: "create", name: "JulioTeste" });
-  const roomCreated = await relayHost.waitFor((m) => m.t === "room_created");
-  check("sala criada no relay", /^[A-Z2-9]{5}$/.test(roomCreated.code), roomCreated.code);
-  const relayGuests = [];
+  console.log("== servidor autoritativo do coop (4 jogadores) ==");
+  const creator = await wsClient();
+  await creator.waitFor((m) => m.t === "hello");
+  creator.send({
+    t: "create", clientId: host, name: "JulioTeste", skin: 0,
+    accessory: "florzinha", difficulty: 1, isPublic: true, serverName: "Sala autoritativa",
+  });
+  const roomCreated = await creator.waitFor((m) => m.t === "room_created");
+  check("sala criada no servidor", /^[A-Z2-9]{5}$/.test(roomCreated.code), roomCreated.code);
+  const players = [creator];
   for (let i = 0; i < 3; i++) {
     const g = await wsClient();
     await g.waitFor((m) => m.t === "hello");
-    g.send({ t: "join", code: roomCreated.code, name: `Amigo${i + 1}` });
+    g.send({
+      t: "join", code: roomCreated.code, clientId: `teste-amigo-000${i}`,
+      name: `Amigo${i + 1}`, skin: i + 1, accessory: null,
+    });
     const joinedMsg = await g.waitFor((m) => m.t === "joined");
-    check(`convidado ${i + 1} entra no relay`, joinedMsg.players.length === i + 2);
-    relayGuests.push(g);
+    check(`jogador ${i + 2} entra na sala`, joinedMsg.room.players.length === i + 2);
+    players.push(g);
   }
   const fifth = await wsClient();
   await fifth.waitFor((m) => m.t === "hello");
-  fifth.send({ t: "join", code: roomCreated.code, name: "Quinto" });
+  fifth.send({ t: "join", code: roomCreated.code, clientId: "teste-quinto-01", name: "Quinto", skin: 1, accessory: null });
   const full = await fifth.waitFor((m) => m.t === "error");
   check("quinto jogador é barrado (sala cheia)", full.error === "room_full");
   fifth.ws.close();
 
-  // Anfitrião manda snapshots a 20/s por 2s; convidados mandam inputs
-  // a 30/s. Mede o que chega do outro lado.
-  const snapshotPayload = { kind: "snapshot", seq: 0, part: 0, parts: 1, data: "x".repeat(4000) };
-  let seq = 0;
-  const snapTimer = setInterval(() => {
-    seq++;
-    relayHost.send({ t: "relay", data: { ...snapshotPayload, seq } });
-  }, 50);
-  const inputTimers = relayGuests.map((g, i) =>
-    setInterval(() => g.send({ t: "relay", data: { kind: "input", input: { x: 0.5, y: -0.5, dash: false, slot: i + 1 } } }), 33),
+  // Nome que junta "Julio" com ofensa é rejeitado no servidor; o resto
+  // (inclusive palavrão sozinho) é liberado.
+  const offensive = await wsClient();
+  await offensive.waitFor((m) => m.t === "hello");
+  offensive.send({ t: "join", code: roomCreated.code, clientId: "teste-ofensa-01", name: "Julio bicha", skin: 1, accessory: null });
+  const offensiveRes = await offensive.waitFor((m) => m.t === "error");
+  check("nome 'Julio bicha' rejeitado no servidor", offensiveRes.error === "offensive_name");
+  offensive.ws.close();
+
+  // Líder começa; o servidor simula e manda snapshot pra todo mundo,
+  // inclusive pro criador, na mesma taxa. Todos mandam input a 30/s.
+  creator.send({ t: "cmd", cmd: "start" });
+  const starts = await Promise.all(players.map((c) => c.waitFor((m) => m.t === "start")));
+  check("start pra todos com índices 0..3", starts.every((st, i) => st.yourIdx === i));
+  let seq = Date.now();
+  const inputTimers = players.map((c, i) =>
+    setInterval(() => c.send({ t: "input", input: { x: i % 2 ? -0.6 : 0.6, y: 0.3, dash: false, seq: ++seq } }), 33),
   );
   const pingStart = Date.now();
-  relayGuests[0].send({ t: "ping", ts: pingStart });
-  const pong = await relayGuests[0].waitFor((m) => m.t === "pong");
+  players[1].send({ t: "ping", ts: pingStart });
+  const pong = await players[1].waitFor((m) => m.t === "pong");
   const pingMs = Date.now() - pong.ts;
   await new Promise((r) => setTimeout(r, 2000));
-  clearInterval(snapTimer);
   inputTimers.forEach(clearInterval);
-  await new Promise((r) => setTimeout(r, 300));
-  const sentSnapshots = seq;
-  for (const [i, g] of relayGuests.entries()) {
-    const received = g.count((m) => m.t === "relay" && m.data?.kind === "snapshot");
-    check(
-      `convidado ${i + 1} recebeu snapshots ~20/s`,
-      received >= sentSnapshots * 0.9,
-      `${received}/${sentSnapshots} em 2s`,
-    );
+  for (const [i, c] of players.entries()) {
+    const received = c.count((m) => m.t === "snapshot");
+    check(`jogador ${i + 1} recebeu snapshots do servidor ~20/s`, received >= 34, `${received} em 2s`);
   }
-  const inputsReceived = relayHost.count((m) => m.t === "relay" && m.data?.kind === "input");
-  check("anfitrião recebeu inputs dos 3 convidados ~30/s cada", inputsReceived >= 150, `${inputsReceived} inputs em 2s`);
-  check("ping do relay medido", pingMs < 1000, `${pingMs} ms (local)`);
-  relayHost.ws.close();
-  const closed = await relayGuests[0].waitFor((m) => m.t === "room_closed", 3000).catch(() => null);
-  check("sala fecha quando o anfitrião sai", closed !== null);
-  relayGuests.forEach((g) => g.ws.close());
+  check("ping medido", pingMs < 1000, `${pingMs} ms (local)`);
+  const lastSnap = JSON.parse(players[1].messages.filter((m) => m.t === "snapshot").at(-1).data);
+  check("snapshot autoritativo com 4 jogadores", lastSnap.players.length === 4 && lastSnap.t > 0.5, `t=${lastSnap.t}`);
+
+  // Criador cai: a sala NÃO fecha e a partida continua pros outros.
+  const snapsBefore = players[1].count((m) => m.t === "snapshot");
+  creator.ws.close();
+  await new Promise((r) => setTimeout(r, 1200));
+  const snapsAfter = players[1].count((m) => m.t === "snapshot");
+  check("criador saiu e a partida continuou no servidor", snapsAfter > snapsBefore + 15, `+${snapsAfter - snapsBefore} snapshots`);
+  players.slice(1).forEach((c) => c.ws.close());
 
   console.log("== persistência e restauração após reset do servidor ==");
   server.kill("SIGTERM");
