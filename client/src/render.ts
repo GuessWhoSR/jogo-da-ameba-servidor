@@ -2,7 +2,7 @@
 // drawn procedurally — membranes wobble, mutations show on the body.
 
 import {
-  ACTIVES, ARENA_R, ELITE_AFFIX_BY_ID, MAPS, MUTATIONS, SKINS, statsFor,
+  ACTIVES, ARENA_R, ELITE_AFFIX_BY_ID, MAPS, MUTATIONS, SIGNAL_BY_ID, SKINS, statsFor,
   type Enemy, type GameState, type Player,
 } from "./game";
 import { tr, tf } from "./i18n";
@@ -5020,6 +5020,75 @@ export function drawScene(
     }
   }
 
+  // Sinais do coop: emote em bolha sobre a ameba de quem chamou;
+  // ping (perigo/vem aqui) como anel pulsante no ponto marcado, com o
+  // nome de quem chamou — parceiro acha o lugar sem precisar de chat.
+  for (const sig of state.signals) {
+    const def = SIGNAL_BY_ID.get(sig.kind);
+    if (!def) continue;
+    const owner = state.players[sig.player];
+    const fade = Math.min(1, sig.life / 0.45);
+    const born = Math.min(1, (sig.maxLife - sig.life) / 0.18);
+    ctx.save();
+    ctx.globalAlpha = fade;
+    if (def.ping) {
+      const pulse = 1 + Math.sin(wallT * 7) * 0.16;
+      ctx.strokeStyle = def.color;
+      ctx.lineWidth = 4;
+      ctx.shadowColor = def.color;
+      ctx.shadowBlur = sb(16);
+      ctx.beginPath();
+      ctx.arc(sig.x, sig.y, 30 * pulse * born, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(sig.x, sig.y, 44 * pulse * born, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.font = "30px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(def.icon, sig.x, sig.y + 4 + Math.sin(wallT * 5) * 4);
+      ctx.font = "800 13px ui-rounded, system-ui, sans-serif";
+      const label = owner ? `${owner.name} · ${tr(def.label)}` : tr(def.label);
+      const tw = ctx.measureText(label).width;
+      ctx.fillStyle = "rgba(2,20,26,0.72)";
+      ctx.beginPath();
+      ctx.roundRect(sig.x - tw / 2 - 8, sig.y + 34, tw + 16, 21, 10);
+      ctx.fill();
+      ctx.fillStyle = def.color;
+      ctx.fillText(label, sig.x, sig.y + 49);
+    } else if (owner) {
+      const stats = statsFor(owner);
+      const bx = owner.x + stats.radius * 0.85;
+      const by = owner.y - stats.radius - 52 + Math.sin(wallT * 4.5 + sig.player) * 4;
+      const pop = 0.6 + 0.4 * born;
+      ctx.translate(bx, by);
+      ctx.scale(pop, pop);
+      ctx.fillStyle = "rgba(255,255,255,0.94)";
+      ctx.strokeStyle = def.color;
+      ctx.lineWidth = 3;
+      ctx.shadowColor = def.color;
+      ctx.shadowBlur = sb(14);
+      ctx.beginPath();
+      ctx.arc(0, 0, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      // Rabinho da bolha apontando pra ameba.
+      ctx.beginPath();
+      ctx.moveTo(-12, 16);
+      ctx.lineTo(-24, 34);
+      ctx.lineTo(-2, 22);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(255,255,255,0.94)";
+      ctx.fill();
+      ctx.font = "27px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(def.icon, 0, 10);
+    }
+    ctx.restore();
+  }
+
   // Particles
   for (const pt of state.parts) {
     ctx.save();
@@ -5075,6 +5144,37 @@ export function drawScene(
       ctx.fill();
       ctx.restore();
     }
+  }
+
+  // Ping fora da tela: seta na borda apontando pro ponto marcado, pra
+  // parceiro longe saber pra onde correr (ou de onde fugir).
+  for (const sig of state.signals) {
+    const def = SIGNAL_BY_ID.get(sig.kind);
+    if (!def?.ping) continue;
+    const sx = sig.x - camX + w / 2;
+    const sy = sig.y - camY + h / 2;
+    if (sx >= -20 && sx <= w + 20 && sy >= -20 && sy <= h + 20) continue;
+    const a = Math.atan2(sy - h / 2, sx - w / 2);
+    const ex = w / 2 + Math.cos(a) * (Math.min(w, h) / 2 - 52);
+    const ey = h / 2 + Math.sin(a) * (Math.min(w, h) / 2 - 52);
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, sig.life / 0.45);
+    ctx.translate(ex, ey);
+    ctx.rotate(a);
+    ctx.fillStyle = def.color;
+    ctx.shadowColor = def.color;
+    ctx.shadowBlur = sb(12);
+    ctx.beginPath();
+    ctx.moveTo(18, 0);
+    ctx.lineTo(-11, -12);
+    ctx.lineTo(-11, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.rotate(-a);
+    ctx.font = "20px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(def.icon, 0, -18);
+    ctx.restore();
   }
 
   // Vignette + low-hp pulse

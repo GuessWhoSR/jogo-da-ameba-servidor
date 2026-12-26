@@ -29,6 +29,7 @@ import {
   RARITIES,
   SKINS,
   STRAINS,
+  SIGNAL_DEFS,
   SYNERGIES,
   TOTAL_WAVES,
   FREE_CHOICE_REROLLS, MAX_BANS, PITY_LIMIT, SHOP_PITY_LIMIT,
@@ -64,7 +65,8 @@ import {
   type GuestPrediction,
   type Input,
   type PowerRarity,
-  type Rarity
+  type Rarity,
+  type SignalKind
 } from "./game";
 import { drawScene, setRenderOptions } from "./render";
 import { isOffensiveName, OFFENSIVE_NAME_MESSAGE } from "./nameFilter";
@@ -80,6 +82,14 @@ import menuBgTall from "./assets/menu-bg-tall.webp";
 import menuBgWide from "./assets/menu-bg-wide.webp";
 import { Compendium } from "./Compendium";
 import { Talents } from "./Talents";
+import {
+  NEWS,
+  WEEKLY_TIERS,
+  WEEKLY_TOTAL_FRAGMENTS,
+  shareBuildCard,
+  weekKeyOf,
+  weeklyModifiers,
+} from "./community";
 import { RarityBadge, rarityCardProps } from "./rarity";
 import {
   arenaRanking,
@@ -123,7 +133,7 @@ function SafeAreaTopScrim({ backgroundColor }: { backgroundColor?: string }) {
 type Screen = "menu" | "lobby" | "game" | "arena";
 type MenuTab =
   | "jogar" | "multi" | "talentos" | "skins" | "loja"
-  | "compendio" | "ranking" | "progresso" | "ajuda";
+  | "compendio" | "ranking" | "progresso" | "novidades" | "ajuda";
 
 const MENU_TABS: { id: MenuTab; icon: string; label: string; color: string }[] = [
   { id: "jogar", icon: "🎮", label: "Jogar", color: "#2ee6a8" },
@@ -134,6 +144,7 @@ const MENU_TABS: { id: MenuTab; icon: string; label: string; color: string }[] =
   { id: "compendio", icon: "📖", label: "Compêndio", color: "#ffe9a8" },
   { id: "ranking", icon: "🏆", label: "Ranking", color: "#38c8ff" },
   { id: "progresso", icon: "📱", label: "Progresso", color: "#2ee6a8" },
+  { id: "novidades", icon: "📰", label: "Novidades", color: "#7ae0ff" },
   { id: "ajuda", icon: "❓", label: "Ajuda", color: "#e6fff5" },
 ];
 
@@ -622,6 +633,8 @@ interface GuestWireInput {
   banSeq?: number;
   eventId?: string;
   eventSeq?: number;
+  signalId?: string;
+  signalSeq?: number;
 }
 
 // Session identity only: nothing is stored in the browser, so the public
@@ -1188,6 +1201,10 @@ export function App() {
   }, [pendingChoiceKey]);
   const [shopFeedback, setShopFeedback] = useState("");
   const [roomCodeCopied, setRoomCodeCopied] = useState(false);
+  // Compartilhar build + desafio semanal + sinais do coop (anti-spam).
+  const [shareMsg, setShareMsg] = useState("");
+  const [weeklyMsg, setWeeklyMsg] = useState("");
+  const [signalWait, setSignalWait] = useState(false);
   // Multijogador: hosting a public server (listed for anyone) vs a
   // private room (join code only), plus the server's display name.
   const [hostPublic, setHostPublic] = useState(true);
@@ -1222,7 +1239,7 @@ export function App() {
   const [previewAccessory, setPreviewAccessory] = useState<string | null>(null);
   const [shopMsg, setShopMsg] = useState("");
   const [rankSort, setRankSort] = useState<"wave" | "seconds" | "kills" | "level" | "bosses">("wave");
-  const [rankMode, setRankMode] = useState<"all" | "solo" | "coop" | "daily">("all");
+  const [rankMode, setRankMode] = useState<"all" | "solo" | "coop" | "daily" | "weekly">("all");
   // Ranking separado por dificuldade: cada uma tem sua lista. Abre na
   // dificuldade que o jogador está jogando; tocou numa aba, ela manda.
   const [rankDifficulty, setRankDifficulty] = useState(0);
@@ -1266,7 +1283,11 @@ export function App() {
   const banSeqRef = useRef<{ id: string; seq: number }>({ id: "", seq: 0 });
   const appliedBanSeq = useRef([0, 0, 0]);
   const eventSeqRef = useRef<{ id: string; seq: number }>({ id: "", seq: 0 });
+  const signalSeqRef = useRef<{ id: string; seq: number }>({ id: "", seq: 0 });
+  const signalQueueRef = useRef<{ kind: SignalKind; seq: number } | null>(null);
+  const signalWaitRef = useRef(false);
   const appliedEventSeq = useRef([0, 0, 0]);
+  const appliedSignalSeq = useRef([0, 0, 0]);
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const gameSpeedRef = useRef(1);
@@ -1275,8 +1296,9 @@ export function App() {
     modifiers: string[];
     seed: number | null;
     daily: string | null;
+    weekly: string | null;
     strain: number;
-  }>({ totalWaves: TOTAL_WAVES, modifiers: [], seed: null, daily: null, strain: 0 });
+  }>({ totalWaves: TOTAL_WAVES, modifiers: [], seed: null, daily: null, weekly: null, strain: 0 });
   const fpsRef = useRef({ ema: 60, t: 0, quality: 0 });
   const savedRunWaveRef = useRef(0);
   const readySeqRef = useRef<{ ready: boolean; seq: number }>({ ready: false, seq: 0 });
@@ -1397,12 +1419,14 @@ export function App() {
       api.listRecords({
         limit: 10,
         sort: rankSort,
-        mode: rankMode === "daily" ? "all" : rankMode,
-        // Desafio diário é lista única do dia; fora dele, só a
-        // dificuldade escolhida na aba entra na lista.
+        mode: rankMode === "daily" || rankMode === "weekly" ? "all" : rankMode,
+        // Desafio diário/semanal é lista única do dia/da semana; fora
+        // deles, só a dificuldade escolhida na aba entra na lista.
         ...(rankMode === "daily"
           ? { daily: todayKey() }
-          : { difficulty: rankDifficulty }),
+          : rankMode === "weekly"
+            ? { weekly: weekKeyOf() }
+            : { difficulty: rankDifficulty }),
         clientId,
       }),
     enabled: screen === "menu",
@@ -1825,19 +1849,39 @@ export function App() {
     const me = state.players[myIdxRef.current];
     if (!me) return;
     overSavedRef.current = true;
-    saveRecord.mutate({
-      clientId,
-      name: myName,
-      mode: modeRef.current === "solo" ? "solo" : "coop",
-      seconds: Math.floor(state.t),
-      kills: state.kills,
-      level: me.level,
-      bosses: state.bosses,
-      difficulty: state.difficulty,
-      victory: state.victory,
-      wave: state.wave,
-      ...(runConfigRef.current.daily ? { daily: runConfigRef.current.daily } : {}),
-    });
+    const weekly = runConfigRef.current.weekly;
+    void api
+      .saveRecord({
+        clientId,
+        name: myName,
+        mode: modeRef.current === "solo" ? "solo" : "coop",
+        seconds: Math.floor(state.t),
+        kills: state.kills,
+        level: me.level,
+        bosses: state.bosses,
+        difficulty: state.difficulty,
+        victory: state.victory,
+        wave: state.wave,
+        ...(runConfigRef.current.daily ? { daily: runConfigRef.current.daily } : {}),
+        ...(weekly ? { weekly } : {}),
+      })
+      .then(async () => {
+        queryClient.invalidateQueries({ queryKey: ["records"] });
+        // Desafio semanal: grava o recorde e já resgata as metas de
+        // Fragmento que essa run destravou (o servidor confere).
+        if (weekly) {
+          const res = await api.claimWeekly({ clientId, week: weekly });
+          if (res.grantedFragments > 0) {
+            pushToast(
+              tr("📆 Desafio da semana!"),
+              tf("+{0} 🔮 Fragmentos Primordiais", res.grantedFragments),
+              "#7ae0ff",
+            );
+          }
+          queryClient.invalidateQueries({ queryKey: ["progress"] });
+        }
+      })
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientId, myName]);
 
@@ -1914,6 +1958,7 @@ export function App() {
         strains?: number[];
         startBonuses?: { passive?: boolean; rerollBan?: boolean }[];
         daily?: string | null;
+        weekly?: string | null;
       } = {},
     ) => {
       stateRef.current = createGame(names, opts);
@@ -1923,6 +1968,7 @@ export function App() {
         modifiers: [...stateRef.current.modifiers],
         seed: opts.seed ?? null,
         daily: opts.daily ?? null,
+        weekly: opts.weekly ?? null,
         strain: opts.strains?.[0] ?? 0,
       };
       savedRunWaveRef.current = 0;
@@ -1939,6 +1985,9 @@ export function App() {
       appliedChoiceRerollSeq.current = [0, 0, 0];
       appliedBanSeq.current = [0, 0, 0];
       appliedEventSeq.current = [0, 0, 0];
+      appliedSignalSeq.current = [0, 0, 0];
+      signalSeqRef.current = { id: "", seq: 0 };
+      signalQueueRef.current = null;
       choiceRerollSeqRef.current = 0;
       banSeqRef.current = { id: "", seq: 0 };
       eventSeqRef.current = { id: "", seq: 0 };
@@ -1963,6 +2012,7 @@ export function App() {
       setShowOver(false);
       setShowVictory(false);
       setShopMinimized(false);
+      setShareMsg("");
       setPaused(false);
       setScreen("game");
     },
@@ -2020,6 +2070,13 @@ export function App() {
         rerollSeq: rerollSeqRef.current || undefined,
         ready: readySeqRef.current.ready,
         readySeq: readySeqRef.current.seq || undefined,
+        choiceRerollSeq: choiceRerollSeqRef.current || undefined,
+        banId: banSeqRef.current.id || undefined,
+        banSeq: banSeqRef.current.seq || undefined,
+        eventId: eventSeqRef.current.id || undefined,
+        eventSeq: eventSeqRef.current.seq || undefined,
+        signalId: signalSeqRef.current.id || undefined,
+        signalSeq: signalSeqRef.current.seq || undefined,
       };
     },
     [],
@@ -2279,7 +2336,7 @@ export function App() {
   };
 
   // ---------- menu actions ----------
-  const playSolo = (daily: string | null = null) => {
+  const playSolo = (daily: string | null = null, weekly: string | null = null) => {
     if (isOffensiveName(myName)) {
       setLobbyError(OFFENSIVE_NAME_MESSAGE);
       pushToast("🚫 Nome ofensivo", OFFENSIVE_NAME_MESSAGE, "#ff8a5c");
@@ -2296,18 +2353,19 @@ export function App() {
     setMode("solo");
     setRoomCode("");
     startGame([myName], {
-      difficulty: daily ? Math.min(1, maxDifficulty) : selDifficulty,
+      difficulty: daily || weekly ? Math.min(1, maxDifficulty) : selDifficulty,
       skins: [selSkin],
       unlocks: [myUnlocked],
       accessories: [equippedAccessory],
       avoids: [lastPicksRef.current],
       talents: [myTalents],
-      totalWaves: daily ? TOTAL_WAVES : shortRun ? 10 : TOTAL_WAVES,
-      modifiers: daily ? [dailyModifier(daily)] : selModifiers,
-      seed: daily ? seedForDay(daily) : null,
+      totalWaves: daily || weekly ? TOTAL_WAVES : shortRun ? 10 : TOTAL_WAVES,
+      modifiers: weekly ? weeklyModifiers(weekly) : daily ? [dailyModifier(daily)] : selModifiers,
+      seed: weekly ? seedForDay(`semana-${weekly}`) : daily ? seedForDay(daily) : null,
       strains: [selStrain],
       startBonuses: [myStartBonus()],
       daily,
+      weekly,
     });
     // Run nova substitui a salva.
     void api.saveRunSnapshot({ clientId, snapshot: "" }).catch(() => {});
@@ -2350,6 +2408,7 @@ export function App() {
           modifiers: [...state.modifiers],
           seed: null,
           daily: null,
+          weekly: null,
           strain: me?.strain ?? strain,
         };
         savedRunWaveRef.current = state.wave;
@@ -2661,6 +2720,24 @@ export function App() {
     }
   }, []);
 
+  // Sinal do coop (emote/ping): vai pelo mesmo canal dos comandos —
+  // convidado manda no input com seq, anfitrião/solo aplica direto no
+  // próximo passo. Anti-spam de 1,2s aqui e de novo no núcleo.
+  const sendSignal = useCallback((kind: SignalKind) => {
+    if (signalWaitRef.current) return;
+    signalWaitRef.current = true;
+    setSignalWait(true);
+    setTimeout(() => {
+      signalWaitRef.current = false;
+      setSignalWait(false);
+    }, 1200);
+    soundRef.current.ensure();
+    signalSeqRef.current = { id: kind, seq: signalSeqRef.current.seq + 1 };
+    if (modeRef.current !== "guest") {
+      signalQueueRef.current = { kind, seq: signalSeqRef.current.seq };
+    }
+  }, []);
+
   // ---------- game loop ----------
   useEffect(() => {
     if (screen !== "game") return;
@@ -2745,6 +2822,7 @@ export function App() {
           state.puddles = target.puddles;
           state.mines = target.mines;
           state.beams = target.beams;
+          state.signals = target.signals;
           state.difficulty = target.difficulty;
           state.map = target.map;
           state.victory = target.victory;
@@ -2902,7 +2980,11 @@ export function App() {
         }
       } else if (!pausedRef.current) {
         const inputs: Input[] = [
-          { ...inputRef.current, actives: activeQueueRef.current },
+          {
+            ...inputRef.current,
+            actives: activeQueueRef.current,
+            ...(signalQueueRef.current ? { signal: signalQueueRef.current } : {}),
+          },
           ...guestInputsRef.current,
         ];
         // Velocidade de jogo só no solo (1x/1,5x/2x): coop anda junto.
@@ -2939,9 +3021,11 @@ export function App() {
             .catch(() => {});
         }
         activeQueueRef.current = [];
+        signalQueueRef.current = null;
         for (const gi of guestInputsRef.current) {
           gi.actives = [];
           gi.dash = false;
+          gi.signal = undefined;
         }
         inputRef.current.dash = false;
         // Solo: eventos locais direto pra som/toast.
@@ -3336,6 +3420,11 @@ export function App() {
       if (screen === "game" && !e.repeat && (k === "escape" || k === "p")) {
         setPaused((pausedNow) => !pausedNow);
       }
+      if (screen === "game" && !e.repeat && modeRef.current !== "solo") {
+        const signalIdx = ["z", "x", "c", "v"].indexOf(k);
+        const signalDef = signalIdx >= 0 ? SIGNAL_DEFS[signalIdx] : undefined;
+        if (signalDef) sendSignal(signalDef.id);
+      }
       if (screen === "game" && !e.repeat) {
         const keyIdx = ["q", "e", "r", "f", "1", "2", "3", "4"].indexOf(k);
         if (keyIdx >= 0) {
@@ -3360,7 +3449,7 @@ export function App() {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
     };
-  }, [screen, triggerActive]);
+  }, [screen, triggerActive, sendSignal]);
 
   const chooseMutation = (id: string) => {
     soundRef.current.ensure();
@@ -3785,6 +3874,84 @@ export function App() {
       : undefined;
     const diffDef = DIFFICULTIES[hud.difficulty] ?? DIFFICULTIES[0]!;
     const ownedActives = ACTIVES.filter((a) => (hud.actives[a.id] ?? 0) > 0);
+    // Compartilhar build: gera a imagem da ameba evoluída (skin,
+    // acessório e mutações reais) e abre o menu nativo do celular ou
+    // baixa o PNG. Tudo no cliente, sem sair do jogo.
+    const shareBuild = async () => {
+      const strainDef = STRAINS[hud.strain] ?? STRAINS[0]!;
+      const powers = [...MUTATIONS, ...ACTIVES]
+        .filter((d) => (build[d.id] ?? 0) > 0)
+        .sort(
+          (a, b) =>
+            (hud.dmgByPower[b.id] ?? 0) - (hud.dmgByPower[a.id] ?? 0) ||
+            (build[b.id] ?? 0) - (build[a.id] ?? 0),
+        )
+        .slice(0, 6)
+        .map((d) => ({
+          icon: d.icon,
+          name: tr(d.name),
+          level: build[d.id] ?? 1,
+          color: d.color,
+        }));
+      try {
+        const result = await shareBuildCard(
+          {
+            gameTitle: lang === "en" ? "Amoeba Game" : "Jogo da Ameba",
+            playerName: myName,
+            headline:
+              hud.wave > hud.totalWaves
+                ? tf("Horda {0} no infinito! ♾️", hud.wave)
+                : hud.victory
+                  ? tf("Fechou as {0} hordas! 🏆", hud.totalWaves)
+                  : tf("Caiu na horda {0} de {1}", hud.wave, hud.totalWaves),
+            difficultyName: tr(diffDef.name),
+            difficultyColor: diffDef.color,
+            strainLabel: tf("{0} Cepa {1}", strainDef.icon, tr(strainDef.name)),
+            muts: build,
+            skin: hud.skin,
+            accessory: equippedAccessory,
+            stats: [
+              { label: tr("horda"), value: `🌊 ${hud.wave}` },
+              { label: tr("tempo"), value: formatTime(hud.t) },
+              { label: tr("absorvidos"), value: String(hud.kills) },
+              { label: tr("evolução"), value: tf("Nv {0}", hud.level) },
+              { label: tr("chefões"), value: String(hud.bosses) },
+            ],
+            powers,
+            powersTitle: tr("🧬 Poderes principais"),
+            levelShort: tr("Nv"),
+            footer: tr("Absorva, evolua e feche as 20 hordas com os amigos!"),
+          },
+          tr("Minha ameba evoluída"),
+          tf("Olha a build que eu montei no {0}! 🧫", lang === "en" ? "Amoeba Game" : "Jogo da Ameba"),
+        );
+        setShareMsg(
+          result === "shared"
+            ? tr("Imagem compartilhada! 📸")
+            : result === "downloaded"
+              ? tr("Imagem baixada! 📸 Posta onde quiser.")
+              : "",
+        );
+      } catch {
+        setShareMsg(tr("Não consegui gerar a imagem agora. Tenta de novo."));
+      }
+    };
+    const shareButton = (
+      <div>
+        <button
+          type="button"
+          onClick={() => void shareBuild()}
+          className="w-full rounded-full border-2 border-[#ff8ad8] bg-[#ff8ad8]/15 px-8 py-3.5 font-black text-[#ffc7ec] active:scale-95"
+        >
+          {tr("📸 Compartilhar minha build")}
+        </button>
+        {shareMsg && (
+          <p role="status" className="mt-1.5 text-center text-sm font-black text-[#a8ffd9]">
+            {shareMsg}
+          </p>
+        )}
+      </div>
+    );
     return (
       <div className="fixed inset-0 overflow-hidden bg-[#04141c] text-[#e6fff5]">
         <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-label={tr("Placa de Petri do jogo")} />
@@ -4033,6 +4200,32 @@ export function App() {
         </button>
         <div className="pointer-events-none absolute right-5 bottom-4 w-20 text-center text-[11px] font-bold text-white/80 pb-safe">
           {tr("IMPULSO")}</div>
+
+        {mode !== "solo" && !hud.over && (
+          <div
+            className="absolute bottom-10 left-4 z-30 grid grid-cols-2 gap-2 pb-safe"
+            role="group"
+            aria-label={tr("Emotes e ping pros parceiros")}
+          >
+            {SIGNAL_DEFS.map((def, i) => (
+              <button
+                key={def.id}
+                type="button"
+                disabled={signalWait}
+                aria-label={tf("{0} (tecla {1})", tr(def.label), ["Z", "X", "C", "V"][i] ?? "")}
+                title={tr(def.label)}
+                className="flex h-12 w-12 items-center justify-center rounded-full border-2 bg-black/50 text-[22px] backdrop-blur transition active:scale-90 disabled:opacity-40"
+                style={{ borderColor: def.color }}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  sendSignal(def.id);
+                }}
+              >
+                <span aria-hidden="true">{def.icon}</span>
+              </button>
+            ))}
+          </div>
+        )}
 
         {mode === "solo" && !hud.over && (
           <button
@@ -4516,8 +4709,8 @@ export function App() {
 
         {/* Victory overlay: progression unlocks, run may continue endless */}
         {showVictory && hud.awaitingChoice && !hud.over && (
-          <div className="absolute inset-0 flex items-center justify-center bg-[#02090e]/72 px-4 backdrop-blur-sm">
-            <div className="rise-in w-full max-w-md rounded-[2rem] border-2 border-[#ffc24d] bg-[#0a2a33]/95 p-6 text-center shadow-2xl">
+          <div className="absolute inset-0 flex overflow-y-auto bg-[#02090e]/72 px-4 py-4 backdrop-blur-sm">
+            <div className="rise-in m-auto w-full max-w-md rounded-[2rem] border-2 border-[#ffc24d] bg-[#0a2a33]/95 p-6 text-center shadow-2xl">
               <div className="text-5xl" aria-hidden="true">🏆</div>
               <h2 className="mt-2 text-3xl font-black text-[#ffc24d]">
                 {tr("Você venceu as")}{" "}{hud.totalWaves} {" "}{tr("hordas no")}{" "}{tr(diffDef.name)}!
@@ -4569,6 +4762,7 @@ export function App() {
                   className="pulse-glow rounded-full bg-[#ffc24d] px-8 py-4 text-lg font-black text-[#3a2703] active:scale-95"
                 >
                   {tr("♾️ Continuar: horda")}{" "}{hud.totalWaves + 1} {" "}{tr("e além!")}</button>
+                {shareButton}
                 <button
                   type="button"
                   onClick={() => void leaveToMenu()}
@@ -4582,8 +4776,8 @@ export function App() {
 
         {/* Game over */}
         {showOver && (
-          <div className="absolute inset-0 flex items-center justify-center bg-[#02090e]/78 px-4 backdrop-blur-sm">
-            <div className="rise-in w-full max-w-md rounded-[2rem] border border-[#2ee6a8]/40 bg-[#0a2a33]/95 p-6 text-center shadow-2xl">
+          <div className="absolute inset-0 flex overflow-y-auto bg-[#02090e]/78 px-4 py-4 backdrop-blur-sm">
+            <div className="rise-in m-auto w-full max-w-md rounded-[2rem] border border-[#2ee6a8]/40 bg-[#0a2a33]/95 p-6 text-center shadow-2xl">
               <AmebaPreview muts={build} colorIdx={hud.skin} size={130} accessory={equippedAccessory} />
               <h2 className="mt-1 text-3xl font-black">
                 {hud.victory ? tr("🏆 Fechou e foi longe!") : mode === "solo" ? tr("Você foi absorvido") : tr("Vocês foram absorvidos")}
@@ -4678,6 +4872,7 @@ export function App() {
                     ? tr("Nascer de novo como bolinha")
                     : tr("▶ Jogar de novo na mesma sala")}
                 </button>
+                {shareButton}
                 <button
                   type="button"
                   onClick={() => void leaveToMenu()}
@@ -4922,7 +5117,7 @@ export function App() {
       <main
         className={
           menuTab === null
-            ? "relative z-10 mx-auto flex min-h-dvh w-full max-w-7xl flex-col px-5 pt-5 pb-6 min-[900px]:px-14 min-[900px]:pt-12"
+            ? "relative z-10 mx-auto flex min-h-dvh w-full max-w-7xl flex-col px-5 pt-4 pb-safe min-[900px]:px-14 min-[900px]:pt-8"
             : "relative z-10 mx-auto w-full max-w-2xl px-4 pt-5 pb-12 min-[900px]:max-w-3xl min-[900px]:px-6"
         }
       >
@@ -4932,7 +5127,7 @@ export function App() {
               <h1 className="menu-title font-black tracking-tight uppercase italic">
                 <span className="block text-[22px] leading-none text-white min-[900px]:text-4xl">
                   {lang === "en" ? "Amoeba" : "Jogo da"}</span>
-                <span className="menu-title-ameba block text-[56px] leading-[0.95] min-[900px]:text-[104px]">
+                <span className="menu-title-ameba block text-[50px] leading-[0.95] min-[900px]:text-[88px]">
                   {lang === "en" ? "Game" : "Ameba"}</span>
               </h1>
               <p
@@ -4944,7 +5139,7 @@ export function App() {
             </div>
 
             <nav
-              className="mt-3 flex w-[74%] max-w-[330px] flex-col gap-1 min-[900px]:mt-8 min-[900px]:gap-2 min-[900px]:w-full min-[900px]:max-w-[430px] min-[900px]:gap-2"
+              className="mt-2.5 flex w-[74%] max-w-[330px] flex-col gap-1 min-[900px]:mt-5 min-[900px]:w-full min-[900px]:max-w-[430px] min-[900px]:gap-1.5"
               aria-label={tr("Menu principal")}
             >
               {MENU_TABS.map((tab, i) => {
@@ -4958,7 +5153,7 @@ export function App() {
                     className={
                       isPlay
                         ? "menu-item pulse-glow flex min-h-12 items-center gap-3 rounded-full bg-[linear-gradient(92deg,#12d98a_0%,#2ee6a8_55%,#7dffc4_100%)] pr-5 pl-4 text-left shadow-[0_10px_30px_rgba(46,230,168,0.45)] min-[900px]:min-h-16"
-                        : "menu-item flex min-h-10 items-center gap-3 rounded-full border border-white/18 bg-[#03182e]/55 pr-4 pl-3.5 text-left shadow-[0_6px_18px_rgba(0,8,26,0.45)] backdrop-blur-[3px] min-[900px]:min-h-13"
+                        : "menu-item flex min-h-9 items-center gap-3 rounded-full border border-white/18 bg-[#03182e]/55 pr-4 pl-3.5 text-left shadow-[0_6px_18px_rgba(0,8,26,0.45)] backdrop-blur-[3px] min-[900px]:min-h-11"
                     }
                     style={{ animationDelay: `${i * 45}ms` }}
                   >
@@ -4993,7 +5188,7 @@ export function App() {
               })}
             </nav>
 
-            <div className="mt-4">{menuChips}</div>
+            <div className="mt-3">{menuChips}</div>
           </>
         ) : (
           <>
@@ -5233,6 +5428,74 @@ export function App() {
               );
             })}
           </ul>
+        </div>
+
+        <div className="mt-3 rounded-3xl border border-[#38c8ff]/45 bg-[#38c8ff]/10 px-4 py-3.5">
+          <p className="font-black text-[#a8e2ff]">
+            {tr("📆 Desafio da semana · a partir de")}{" "}
+            {weekKeyOf().split("-").reverse().join("/")}
+          </p>
+          <p className="mt-0.5 text-sm font-bold text-white/75">
+            {tr("Uma run especial por semana, mesma placa pra todo mundo, com dois mutadores combinados:")}{" "}
+            <strong>
+              {weeklyModifiers(weekKeyOf())
+                .map((id) => {
+                  const m = MODIFIERS.find((x) => x.id === id);
+                  return m ? `${m.icon} ${tr(m.name)}` : id;
+                })
+                .join(" + ")}
+            </strong>
+            {tr(". Metas pagam Fragmento Primordial e o ranking da semana fica na aba 🏆. Segunda-feira vira a regra!")}
+          </p>
+          <ul className="mt-2 space-y-1 text-sm font-bold text-white/80">
+            {WEEKLY_TIERS.map((tier, i) => {
+              const claimed =
+                progress.data?.weeklyKey === weekKeyOf() &&
+                ((progress.data?.weeklyClaimed ?? 0) & (1 << i)) !== 0;
+              return (
+                <li key={tier.wave} className={claimed ? "text-[#2ee6a8]" : ""}>
+                  {claimed ? "✅" : "🔮"}{" "}
+                  {tier.victory
+                    ? tf("Feche a run da semana: +{0} 🔮 Fragmentos", tier.fragments)
+                    : tf("Chegue à horda {0}: +{1} 🔮 Fragmentos", tier.wave, tier.fragments)}
+                  {claimed ? tr(" · resgatado!") : ""}
+                </li>
+              );
+            })}
+          </ul>
+          <button
+            type="button"
+            onClick={() => playSolo(null, weekKeyOf())}
+            className="mt-2.5 w-full rounded-full bg-[#38c8ff] px-6 py-3 font-black text-[#03263a] transition active:scale-95"
+          >
+            {tf("📆 Jogar o desafio da semana (vale até {0} 🔮)", WEEKLY_TOTAL_FRAGMENTS)}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void api
+                .claimWeekly({ clientId, week: weekKeyOf() })
+                .then((res) => {
+                  setWeeklyMsg(
+                    res.grantedFragments > 0
+                      ? tf("+{0} 🔮 Fragmentos resgatados! Melhor horda da semana: {1}.", res.grantedFragments, res.bestWave)
+                      : res.bestWave > 0
+                        ? tf("Nada novo pra resgatar. Melhor horda da semana: {0}.", res.bestWave)
+                        : tr("Você ainda não jogou o desafio desta semana."),
+                  );
+                  queryClient.invalidateQueries({ queryKey: ["progress"] });
+                })
+                .catch(() => setWeeklyMsg(tr("Não consegui resgatar agora. Tenta de novo.")));
+            }}
+            className="mt-2 w-full rounded-full border border-[#38c8ff]/60 px-6 py-2.5 font-black text-[#a8e2ff] transition active:scale-95"
+          >
+            {tr("🔮 Resgatar metas da semana")}
+          </button>
+          {weeklyMsg && (
+            <p role="status" className="mt-2 text-center text-sm font-black text-[#a8ffd9]">
+              {weeklyMsg}
+            </p>
+          )}
         </div>
 
         {progress.data?.hasSavedRun && (
@@ -6024,9 +6287,11 @@ export function App() {
           <p className="text-sm text-[#8fc7b8]">
             {rankMode === "daily"
               ? tr("Só as runs do desafio de hoje, todo mundo na mesma placa e com o mesmo mutador. Amanhã zera!")
+              : rankMode === "weekly"
+                ? tr("Só as runs do desafio desta semana, todo mundo na mesma placa e com os mesmos dois mutadores. Segunda-feira zera e muda a regra!")
               : tf("Cada dificuldade tem seu próprio ranking: aqui só entram runs do {0}. Horda gigante no Normal não rouba o topo do Pesadelo! Passou da 20, é modo infinito.", tr((DIFFICULTIES[rankDifficulty] ?? DIFFICULTIES[0]!).name))}
           </p>
-          {rankMode !== "daily" && (
+          {rankMode !== "daily" && rankMode !== "weekly" && (
             <>
               <p className="mt-3 text-xs font-black text-white/50">{tr("Dificuldade")}</p>
               <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label={tr("Filtrar ranking por dificuldade")}>
@@ -6067,6 +6332,7 @@ export function App() {
                 { id: "solo", name: "🧫 Solo" },
                 { id: "coop", name: "👥 Com amigos" },
                 { id: "daily", name: "📅 Desafio de hoje" },
+                { id: "weekly", name: "📆 Desafio da semana" },
               ] as const
             ).map((m) => {
               const selected = rankMode === m.id;
@@ -6169,10 +6435,12 @@ export function App() {
             <p className="mt-3 rounded-2xl bg-black/28 px-4 py-3.5 text-center font-bold text-[#8fc7b8]">
               {rankMode === "daily"
                 ? tr("Ninguém jogou o desafio de hoje ainda. Seja o primeiro! 📅")
+                : rankMode === "weekly"
+                  ? tr("Ninguém jogou o desafio desta semana ainda. Seja o primeiro! 📆")
                 : tf("Nenhum recorde no {0} ainda. Joga uma partida e inaugura esse ranking! 🏆", tr((DIFFICULTIES[rankDifficulty] ?? DIFFICULTIES[0]!).name))}
             </p>
           )}
-          {rankMode !== "daily" && rankDifficulty === 0 && (
+          {rankMode !== "daily" && rankMode !== "weekly" && rankDifficulty === 0 && (
             <p className="mt-2 text-xs text-white/45">
               {tr("Recordes de antes da separação por dificuldade ficaram nesta lista do Normal.")}</p>
           )}
@@ -6604,6 +6872,39 @@ export function App() {
           </>
         )}
 
+        {menuTab === "novidades" && (
+          <>
+        <div className="mt-6 flex items-center gap-3">
+          <h2 className="text-xl font-black" style={{ color: "#7ae0ff" }}>{tr("📰 Novidades")}</h2>
+          <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
+        </div>
+        <p className="mt-1 text-sm font-bold text-white/60">
+          {tr("O que mudou nas atualizações recentes do jogo. A placa tá viva!")}
+        </p>
+        <ol className="mt-3 space-y-2.5">
+          {NEWS.map((entry) => (
+            <li
+              key={`${entry.date}-${entry.title}`}
+              className="rounded-3xl border border-white/12 bg-black/28 px-4 py-3.5"
+            >
+              <p className="flex flex-wrap items-baseline gap-x-2">
+                <span className="text-xl leading-none" aria-hidden="true">{entry.icon}</span>
+                <strong className="text-[17px] font-black">{tr(entry.title)}</strong>
+                <span className="text-xs font-black text-[#8fc7b8]">
+                  {new Date(`${entry.date}T12:00:00`).toLocaleDateString(numLocale(), {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  })}
+                </span>
+              </p>
+              <p className="mt-1 text-sm leading-snug font-bold text-white/80">{tr(entry.body)}</p>
+            </li>
+          ))}
+        </ol>
+          </>
+        )}
+
         {menuTab === "ajuda" && (
           <>
         <div className="mt-6 flex items-center gap-3">
@@ -6614,6 +6915,8 @@ export function App() {
         <section className="mt-3 rounded-3xl bg-black/28 p-5" aria-label={tr("Como jogar")}>
           <ul className="space-y-2 text-[15px] leading-snug text-[#c8ece0]">
             <li>🕹️ <strong>{tr("Arraste o dedo")}</strong> {" "}{tr("para nadar. No computador: WASD ou setas.")}</li>
+            <li>{tr("👋 No coop, os botões no canto da tela mandam")}{" "}<strong>{tr("emotes e ping")}</strong>{" "}{tr("pros parceiros: acenar, comemorar, marcar perigo e chamar pra perto (teclas Z, X, C e V). Ping fora da tela vira seta na borda.")}</li>
+            <li>{tr("📸 No fim da run,")}{" "}<strong>{tr("compartilhe sua build")}</strong>{" "}{tr("numa imagem com sua ameba evoluída, poderes e horda alcançada. E toda semana tem")}{" "}<strong>{tr("desafio semanal")}</strong>{" "}{tr("valendo 🔮 Fragmentos, com ranking próprio. O que mudou no jogo fica na aba")}{" "}<strong>{tr("📰 Novidades")}</strong>.</li>
             <li>{tr("💨 O botão de")}{" "}<strong>{tr("impulso")}</strong> {" "}{tr("te tira de encrenca (espaço no teclado).")}</li>
             <li>{tr("⏸️ A tela de jogo fica limpa: seus")}{" "}<strong>{tr("poderes e passivas")}</strong> {" "}{tr("moram no")}{" "}<strong>{tr("pause")}</strong> {" "}{tr("(botão ⏸️, ou Esc/P no teclado). Lá você vê seus")}{" "}<strong>{tr("status")}</strong> {" "}{tr("— vida, dano, velocidade, crítico… — e o")}{" "}<strong>{tr("ícone de cada poder e passiva")}</strong> {" "}{tr("da build; toca num ícone pra ver o que ele faz e em que nível está — e dá até pra")}{" "}<strong>{tr("vender nível de passiva")}</strong> {" "}{tr("ali, recuperando metade das moedas pra remontar a build.")}</li>
             <li>{tr("🧬 Absorva o")}{" "}<strong className="text-[#ffc24d]">{tr("DNA dourado")}</strong> {" "}{tr("e escolha evoluções: são")}{" "}<strong>{MUTATIONS.length} {" "}{tr("mutações")}</strong> {" "}{tr("— amebinhas orbitando, braço musculoso (um braço, depois dois, depois fortão com raios!), aura de fogo, gelo que congela, vento que empurra, olho laser, bumerangue, ovos explosivos, chuva de meteoros, nuvem de tempestade, flor com borboletas… tudo aparece no seu corpo e")}{" "}<strong>{tr("cresce a cada nível")}</strong>{tr(". No")}{" "}<strong className="text-[#ffc24d]">{tr("nível máximo")}</strong> {" "}{tr("o poder ganha animação especial: raios, chamas, vento, pétalas, neve. E os poderes das últimas partidas descansam, pra cada partida ser diferente.")}</li>

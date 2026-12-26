@@ -1474,6 +1474,37 @@ export const MODIFIERS: ModifierDef[] = [
 ];
 export const MODIFIER_BY_ID = new Map(MODIFIERS.map((m) => [m.id, m]));
 
+// Sinais do coop (emotes + ping): comunicação rápida sem chat. Acenar e
+// comemorar aparecem numa bolha sobre a ameba; perigo e "vem aqui"
+// marcam um ponto da placa (na frente de quem chamou) com anel pulsante
+// e seta na borda da tela dos parceiros. Viajam no input (com seq, pra
+// não repetir) e voltam no snapshot — valem no coop do Space (polling)
+// e no servidor autoritativo da standalone, sem tocar no equilíbrio.
+export type SignalKind = "aceno" | "comemorar" | "perigo" | "aqui";
+export interface SignalDef {
+  id: SignalKind;
+  icon: string;
+  label: string;
+  color: string;
+  ping: boolean; // true = marca ponto no mapa; false = bolha de emote
+}
+export const SIGNAL_DEFS: SignalDef[] = [
+  { id: "aceno", icon: "👋", label: "Acenar", color: "#2ee6a8", ping: false },
+  { id: "comemorar", icon: "🎉", label: "Comemorar", color: "#ffc24d", ping: false },
+  { id: "perigo", icon: "⚠️", label: "Perigo aqui!", color: "#ff5c5c", ping: true },
+  { id: "aqui", icon: "📍", label: "Vem aqui!", color: "#38c8ff", ping: true },
+];
+export const SIGNAL_BY_ID = new Map(SIGNAL_DEFS.map((d) => [d.id, d]));
+export const SIGNAL_COOLDOWN = 1.2; // anti-spam: 1 sinal a cada 1,2s
+export interface CoopSignal {
+  player: number;
+  kind: SignalKind;
+  x: number;
+  y: number;
+  life: number;
+  maxLife: number;
+}
+
 // Eventos de Petri (entre hordas) e escolhas de rumo (fim da run):
 // decisão com risco/recompensa até o fim, pra build fechada não virar
 // piloto automático esperando o timer.
@@ -1606,6 +1637,9 @@ export interface Player {
   hunt: Record<string, number>;
   dmgByPower: Record<string, number>;
   colonyT: number;
+  // Sinais do coop: último seq aplicado (dedupe) e cooldown anti-spam.
+  signalSeq: number;
+  signalCdT: number;
 }
 
 export type EnemyKind =
@@ -1854,6 +1888,7 @@ export interface GameState {
   meteors: Meteor[];
   allies: Ally[];
   beams: Beam[];
+  signals: CoopSignal[];
   kills: number;
   bosses: number;
   spawnT: number;
@@ -1898,7 +1933,15 @@ export interface GameState {
   events: GameEvent[];
 }
 
-export interface Input { x: number; y: number; dash: boolean; actives?: string[] }
+export interface Input {
+  x: number;
+  y: number;
+  dash: boolean;
+  actives?: string[];
+  // Sinal do coop (emote/ping) com seq crescente por jogador: o mesmo
+  // input pode ser reenviado pelo transporte sem repetir o sinal.
+  signal?: { kind: SignalKind; seq: number };
+}
 
 // Velocidades pensadas contra os 218 do jogador sem mutação: fugir
 // continua possível, mas não de graça — os caçadores do começo chegam
@@ -2007,6 +2050,8 @@ function makePlayer(
     hunt: {},
     dmgByPower: {},
     colonyT: 0,
+    signalSeq: 0,
+    signalCdT: 0,
   };
 }
 
@@ -2056,6 +2101,7 @@ export function createGame(names: string[], opts: CreateOpts = {}): GameState {
     meteors: [],
     allies: [],
     beams: [],
+    signals: [],
     kills: 0,
     bosses: 0,
     spawnT: 1.2,
@@ -4027,6 +4073,8 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
     state.parts = state.parts.filter((pt) => pt.life > 0);
     for (const tx of state.texts) { tx.life -= clamped; tx.y += tx.vy * clamped; }
     state.texts = state.texts.filter((tx) => tx.life > 0);
+    for (const sig of state.signals) sig.life -= clamped;
+    state.signals = state.signals.filter((sig) => sig.life > 0);
     return;
   }
 
@@ -4093,6 +4141,42 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
   for (const p of state.players) {
     const input = inputs[p.idx] ?? { x: 0, y: 0, dash: false };
     const stats = statsFor(p);
+    // Sinal do coop (emote/ping): vale mesmo caído (pedir socorro com
+    // ping é o uso mais importante), com dedupe por seq e anti-spam.
+    p.signalCdT = Math.max(0, p.signalCdT - dt);
+    if (
+      input.signal &&
+      input.signal.seq > p.signalSeq &&
+      SIGNAL_BY_ID.has(input.signal.kind)
+    ) {
+      p.signalSeq = input.signal.seq;
+      if (p.signalCdT <= 0) {
+        p.signalCdT = SIGNAL_COOLDOWN;
+        const def = SIGNAL_BY_ID.get(input.signal.kind)!;
+        // Ping marca um ponto na frente da ameba (pra onde ela olha);
+        // emote acompanha o corpo (x/y são só o ponto de partida).
+        const reach = def.ping ? 170 : 0;
+        let sx = p.x + Math.cos(p.facing) * reach;
+        let sy = p.y + Math.sin(p.facing) * reach;
+        const sd = Math.hypot(sx, sy);
+        if (sd > ARENA_R - 40) {
+          sx *= (ARENA_R - 40) / sd;
+          sy *= (ARENA_R - 40) / sd;
+        }
+        // Um sinal por jogador: o novo substitui o anterior.
+        state.signals = state.signals.filter((sig) => sig.player !== p.idx);
+        state.signals.push({
+          player: p.idx,
+          kind: def.id,
+          x: sx,
+          y: sy,
+          life: def.ping ? 3.2 : 2.2,
+          maxLife: def.ping ? 3.2 : 2.2,
+        });
+        if (def.id === "comemorar") burst(state, p.x, p.y - stats.radius, "#ffc24d", 16, 170);
+        if (def.id === "perigo") burst(state, sx, sy, "#ff5c5c", 10, 130);
+      }
+    }
     p.hurtT = Math.max(0, p.hurtT - dt);
     p.dashCd = Math.max(0, p.dashCd - dt);
     p.speedSurgeT = Math.max(0, p.speedSurgeT - dt);
@@ -5999,6 +6083,8 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
   state.rings = state.rings.filter((ring) => ring.life > 0);
   for (const beam of state.beams) beam.life -= clamped;
   state.beams = state.beams.filter((beam) => beam.life > 0);
+  for (const sig of state.signals) sig.life -= clamped;
+  state.signals = state.signals.filter((sig) => sig.life > 0);
 }
 
 // ---- snapshot sync (host -> guest) ----
@@ -6077,6 +6163,7 @@ export function serialize(state: GameState): string {
     ]),
     allies: state.allies.map((ally) => [r0(ally.x), r0(ally.y), ally.owner, r0(ally.vx), r0(ally.vy)]),
     beams: state.beams.map((beam) => [r0(beam.x1), r0(beam.y1), r0(beam.x2), r0(beam.y2), beam.color]),
+    signals: state.signals.map((sig) => [sig.player, sig.kind, r0(sig.x), r0(sig.y), r1(sig.life), r1(sig.maxLife)]),
     pending: state.pending,
     events: state.events.splice(0, state.events.length),
   });
@@ -6116,6 +6203,7 @@ export function deserialize(json: string, into: GameState): GameEvent[] {
     meteors?: [number, number, number, number, number][];
     allies?: [number, number, number, number?, number?][];
     beams?: [number, number, number, number, string][];
+    signals?: [number, string, number, number, number, number][];
     pending: PendingChoice[];
     events: GameEvent[];
   };
@@ -6228,6 +6316,16 @@ export function deserialize(json: string, into: GameState): GameEvent[] {
   into.beams = (data.beams ?? []).map((arr) => ({
     x1: arr[0], y1: arr[1], x2: arr[2], y2: arr[3], color: arr[4], life: 0.12,
   }));
+  into.signals = (data.signals ?? [])
+    .filter((arr) => SIGNAL_BY_ID.has(arr[1] as SignalKind))
+    .map((arr) => ({
+      player: arr[0],
+      kind: arr[1] as SignalKind,
+      x: arr[2],
+      y: arr[3],
+      life: arr[4],
+      maxLife: arr[5] || arr[4] || 1,
+    }));
   return data.events ?? [];
 }
 
