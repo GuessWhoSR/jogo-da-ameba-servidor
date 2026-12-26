@@ -66,6 +66,8 @@ export const records = sqliteTable("records", {
   victory: integer("victory").notNull().default(0),
   // Highest wave reached (21+ means endless mode).
   wave: integer("wave").notNull().default(0),
+  // Desafio diário: dia (AAAA-MM-DD) da run, pra ranking do dia.
+  daily: text("daily"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -100,6 +102,20 @@ export const progress = sqliteTable("progress", {
   // Powers picked in recent runs (JSON array); they rest in the next
   // ones so builds stop repeating.
   lastPicks: text("last_picks").notNull().default("[]"),
+  // Mega atualização: opções de clareza/performance, cepa preferida,
+  // combos descobertos (compêndio), missões do dia e run solo salva
+  // pra retomar depois de fechar. Colunas novas entram sozinhas no
+  // banco existente (db.ts faz ADD COLUMN IF NOT EXISTS).
+  fxOpacity: integer("fx_opacity").notNull().default(85),
+  damageNumbers: integer("damage_numbers").notNull().default(1),
+  damageSize: integer("damage_size").notNull().default(100),
+  reduceFlash: integer("reduce_flash").notNull().default(0),
+  qualityMode: integer("quality_mode").notNull().default(0),
+  preferredStrain: integer("preferred_strain").notNull().default(0),
+  discovered: text("discovered").notNull().default("[]"),
+  missionsDay: text("missions_day"),
+  missionsDone: integer("missions_done").notNull().default(0),
+  runSnapshot: text("run_snapshot"),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),

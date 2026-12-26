@@ -139,6 +139,13 @@ const preferencesView = z.object({
   difficulty: z.number(),
   skin: z.number(),
   lastPicks: z.array(z.string()),
+  fxOpacity: z.number(),
+  damageNumbers: z.boolean(),
+  damageSize: z.number(),
+  reduceFlash: z.boolean(),
+  qualityMode: z.number(),
+  strain: z.number(),
+  discovered: z.array(z.string()),
 });
 
 type ProgressRow = typeof schema.progress.$inferSelect;
@@ -150,6 +157,13 @@ function toPreferences(row: ProgressRow | undefined): z.infer<typeof preferences
     difficulty: Math.min(6, Math.max(0, row?.preferredDifficulty ?? 0)),
     skin: Math.min(30, Math.max(0, row?.preferredSkin ?? 0)),
     lastPicks: parseLastPicks(row?.lastPicks),
+    fxOpacity: Math.min(100, Math.max(25, row?.fxOpacity ?? 85)),
+    damageNumbers: (row?.damageNumbers ?? 1) === 1,
+    damageSize: Math.min(160, Math.max(70, row?.damageSize ?? 100)),
+    reduceFlash: (row?.reduceFlash ?? 0) === 1,
+    qualityMode: Math.min(3, Math.max(0, row?.qualityMode ?? 0)),
+    strain: Math.min(4, Math.max(0, row?.preferredStrain ?? 0)),
+    discovered: parseOwned(row?.discovered).slice(0, 80),
   };
 }
 
@@ -1305,6 +1319,7 @@ export const Actions = {
       difficulty: z.number().int().min(0).max(6).default(0),
       victory: z.boolean().default(false),
       wave: z.number().int().min(0).max(10000).default(0),
+      daily: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     }),
     response: z.object({ ok: z.literal(true) }),
     async handler(ctx, args) {
@@ -1321,6 +1336,7 @@ export const Actions = {
         difficulty: args.difficulty,
         victory: args.victory ? 1 : 0,
         wave: args.wave,
+        daily: args.daily ?? null,
       });
       await bumpProgress(ctx, key, { bosses: args.bosses, run: true });
       ctx.invalidateQueries();
@@ -1334,6 +1350,7 @@ export const Actions = {
       limit: z.number().int().positive().max(20).default(10),
       sort: z.enum(["wave", "seconds", "kills", "level", "bosses"]).default("wave"),
       mode: z.enum(["all", "solo", "coop"]).default("all"),
+      daily: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       clientId: z.string().min(4).max(64).optional(),
     }),
     response: z.object({
@@ -1365,8 +1382,11 @@ export const Actions = {
         bosses: schema.records.bosses,
       }[args.sort];
       const base = db.select().from(schema.records);
-      const filtered =
-        args.mode === "all" ? base : base.where(eq(schema.records.mode, args.mode));
+      const filtered = args.daily
+        ? base.where(eq(schema.records.daily, args.daily))
+        : args.mode === "all"
+          ? base
+          : base.where(eq(schema.records.mode, args.mode));
       const rows = await filtered
         .orderBy(desc(primary), desc(schema.records.wave), desc(schema.records.seconds), desc(schema.records.kills))
         .limit(args.limit);
@@ -1414,6 +1434,9 @@ export const Actions = {
       // another copy of the game, including the public browser link.
       saveCode: z.string(),
       preferences: preferencesView,
+      missionsDay: z.string().nullable(),
+      missionsDone: z.number(),
+      hasSavedRun: z.boolean(),
     }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
@@ -1458,6 +1481,9 @@ export const Actions = {
         accountUsername: ctx.accountUsername ?? null,
         saveCode,
         preferences: toPreferences(row),
+        missionsDay: row?.missionsDay ?? null,
+        missionsDone: row?.missionsDone ?? 0,
+        hasSavedRun: Boolean(row?.runSnapshot),
       };
     },
   }),
@@ -1471,6 +1497,13 @@ export const Actions = {
       difficulty: z.number().int().min(0).max(6).optional(),
       skin: z.number().int().min(0).max(30).optional(),
       pickedPowerId: z.string().min(1).max(40).optional(),
+      fxOpacity: z.number().int().min(25).max(100).optional(),
+      damageNumbers: z.boolean().optional(),
+      damageSize: z.number().int().min(70).max(160).optional(),
+      reduceFlash: z.boolean().optional(),
+      qualityMode: z.number().int().min(0).max(3).optional(),
+      strain: z.number().int().min(0).max(4).optional(),
+      discoveredCombo: z.string().min(1).max(40).optional(),
     }),
     response: z.object({ preferences: preferencesView }),
     async handler(ctx, args) {
@@ -1482,6 +1515,18 @@ export const Actions = {
       if (args.muted !== undefined) patch.muted = args.muted ? 1 : 0;
       if (args.difficulty !== undefined) patch.preferredDifficulty = args.difficulty;
       if (args.skin !== undefined) patch.preferredSkin = args.skin;
+      if (args.fxOpacity !== undefined) patch.fxOpacity = args.fxOpacity;
+      if (args.damageNumbers !== undefined) patch.damageNumbers = args.damageNumbers ? 1 : 0;
+      if (args.damageSize !== undefined) patch.damageSize = args.damageSize;
+      if (args.reduceFlash !== undefined) patch.reduceFlash = args.reduceFlash ? 1 : 0;
+      if (args.qualityMode !== undefined) patch.qualityMode = args.qualityMode;
+      if (args.strain !== undefined) patch.preferredStrain = args.strain;
+      if (args.discoveredCombo !== undefined) {
+        const found = parseOwned(existing?.discovered);
+        if (!found.includes(args.discoveredCombo)) {
+          patch.discovered = JSON.stringify([...found, args.discoveredCombo].slice(0, 80));
+        }
+      }
       if (args.pickedPowerId !== undefined && ALL_POWERS.includes(args.pickedPowerId)) {
         const picks = [
           args.pickedPowerId,
@@ -1500,6 +1545,86 @@ export const Actions = {
       ctx.invalidateQueries();
       const row = await getProgressRow(ctx, key);
       return { preferences: toPreferences(row) };
+    },
+  }),
+
+  // Run solo salva na lojinha: fechar/recarregar não perde a partida.
+  saveRunSnapshot: defineAction({
+    description: "Saves the current solo run (at the between-wave shop) so it can be resumed later, or clears it with an empty snapshot.",
+    request: z.object({
+      clientId: z.string().min(4).max(64),
+      snapshot: z.string().max(120000),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const key = await resolvePlayerKey(ctx, args.clientId);
+      const existing = await getProgressRow(ctx, key);
+      const patch = {
+        runSnapshot: args.snapshot ? args.snapshot : null,
+        updatedAt: new Date(),
+      };
+      if (existing) {
+        await db.update(schema.progress).set(patch).where(eq(schema.progress.id, existing.id));
+      } else {
+        await db.insert(schema.progress).values({ playerKey: key, ...patch });
+      }
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  loadRunSnapshot: defineAction({
+    description: "Loads the saved solo run snapshot, if any, so the player can resume it.",
+    request: z.object({ clientId: z.string().min(4).max(64) }),
+    response: z.object({ snapshot: z.string().nullable() }),
+    async handler(ctx, args) {
+      const key = await resolvePlayerKey(ctx, args.clientId);
+      const row = await getProgressRow(ctx, key);
+      return { snapshot: row?.runSnapshot ?? null };
+    },
+  }),
+
+  // Missões do dia: 3 objetivos curtos, essência uma vez por missão/dia.
+  claimMissions: defineAction({
+    description: "Claims today's completed daily missions (bitmask of up to 3), granting essence once per mission per day.",
+    request: z.object({
+      clientId: z.string().min(4).max(64),
+      day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      doneMask: z.number().int().min(0).max(7),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      granted: z.number(),
+      missionsDay: z.string(),
+      missionsDone: z.number(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const key = await resolvePlayerKey(ctx, args.clientId);
+      const existing = await getProgressRow(ctx, key);
+      const already = existing?.missionsDay === args.day ? (existing.missionsDone ?? 0) : 0;
+      const fresh = args.doneMask & ~already & 0b111;
+      const count = [1, 2, 4].filter((bit) => (fresh & bit) !== 0).length;
+      const granted = count * 18;
+      const patch = {
+        missionsDay: args.day,
+        missionsDone: already | args.doneMask,
+        essence: (existing?.essence ?? 0) + granted,
+        updatedAt: new Date(),
+      };
+      if (existing) {
+        await db.update(schema.progress).set(patch).where(eq(schema.progress.id, existing.id));
+      } else {
+        await db.insert(schema.progress).values({ playerKey: key, ...patch });
+      }
+      ctx.invalidateQueries();
+      return {
+        ok: true,
+        granted,
+        missionsDay: args.day,
+        missionsDone: patch.missionsDone,
+      };
     },
   }),
 

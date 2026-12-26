@@ -30,15 +30,22 @@ import * as schema from "./schema";
 import {
   ACCESSORY_BY_ID,
   DIFFICULTIES,
+  MODIFIERS,
+  STRAINS,
+  TOTAL_WAVES,
   applyChoice,
+  banPower,
   buyPassive,
+  chooseEvent,
   continueEndless,
   materializeChoices,
   createGame,
   essenceForRun,
+  rerollChoice,
   rerollShop,
   rollPassiveOffers,
   sellPassive,
+  skipEvent,
   serialize,
   setReady,
   startNextWave,
@@ -83,6 +90,9 @@ interface Seqs {
   sell: number;
   reroll: number;
   ready: number;
+  choiceReroll: number;
+  ban: number;
+  event: number;
 }
 
 interface MatchPlayer {
@@ -111,6 +121,7 @@ interface MatchPlayer {
   unlocks: string[];
   avoid: string[];
   talents: Record<string, number>;
+  strain: number;
 }
 
 type RoomPhase = "lobby" | "playing" | "over";
@@ -118,6 +129,8 @@ type RoomPhase = "lobby" | "playing" | "over";
 interface MatchRoom {
   code: string;
   difficulty: number;
+  modifiers: string[];
+  totalWaves: number;
   isPublic: boolean;
   serverName: string | null;
   phase: RoomPhase;
@@ -143,6 +156,7 @@ interface JoinOpts {
   name: string;
   skin: number;
   accessory: string | null;
+  strain?: number;
 }
 
 type AnyDb = {
@@ -224,7 +238,10 @@ function parseStringList(json: unknown): string[] {
 }
 
 function freshSeqs(keepInput = 0): Seqs {
-  return { input: keepInput, choice: 0, active: 0, buy: 0, sell: 0, reroll: 0, ready: 0 };
+  return {
+    input: keepInput, choice: 0, active: 0, buy: 0, sell: 0, reroll: 0,
+    ready: 0, choiceReroll: 0, ban: 0, event: 0,
+  };
 }
 
 // ---------- servidor de partidas ----------
@@ -373,6 +390,7 @@ export class MatchServer {
       unlocks: unlockedPowerIds(0),
       avoid: [],
       talents: {},
+      strain: clampInt(opts.strain, 0, STRAINS.length - 1, 0),
     };
   }
 
@@ -416,6 +434,13 @@ export class MatchServer {
     const room: MatchRoom = {
       code,
       difficulty: clampInt(msg.difficulty, 0, DIFFICULTIES.length - 1, 0),
+      modifiers: Array.isArray(msg.modifiers)
+        ? msg.modifiers.filter(
+            (id): id is string =>
+              typeof id === "string" && MODIFIERS.some((m) => m.id === id),
+          )
+        : [],
+      totalWaves: msg.totalWaves === 10 ? 10 : TOTAL_WAVES,
       isPublic,
       serverName,
       phase: "lobby",
@@ -442,6 +467,7 @@ export class MatchServer {
         name,
         skin: clampInt(msg.skin, 0, 30, 0),
         accessory: sanitizeAccessory(msg.accessory),
+        strain: clampInt(msg.strain, 0, STRAINS.length - 1, 0),
       },
       playerKey,
       conn.accountKey ?? null,
@@ -473,6 +499,7 @@ export class MatchServer {
       name: sanitizeName(msg.name),
       skin: clampInt(msg.skin, 0, 30, 1),
       accessory: sanitizeAccessory(msg.accessory),
+      strain: clampInt(msg.strain, 0, STRAINS.length - 1, 0),
     };
 
     let player = room.players.find((p) => p.playerKey === playerKey);
@@ -588,6 +615,9 @@ export class MatchServer {
       accessories: [player.accessory],
       avoids: [player.avoid],
       talents: [player.talents],
+      strains: [player.strain],
+      modifiers: room.modifiers,
+      totalWaves: room.totalWaves,
     });
     const ameba = fresh.players[0];
     if (!ameba) return;
@@ -754,6 +784,32 @@ export class MatchServer {
       player.seqs.reroll = raw.rerollSeq;
       rerollShop(state, idx);
     }
+    if (
+      typeof raw.choiceRerollSeq === "number" &&
+      raw.choiceRerollSeq > player.seqs.choiceReroll
+    ) {
+      player.seqs.choiceReroll = raw.choiceRerollSeq;
+      rerollChoice(state, idx);
+    }
+    if (
+      typeof raw.banId === "string" &&
+      raw.banId.length <= 40 &&
+      typeof raw.banSeq === "number" &&
+      raw.banSeq > player.seqs.ban
+    ) {
+      player.seqs.ban = raw.banSeq;
+      banPower(state, idx, raw.banId);
+    }
+    if (
+      typeof raw.eventId === "string" &&
+      raw.eventId.length <= 40 &&
+      typeof raw.eventSeq === "number" &&
+      raw.eventSeq > player.seqs.event
+    ) {
+      player.seqs.event = raw.eventSeq;
+      if (raw.eventId === "__skip") skipEvent(state, idx);
+      else chooseEvent(state, idx, raw.eventId);
+    }
     if (typeof raw.readySeq === "number" && raw.readySeq > player.seqs.ready) {
       player.seqs.ready = raw.readySeq;
       setReady(state, idx, raw.ready === true);
@@ -825,6 +881,9 @@ export class MatchServer {
         accessories: participants.map((p) => p.accessory),
         avoids: participants.map((p) => p.avoid),
         talents: participants.map((p) => p.talents),
+        strains: participants.map((p) => p.strain),
+        modifiers: room.modifiers,
+        totalWaves: room.totalWaves,
       },
     );
     room.phase = "playing";
@@ -957,7 +1016,7 @@ export class MatchServer {
       state.over = true;
       state.events.push({ type: "over" });
     }
-    if (state.victory) {
+    if (state.victory && state.totalWaves >= TOTAL_WAVES) {
       for (const p of room.matchPlayers) {
         if (!p.victoryCredited) {
           p.victoryCredited = true;
@@ -1077,6 +1136,8 @@ export class MatchServer {
           victory: state.victory,
           difficulty: state.difficulty,
           talents: me.talents,
+          modifiers: state.modifiers,
+          totalWaves: state.totalWaves,
         });
         if (essence > 0) {
           await this.callAction(
