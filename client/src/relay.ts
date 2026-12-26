@@ -1,33 +1,66 @@
-// Transporte rápido do coop — versão standalone (Render).
+// Cliente do servidor autoritativo do coop — versão standalone (Render).
 //
-// Aqui o jogo e o servidor relay moram no mesmo endereço, então a
-// conexão WebSocket é na mesma origem (/ws): sem endereço externo, sem
-// trava. Protocolo igual ao do servidor relay original:
-//   cliente -> servidor: create / join / leave / relay / ping
-//   servidor -> cliente: hello / room_created / joined / player_joined /
-//                        player_left / room_closed / relay / pong / error
-// O anfitrião simula a partida; o servidor só repassa: snapshots do
-// anfitrião pros convidados (~20/s) e inputs dos convidados pro
-// anfitrião (~30/s). Quem chama (App.tsx) cuida de reconectar e de
-// cair pro transporte de reserva (polling nas ações) se algo falhar.
+// Aqui o jogo e o servidor moram no mesmo endereço, então a conexão
+// WebSocket é na mesma origem (/ws). A partida é simulada NO SERVIDOR
+// (server/src/match.ts): nenhum celular hospeda nada, o criador da sala
+// é só o jogador 1 e todo mundo joga com o mesmo ping. Este cliente só
+// manda input (joystick, impulso, habilidades, escolhas, compras,
+// pronto) e recebe os snapshots que o servidor manda pra todos ao
+// mesmo tempo, a 20/s. Quem chama (App.tsx) cuida de reconectar na
+// mesma sala se a conexão cair — o servidor guarda a vaga e a ameba.
+//
+// Protocolo:
+//   cliente -> servidor: create / join / leave / input / cmd / ping
+//   servidor -> cliente: hello / room_created / joined / room_state /
+//                        player_joined / player_left / start /
+//                        snapshot / rewards / pong / error
 
 export interface RelayPlayer {
-  id: number;
+  slot: number;
   name: string;
-  host: boolean;
+  skin: number;
+  accessory: string | null;
+  connected: boolean;
+  leader: boolean;
 }
 
 export interface RelayRoomInfo {
   code: string;
-  you: RelayPlayer;
+  phase: "lobby" | "playing" | "over";
+  difficulty: number;
+  isPublic: boolean;
+  serverName: string | null;
+  leaderSlot: number;
+  youSlot: number;
+  leader: boolean;
   players: RelayPlayer[];
 }
 
+export interface StartRosterEntry {
+  name: string;
+  skin: number;
+  accessory: string | null;
+  unlocks: string[];
+  avoid: string[];
+  talents: Record<string, number>;
+}
+
+export interface StartInfo {
+  code: string;
+  runId: number;
+  difficulty: number;
+  yourIdx: number;
+  leader: boolean;
+  roster: StartRosterEntry[];
+}
+
 export interface RelayHandlers {
-  onRelay?: (from: number, data: unknown) => void;
-  onPlayerJoined?: (player: RelayPlayer, players: RelayPlayer[]) => void;
-  onPlayerLeft?: (player: RelayPlayer, players: RelayPlayer[]) => void;
-  onRoomClosed?: (code: string, reason: string) => void;
+  onSnapshot?: (data: string, seq: number, runId: number) => void;
+  onStart?: (info: StartInfo) => void;
+  onRoomState?: (room: RelayRoomInfo) => void;
+  onPlayerJoined?: (player: { slot: number; name: string }) => void;
+  onPlayerLeft?: (player: { slot: number; name: string }) => void;
+  onRewards?: (coins: number, essence: number) => void;
   onPing?: (ms: number) => void;
   onClose?: (intentional: boolean) => void;
 }
@@ -46,7 +79,7 @@ export function relayErrorText(code: string): string {
     case "room_full":
       return "Essa sala já está cheia: 4 amebas é o limite da placa!";
     case "room_not_found":
-      return "Sala não encontrada. Confere o código ou pede pro anfitrião criar outra.";
+      return "Sala não encontrada. Confere o código ou pede pra criarem outra.";
     case "code_in_use":
       return "Esse código já está em uso em outra sala. Tenta criar de novo.";
     default:
@@ -54,10 +87,37 @@ export function relayErrorText(code: string): string {
   }
 }
 
+export interface CreateRoomOpts {
+  clientId: string;
+  name: string;
+  skin: number;
+  accessory: string | null;
+  difficulty: number;
+  isPublic: boolean;
+  serverName: string;
+}
+
+export interface JoinRoomOpts {
+  clientId: string;
+  name: string;
+  skin: number;
+  accessory: string | null;
+}
+
 interface Pending {
   resolve: (info: RelayRoomInfo) => void;
   reject: (err: Error) => void;
   timer: number;
+}
+
+interface RoomViewWire {
+  code: string;
+  phase: "lobby" | "playing" | "over";
+  difficulty: number;
+  isPublic: boolean;
+  serverName: string | null;
+  leaderSlot: number;
+  players: RelayPlayer[];
 }
 
 export class RelayClient {
@@ -159,16 +219,20 @@ export class RelayClient {
     });
   }
 
-  createRoom(name: string, code?: string): Promise<RelayRoomInfo> {
-    return this.requestRoom({ t: "create", name, ...(code ? { code } : {}) });
+  createRoom(opts: CreateRoomOpts): Promise<RelayRoomInfo> {
+    return this.requestRoom({ t: "create", ...opts });
   }
 
-  joinRoom(code: string, name: string): Promise<RelayRoomInfo> {
-    return this.requestRoom({ t: "join", code, name });
+  joinRoom(code: string, opts: JoinRoomOpts): Promise<RelayRoomInfo> {
+    return this.requestRoom({ t: "join", code, ...opts });
   }
 
-  sendRelay(data: unknown): boolean {
-    return this.send({ t: "relay", data });
+  sendInput(input: unknown): boolean {
+    return this.send({ t: "input", input });
+  }
+
+  sendCmd(cmd: "start" | "restart" | "endless"): boolean {
+    return this.send({ t: "cmd", cmd });
   }
 
   ping() {
@@ -188,19 +252,33 @@ export class RelayClient {
     this.opened = false;
   }
 
+  private toRoomInfo(
+    room: RoomViewWire,
+    youSlot: number,
+    leader: boolean,
+  ): RelayRoomInfo {
+    return { ...room, youSlot, leader };
+  }
+
   private onMessage(ev: MessageEvent) {
     let msg: {
       t?: string;
       id?: number;
       code?: string;
-      you?: RelayPlayer;
-      players?: RelayPlayer[];
-      player?: RelayPlayer;
-      from?: number;
-      data?: unknown;
+      you?: { slot: number; leader: boolean };
+      room?: RoomViewWire;
+      player?: { slot: number; name: string };
+      runId?: number;
+      difficulty?: number;
+      yourIdx?: number;
+      leader?: boolean;
+      roster?: StartRosterEntry[];
+      seq?: number;
+      data?: string;
+      coins?: number;
+      essence?: number;
       ts?: number;
       error?: string;
-      reason?: string;
     };
     try {
       msg = JSON.parse(String(ev.data)) as typeof msg;
@@ -213,38 +291,53 @@ export class RelayClient {
         break;
       case "room_created":
       case "joined": {
-        this.code = msg.code ?? "";
-        if (msg.you) this.id = msg.you.id;
-        if (this.pending && msg.you && msg.players) {
+        this.code = msg.code ?? msg.room?.code ?? "";
+        if (this.pending && msg.room && msg.you) {
           window.clearTimeout(this.pending.timer);
           const pending = this.pending;
           this.pending = null;
-          pending.resolve({
-            code: this.code,
-            you: msg.you,
-            players: msg.players,
-          });
+          pending.resolve(
+            this.toRoomInfo(msg.room, msg.you.slot, msg.you.leader),
+          );
         }
         break;
       }
-      case "player_joined":
-        if (msg.player && msg.players) {
-          this.handlers.onPlayerJoined?.(msg.player, msg.players);
+      case "room_state":
+        if (msg.room) {
+          // youSlot/leader são resolvidos por quem chama a partir do
+          // elenco (leaderSlot) e da própria vaga conhecida.
+          this.handlers.onRoomState?.(this.toRoomInfo(msg.room, -1, false));
         }
+        break;
+      case "player_joined":
+        if (msg.player) this.handlers.onPlayerJoined?.(msg.player);
         break;
       case "player_left":
-        if (msg.player && msg.players) {
-          this.handlers.onPlayerLeft?.(msg.player, msg.players);
+        if (msg.player) this.handlers.onPlayerLeft?.(msg.player);
+        break;
+      case "start":
+        if (
+          typeof msg.runId === "number" &&
+          typeof msg.yourIdx === "number" &&
+          Array.isArray(msg.roster)
+        ) {
+          this.handlers.onStart?.({
+            code: msg.code ?? this.code,
+            runId: msg.runId,
+            difficulty: msg.difficulty ?? 0,
+            yourIdx: msg.yourIdx,
+            leader: msg.leader === true,
+            roster: msg.roster,
+          });
         }
         break;
-      case "room_closed":
-        this.code = "";
-        this.handlers.onRoomClosed?.(msg.code ?? "", msg.reason ?? "host_left");
-        break;
-      case "relay":
-        if (typeof msg.from === "number") {
-          this.handlers.onRelay?.(msg.from, msg.data);
+      case "snapshot":
+        if (typeof msg.data === "string" && typeof msg.seq === "number") {
+          this.handlers.onSnapshot?.(msg.data, msg.seq, msg.runId ?? 0);
         }
+        break;
+      case "rewards":
+        this.handlers.onRewards?.(msg.coins ?? 0, msg.essence ?? 0);
         break;
       case "pong":
         if (typeof msg.ts === "number") {

@@ -35,8 +35,6 @@ import {
   formatTime,
   predictGuestPlayer,
   remainingInWave,
-  serialize,
-  setReady,
   startNextWave,
   statsFor,
   step,
@@ -49,11 +47,13 @@ import {
   type Rarity
 } from "./game";
 import { drawScene } from "./render";
+import { isOffensiveName, OFFENSIVE_NAME_MESSAGE } from "./nameFilter";
 import {
   RelayClient,
   RelayError,
   relayErrorText,
   type RelayHandlers,
+  type RelayRoomInfo,
 } from "./relay";
 import { AmebaPreview } from "./previews";
 import { Compendium } from "./Compendium";
@@ -109,12 +109,15 @@ const MENU_TABS: { id: MenuTab; icon: string; label: string; color: string }[] =
   { id: "progresso", icon: "📱", label: "Progresso", color: "#2ee6a8" },
   { id: "ajuda", icon: "❓", label: "Ajuda", color: "#e6fff5" },
 ];
+// "host" aqui é só o líder do lobby (quem criou a sala e aperta
+// começar): a partida é simulada no servidor do jogo, não no celular
+// de ninguém, e todo mundo — líder ou não — joga do mesmo jeito,
+// mandando input e renderizando os snapshots do servidor.
 type Mode = "solo" | "host" | "guest" | "arena";
 
-// Transporte do coop: "slow" é o polling pelo banco do Space, o
-// caminho que funciona no link público. "relay"/"waking"/
-// "reconnecting" são resquícios da conexão rápida externa, desligada
-// porque ela bloqueava a sincronização do link (ver relay.ts).
+// Transporte do coop: "relay" é a conexão com o servidor autoritativo
+// da sala (mesma origem, ver relay.ts). "reconnecting" enquanto tenta
+// voltar pra mesma sala depois de uma queda.
 type NetTransport = "idle" | "waking" | "relay" | "slow" | "reconnecting";
 
 interface GuestWireInput {
@@ -318,6 +321,8 @@ interface RosterPlayer {
   unlocks: string[];
   avoid: string[];
   talents: Record<string, number>;
+  connected?: boolean;
+  leader?: boolean;
 }
 
 interface Toast { id: number; title: string; body?: string; color: string }
@@ -724,6 +729,10 @@ export function App() {
   rosterRef.current = roster;
   const mySlotRef = useRef(mySlot);
   mySlotRef.current = mySlot;
+  // Vaga no lobby (0..3). Durante a partida, mySlot vira o índice da
+  // minha ameba no snapshot; a vaga do lobby continua guardada aqui
+  // pra saber quem é o líder quando o servidor manda o elenco.
+  const lobbySlotRef = useRef(0);
   const roomDifficultyRef = useRef(roomDifficulty);
   roomDifficultyRef.current = roomDifficulty;
   const netTransportRef = useRef(netTransport);
@@ -757,23 +766,15 @@ export function App() {
   }>({ projsSrc: null, alliesSrc: null, meteorsSrc: null });
   const arenaJoinedAtRef = useRef(0);
   const arenaCoinsCreditedRef = useRef(false);
-  // Conexão rápida (desligada, ver relay.ts): sequências pra descartar
-  // pacote velho e buffer de snapshot grande fatiado em pedaços.
+  // Conexão com o servidor autoritativo da sala (ver relay.ts).
   const relayRef = useRef<RelayClient | null>(null);
   const relayEventRef = useRef<RelayHandlers>({});
   const leavingRef = useRef(false);
   const reconnectingRef = useRef(false);
-  const hostRunRef = useRef(0);
   const guestRunRef = useRef(0);
-  const snapshotSeqRef = useRef(0);
   const appliedSnapshotSeqRef = useRef(0);
-  const snapshotChunksRef = useRef(
-    new Map<number, { parts: number; chunks: Map<number, string> }>(),
-  );
   const lastRelaySnapshotAtRef = useRef(0);
   const guestInputSeqRef = useRef(0);
-  const appliedGuestInputSeqRef = useRef([0, 0, 0]);
-  const slowGuestAtRef = useRef(0);
   // Powers picked in recent runs rest in the next ones, so builds stop
   // repeating (gosma + chifre every run was getting old). Saved with the
   // progress on the server, like every other preference.
@@ -781,7 +782,7 @@ export function App() {
   const prefsHydratedRef = useRef(false);
   const prefsDirtyRef = useRef<Set<string>>(new Set());
 
-  const myIdx = mode === "guest" ? mySlot : 0;
+  const myIdx = mode === "solo" ? 0 : mySlot;
   myIdxRef.current = myIdx;
   const myName = name.trim() || "Ameba";
 
@@ -981,6 +982,9 @@ export function App() {
   // exactly once, however the run ends: death, quitting to the menu or
   // restarting. Essence is the permanent talent XP.
   const creditRunCoins = useCallback(() => {
+    // No coop quem credita é o servidor da sala (uma vez por jogador);
+    // creditar aqui também dobraria moedas e essência.
+    if (modeRef.current !== "solo") return;
     if (coinsCreditedRef.current) return;
     const state = stateRef.current;
     const me = state?.players[myIdxRef.current];
@@ -1005,6 +1009,7 @@ export function App() {
   // or restarting) — so an endless run records the final wave reached,
   // not just wave 20.
   const saveFinalRecord = useCallback(() => {
+    if (modeRef.current !== "solo") return; // coop: o servidor salva
     if (overSavedRef.current) return;
     const state = stateRef.current;
     if (!state || state.t <= 8) return;
@@ -1128,140 +1133,14 @@ export function App() {
   );
 
   // ---------- transporte do coop ----------
-  // Inputs dos convidados e snapshots do anfitrião viajam pelo banco
-  // do Space (polling a ~15/s), com predição/extrapolação no
-  // convidado. A conexão rápida externa está desligada: ela bloqueava
-  // a sincronização do link público (ver relay.ts).
-  const effectiveRoster = useCallback((): RosterPlayer[] => {
-    const rosterNow = rosterRef.current;
-    if (rosterNow.length >= 2) {
-      return rosterNow.map((pl, i) =>
-        i === 0
-          ? {
-              ...pl,
-              name: myName,
-              skin: selSkin,
-              accessory: equippedAccessory,
-              unlocks: myUnlocked,
-              avoid: lastPicksRef.current,
-              talents: myTalents,
-            }
-          : pl,
-      );
-    }
-    const state = stateRef.current;
-    if (state && state.players.length >= 2) {
-      return state.players.map((pl) => ({
-        name: pl.name,
-        skin: pl.skin,
-        accessory: pl.accessory,
-        unlocks: [],
-        avoid: [],
-        talents: pl.talents,
-      }));
-    }
-    return rosterNow;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [myName, selSkin, equippedAccessory, myUnlocked, myTalents]);
-
-  const broadcastStart = useCallback(() => {
-    const client = relayRef.current;
-    if (!client?.isOpen || modeRef.current !== "host") return;
-    if (hostRunRef.current < 1) hostRunRef.current = 1;
-    client.sendRelay({
-      kind: "start",
-      runId: hostRunRef.current,
-      difficulty: stateRef.current?.difficulty ?? roomDifficultyRef.current,
-      roster: effectiveRoster(),
-    });
-  }, [effectiveRoster]);
-
-  const sendRelaySnapshot = useCallback((): boolean => {
-    const client = relayRef.current;
-    const state = stateRef.current;
-    if (!client?.isOpen || !state || modeRef.current !== "host") return false;
-    // Cano entupido: pula este snapshot sem drenar os eventos; o
-    // próximo sai fresquinho com tudo junto.
-    if (client.bufferedAmount > 512_000) return false;
-    const snapshot = serialize(state);
-    eventsSeenRef.current = 0;
-    snapshotSeqRef.current = Math.max(snapshotSeqRef.current + 1, Date.now());
-    const seq = snapshotSeqRef.current;
-    const CHUNK = 24_000;
-    const parts = Math.max(1, Math.ceil(snapshot.length / CHUNK));
-    for (let part = 0; part < parts; part++) {
-      const ok = client.sendRelay({
-        kind: "snapshot",
-        seq,
-        part,
-        parts,
-        data: snapshot.slice(part * CHUNK, (part + 1) * CHUNK),
-      });
-      if (!ok) return false;
-    }
-    return true;
-  }, []);
-
-  const applyGuestWireInput = useCallback((slot: number, gi: GuestWireInput) => {
-    const state = stateRef.current;
-    if (!state || slot < 0 || slot > 2) return;
-    if (typeof gi.seq === "number") {
-      if (gi.seq <= (appliedGuestInputSeqRef.current[slot] ?? 0)) return;
-      appliedGuestInputSeqRef.current[slot] = gi.seq;
-    }
-    if (gi.transport === "slow") slowGuestAtRef.current = Date.now();
-    const playerIdx = slot + 1;
-    guestInputsRef.current[slot] = {
-      x: gi.x || 0,
-      y: gi.y || 0,
-      dash: Boolean(gi.dash),
-      actives: [],
-    };
-    if (gi.activeId && gi.activeSeq && gi.activeSeq > (appliedActiveSeq.current[slot] ?? 0)) {
-      appliedActiveSeq.current[slot] = gi.activeSeq;
-      const giRef = guestInputsRef.current[slot];
-      if (giRef) giRef.actives = [gi.activeId];
-    }
-    if (gi.choice && gi.choiceSeq && gi.choiceSeq > (appliedChoiceSeq.current[slot] ?? 0)) {
-      appliedChoiceSeq.current[slot] = gi.choiceSeq;
-      applyChoice(state, playerIdx, gi.choice);
-    }
-    if (gi.buyId && gi.buySeq && gi.buySeq > (appliedBuySeq.current[slot] ?? 0)) {
-      appliedBuySeq.current[slot] = gi.buySeq;
-      buyPassive(state, playerIdx, gi.buyId);
-    }
-    if (gi.sellId && gi.sellSeq && gi.sellSeq > (appliedSellSeq.current[slot] ?? 0)) {
-      appliedSellSeq.current[slot] = gi.sellSeq;
-      sellPassive(state, playerIdx, gi.sellId);
-    }
-    if (gi.rerollSeq && gi.rerollSeq > (appliedRerollSeq.current[slot] ?? 0)) {
-      appliedRerollSeq.current[slot] = gi.rerollSeq;
-      rerollShop(state, playerIdx);
-    }
-    if (gi.readySeq && gi.readySeq > (appliedReadySeq.current[slot] ?? 0)) {
-      appliedReadySeq.current[slot] = gi.readySeq;
-      setReady(state, playerIdx, Boolean(gi.ready));
-    }
-  }, []);
-
+  // A partida é simulada no servidor do jogo (match.ts): todos os
+  // clientes, inclusive quem criou a sala, só mandam input e
+  // renderizam os snapshots que o servidor manda pra todo mundo ao
+  // mesmo tempo, com predição local da própria ameba. Ninguém hospeda
+  // nada no celular, então o ping é o mesmo pra todos.
   const applyGuestSnapshot = useCallback(
     (snapshot: string) => {
-      if (modeRef.current !== "guest") return;
-      if (screenRef.current === "lobby") {
-        const rosterNow = rosterRef.current;
-        if (rosterNow.length < 2) return;
-        startGame(
-          rosterNow.map((pl) => pl.name),
-          {
-            difficulty: roomDifficultyRef.current,
-            skins: rosterNow.map((pl) => pl.skin),
-            unlocks: rosterNow.map((pl) => pl.unlocks),
-            accessories: rosterNow.map((pl) => pl.accessory),
-            avoids: rosterNow.map((pl) => pl.avoid),
-            talents: rosterNow.map((pl) => pl.talents),
-          },
-        );
-      }
+      if (modeRef.current === "solo") return;
       if (!targetRef.current || snapshot === lastSnapshotRef.current) return;
       lastSnapshotRef.current = snapshot;
       snapshotAtRef.current = performance.now();
@@ -1269,33 +1148,12 @@ export function App() {
         0.45,
         Math.max(0.03, netRttRef.current / 2000 + 0.03),
       );
-      const wasOver = stateRef.current?.over ?? false;
       const events = deserialize(snapshot, targetRef.current);
       if (events.length > 0) handleEvents(events);
-      // Anfitrião recomeçou: reseta a tela pra nova partida.
-      if (wasOver && !targetRef.current.over) {
-        saveFinalRecord();
-        creditRunCoins();
-        const names = targetRef.current.players.map((p) => p.name);
-        stateRef.current = createGame(names, {
-          difficulty: targetRef.current.difficulty,
-          skins: targetRef.current.players.map((p) => p.skin),
-          accessories: targetRef.current.players.map((p) => p.accessory),
-          talents: targetRef.current.players.map((p) => p.talents),
-          map: targetRef.current.map,
-        });
-        overSavedRef.current = false;
-        victorySavedRef.current = false;
-        coinsCreditedRef.current = false;
-        predRef.current = { dashT: 0, dashCd: 0, dashLatched: false };
-        guestFxRef.current = { projsSrc: null, alliesSrc: null, meteorsSrc: null };
-        setShowOver(false);
-        setShowVictory(false);
-        setShopMinimized(false);
-      }
     },
-    [startGame, handleEvents, saveFinalRecord, creditRunCoins],
+    [handleEvents],
   );
+
 
   const buildGuestWireInput = useCallback(
     (captureDash: boolean, transport: string): GuestWireInput => {
@@ -1330,19 +1188,53 @@ export function App() {
     [],
   );
 
+  // Elenco/estado da sala vindos do servidor autoritativo.
+  const applyRoomInfo = useCallback(
+    (info: RelayRoomInfo, updateSlot = false) => {
+      const sorted = [...info.players].sort((a, b) => a.slot - b.slot);
+      setRoster(
+        sorted.map((pl) => ({
+          name: pl.name,
+          skin: pl.skin,
+          accessory: pl.accessory,
+          unlocks: [],
+          avoid: [],
+          talents: {},
+          connected: pl.connected,
+          leader: pl.leader,
+        })),
+      );
+      setRoomDifficulty(info.difficulty);
+      setRoomIsPublic(info.isPublic);
+      setRoomServerName(info.serverName);
+      const leader = sorted.find((pl) => pl.leader);
+      if (leader) setHostName(leader.name);
+      if (updateSlot && info.youSlot >= 0) {
+        lobbySlotRef.current = info.youSlot;
+        if (screenRef.current !== "game") setMySlot(info.youSlot);
+      }
+      if (modeRef.current !== "solo") {
+        setMode(info.leaderSlot === lobbySlotRef.current ? "host" : "guest");
+      }
+    },
+    [],
+  );
+
   const makeRelayHandlers = useCallback(
     (holder: { client: RelayClient | null }): RelayHandlers => ({
       onPing: (ms) => {
         netRttRef.current = netRttRef.current * 0.6 + ms * 0.4;
         setNetPing((prev) => Math.round(prev === null ? ms : prev * 0.6 + ms * 0.4));
       },
-      onRelay: (from, data) => relayEventRef.current.onRelay?.(from, data),
-      onPlayerJoined: (player, players) =>
-        relayEventRef.current.onPlayerJoined?.(player, players),
-      onPlayerLeft: (player, players) =>
-        relayEventRef.current.onPlayerLeft?.(player, players),
-      onRoomClosed: (code, reason) =>
-        relayEventRef.current.onRoomClosed?.(code, reason),
+      onSnapshot: (data, seq, runId) =>
+        relayEventRef.current.onSnapshot?.(data, seq, runId),
+      onStart: (info) => relayEventRef.current.onStart?.(info),
+      onRoomState: (room) => relayEventRef.current.onRoomState?.(room),
+      onPlayerJoined: (player) =>
+        relayEventRef.current.onPlayerJoined?.(player),
+      onPlayerLeft: (player) => relayEventRef.current.onPlayerLeft?.(player),
+      onRewards: (coins, essence) =>
+        relayEventRef.current.onRewards?.(coins, essence),
       onClose: (intentional) => {
         if (intentional || leavingRef.current) return;
         if (relayRef.current !== holder.client) return;
@@ -1354,8 +1246,6 @@ export function App() {
 
   const connectRelayClient = useCallback(
     async (opts: { wakeMs: number; wsMs: number; quiet?: boolean }) => {
-      // Sem conexão rápida nesta versão (ver relay.ts): a tentativa
-      // falha na hora e o chamador segue pelo banco do Space.
       const holder: { client: RelayClient | null } = { client: null };
       const client = await RelayClient.connect(
         makeRelayHandlers(holder),
@@ -1368,178 +1258,143 @@ export function App() {
     [makeRelayHandlers],
   );
 
+  // A conexão caiu: volta pra mesma sala com a mesma identidade. O
+  // servidor guarda a vaga e a ameba por um tempo e manda o estado
+  // atual (start + snapshot) assim que a gente entra de novo — a
+  // partida continua no servidor enquanto isso, pra todo mundo.
   const attemptRelayReconnect = useCallback(async () => {
     if (reconnectingRef.current || leavingRef.current) return;
     const code = roomRef.current;
-    const modeNow = modeRef.current;
-    if (!code || (modeNow !== "host" && modeNow !== "guest")) return;
+    if (!code || modeRef.current === "solo") return;
     if (screenRef.current !== "lobby" && screenRef.current !== "game") return;
     reconnectingRef.current = true;
+    relayRef.current = null;
     setNetTransport("reconnecting");
     setNetMessage(
       "🔄 A conexão da sala caiu — tentando voltar pra mesma sala.",
     );
     const delays = [400, 1000, 2000, 3500, 5000, 7000, 9000, 12000];
     try {
-      for (const delay of delays) {
+      for (let attempt = 0; ; attempt++) {
+        const delay = delays[Math.min(attempt, delays.length - 1)] ?? 12000;
         await new Promise((resolve) => window.setTimeout(resolve, delay));
         if (leavingRef.current || roomRef.current !== code) return;
         try {
-          let client = relayRef.current;
-          if (!client?.isOpen) {
-            client = await connectRelayClient({
-              wakeMs: 8_000,
-              wsMs: 8_000,
-              quiet: true,
-            });
-          }
-          if (modeNow === "host") {
-            await client.createRoom(myName, code);
-          } else {
-            await client.joinRoom(code, myName);
-          }
+          const client = await connectRelayClient({
+            wakeMs: 8_000,
+            wsMs: 8_000,
+            quiet: true,
+          });
+          const info = await client.joinRoom(code, {
+            clientId,
+            name: myName,
+            skin: selSkin,
+            accessory: equippedAccessory,
+          });
           relayRef.current = client;
+          applyRoomInfo(info, true);
           setNetTransport("relay");
-          setNetMessage("⚡ Reconectado na sala!");
+          setNetMessage("🛰️ Reconectado na sala!");
           client.ping();
-          if (modeNow === "guest") {
-            client.sendRelay({
-              kind: "hello",
-              slot: mySlotRef.current,
-              name: myName,
-            });
-          } else if (screenRef.current === "game") {
-            broadcastStart();
-            sendRelaySnapshot();
-          }
-          pushToast("⚡ Conexão de volta", "Reconectado na mesma sala.", "#2ee6a8");
+          pushToast("🛰️ Conexão de volta", "Reconectado na mesma sala.", "#2ee6a8");
           return;
-        } catch {
-          // Sala ainda não recriada pelo anfitrião, código ainda em
-          // limpeza, rede piscando: espera e tenta de novo.
+        } catch (e) {
+          if (e instanceof RelayError && e.code === "room_not_found") {
+            // A sala expirou no servidor (todo mundo sumiu por muito
+            // tempo): volta pro menu em vez de tentar pra sempre.
+            setNetTransport("idle");
+            setNetPing(null);
+            setNetMessage("");
+            pushToast(
+              "🚪 Sala encerrada",
+              "A sala fechou no servidor. Cria outra e chama os amigos!",
+              "#ff8a5c",
+            );
+            setScreen("menu");
+            setRoomCode("");
+            setRoster([]);
+            stateRef.current = null;
+            return;
+          }
+          // Rede piscando, servidor acordando: espera e tenta de novo.
         }
-      }
-      if (!leavingRef.current && roomRef.current === code) {
-        relayRef.current = null;
-        setNetTransport("slow");
-        setNetPing(null);
-        setNetMessage(
-          "👥 Seguindo na sala pelo caminho normal. O jogo continua.",
-        );
-        pushToast(
-          "👥 Coop online",
-          "A partida segue pelo caminho normal.",
-          "#ffc24d",
-        );
       }
     } finally {
       reconnectingRef.current = false;
     }
-  }, [connectRelayClient, myName, broadcastStart, sendRelaySnapshot, pushToast]);
+  }, [
+    connectRelayClient,
+    myName,
+    selSkin,
+    equippedAccessory,
+    clientId,
+    applyRoomInfo,
+    pushToast,
+  ]);
 
-  // Handlers do relay com as closures mais recentes (a conexão vive
-  // entre renders; quem trata cada mensagem é sempre a versão atual).
+  // Handlers do servidor da sala com as closures mais recentes (a
+  // conexão vive entre renders; quem trata cada mensagem é sempre a
+  // versão atual).
   relayEventRef.current = {
-    onRelay: (_from, data) => {
-      const msg = data as {
-        kind?: string;
-        slot?: number;
-        input?: GuestWireInput;
-        runId?: number;
-        difficulty?: number;
-        roster?: RosterPlayer[];
-        seq?: number;
-        part?: number;
-        parts?: number;
-        data?: string;
-      } | null;
-      if (!msg || typeof msg.kind !== "string") return;
-      if (modeRef.current === "host") {
-        if (msg.kind === "input" && msg.input) {
-          const slot =
-            typeof msg.input.slot === "number" ? msg.input.slot - 1 : -1;
-          applyGuestWireInput(slot, msg.input);
-        } else if (msg.kind === "hello" && screenRef.current === "game") {
-          broadcastStart();
-          sendRelaySnapshot();
-        }
+    onSnapshot: (data, seq) => {
+      if (seq <= appliedSnapshotSeqRef.current) return;
+      appliedSnapshotSeqRef.current = seq;
+      lastRelaySnapshotAtRef.current = Date.now();
+      applyGuestSnapshot(data);
+    },
+    onStart: (info) => {
+      setRoomCode(info.code);
+      setMode(info.leader ? "host" : "guest");
+      setRoomDifficulty(info.difficulty);
+      if (
+        info.runId === guestRunRef.current &&
+        screenRef.current === "game" &&
+        stateRef.current
+      ) {
+        // Reconexão na mesma partida: só confirma meu índice e segue
+        // recebendo snapshot, sem resetar a tela.
+        setMySlot(info.yourIdx);
         return;
       }
-      if (modeRef.current !== "guest") return;
-      if (msg.kind === "start" && Array.isArray(msg.roster) && msg.roster.length >= 2) {
-        const runId = typeof msg.runId === "number" ? msg.runId : 0;
-        if (runId > 0 && runId === guestRunRef.current && screenRef.current === "game") {
-          return;
-        }
-        if (stateRef.current?.over) {
-          saveFinalRecord();
-          creditRunCoins();
-        }
-        guestRunRef.current = runId;
-        setRoster(msg.roster);
-        if (typeof msg.difficulty === "number") setRoomDifficulty(msg.difficulty);
-        startGame(
-          msg.roster.map((pl) => pl.name),
-          {
-            difficulty: msg.difficulty ?? roomDifficultyRef.current,
-            skins: msg.roster.map((pl) => pl.skin),
-            unlocks: msg.roster.map((pl) => pl.unlocks),
-            accessories: msg.roster.map((pl) => pl.accessory),
-            avoids: msg.roster.map((pl) => pl.avoid),
-            talents: msg.roster.map((pl) => pl.talents),
-          },
-        );
-      } else if (
-        msg.kind === "snapshot" &&
-        typeof msg.seq === "number" &&
-        typeof msg.part === "number" &&
-        typeof msg.parts === "number" &&
-        typeof msg.data === "string"
-      ) {
-        if (msg.seq <= appliedSnapshotSeqRef.current) return;
-        let entry = snapshotChunksRef.current.get(msg.seq);
-        if (!entry) {
-          entry = { parts: msg.parts, chunks: new Map() };
-          snapshotChunksRef.current.set(msg.seq, entry);
-          // Só interessa o snapshot mais novo; descarta os velhos.
-          for (const key of snapshotChunksRef.current.keys()) {
-            if (key < msg.seq) snapshotChunksRef.current.delete(key);
-          }
-        }
-        entry.chunks.set(msg.part, msg.data);
-        if (entry.chunks.size >= entry.parts) {
-          let snapshot = "";
-          for (let i = 0; i < entry.parts; i++) {
-            snapshot += entry.chunks.get(i) ?? "";
-          }
-          snapshotChunksRef.current.delete(msg.seq);
-          appliedSnapshotSeqRef.current = msg.seq;
-          lastRelaySnapshotAtRef.current = Date.now();
-          applyGuestSnapshot(snapshot);
-        }
-      }
+      guestRunRef.current = info.runId;
+      appliedSnapshotSeqRef.current = 0;
+      lastSnapshotRef.current = null;
+      setMySlot(info.yourIdx);
+      setRoster(
+        info.roster.map((pl) => ({ ...pl, connected: true })),
+      );
+      startGame(
+        info.roster.map((pl) => pl.name),
+        {
+          difficulty: info.difficulty,
+          skins: info.roster.map((pl) => pl.skin),
+          unlocks: info.roster.map((pl) => pl.unlocks),
+          accessories: info.roster.map((pl) => pl.accessory),
+          avoids: info.roster.map((pl) => pl.avoid),
+          talents: info.roster.map((pl) => pl.talents),
+        },
+      );
+    },
+    onRoomState: (info) => {
+      applyRoomInfo(info);
     },
     onPlayerJoined: (player) => {
       setNetMessage(`👋 ${player.name} entrou na sala.`);
-      if (modeRef.current === "host" && screenRef.current === "game") {
-        broadcastStart();
-        sendRelaySnapshot();
-      }
     },
     onPlayerLeft: (player) => {
-      setNetMessage(`👋 ${player.name} saiu da sala.`);
+      setNetMessage(
+        `👋 ${player.name} saiu — a partida continua no servidor.`,
+      );
     },
-    onRoomClosed: (_code, reason) => {
-      if (leavingRef.current || modeRef.current !== "guest") return;
-      if (reason === "host_left") {
-        relayRef.current = null;
-        setNetTransport("slow");
-        setNetPing(null);
-        setNetMessage("🚪 O anfitrião saiu e fechou a sala.");
-        pushToast("🚪 Sala fechada", "O anfitrião saiu da sala.", "#ff8a5c");
-        return;
+    onRewards: (coins, essence) => {
+      const parts: string[] = [];
+      if (coins > 0) parts.push(`🪙 +${coins} moedas`);
+      if (essence > 0) parts.push(`✨ +${essence} essência`);
+      if (parts.length > 0) {
+        pushToast("🏦 Recompensas salvas", parts.join(" · "), "#ffc24d");
       }
-      void attemptRelayReconnect();
+      queryClient.invalidateQueries({ queryKey: ["progress"] });
+      queryClient.invalidateQueries({ queryKey: ["records"] });
     },
     onClose: () => {
       void attemptRelayReconnect();
@@ -1567,9 +1422,9 @@ export function App() {
     const st = styles[netTransport];
     const label =
       netTransport === "relay"
-        ? `⚡ Conexão rápida${netPing !== null ? ` · ping ${netPing} ms` : ""}`
+        ? `🛰️ Servidor da sala${netPing !== null ? ` · ping ${netPing} ms` : ""}`
         : netTransport === "slow"
-          ? "👥 Coop online · modo compatível"
+          ? "👥 Coop online"
           : netMessage;
     if (!label) return null;
     return (
@@ -1588,6 +1443,11 @@ export function App() {
 
   // ---------- menu actions ----------
   const playSolo = () => {
+    if (isOffensiveName(myName)) {
+      setLobbyError(OFFENSIVE_NAME_MESSAGE);
+      pushToast("🚫 Nome ofensivo", OFFENSIVE_NAME_MESSAGE, "#ff8a5c");
+      return;
+    }
     soundRef.current.ensure();
     prefsDirtyRef.current.add("name");
     persistPreferences({ name: name.trim() });
@@ -1609,6 +1469,10 @@ export function App() {
   };
 
   const createRoom = async () => {
+    if (isOffensiveName(myName) || isOffensiveName(serverName)) {
+      setLobbyError(OFFENSIVE_NAME_MESSAGE);
+      return;
+    }
     soundRef.current.ensure();
     prefsDirtyRef.current.add("name");
     persistPreferences({ name: name.trim() });
@@ -1616,23 +1480,23 @@ export function App() {
     setLobbyError("");
     leavingRef.current = false;
     let relayClient: RelayClient | null = null;
-    let relayCode = "";
     try {
-      // A sala nasce no Space (lista pública, elenco e transporte do
-      // coop pelo banco). A tentativa de conexão rápida falha na hora
-      // nesta versão (ver relay.ts).
-      try {
-        relayClient = await connectRelayClient({ wakeMs: 60_000, wsMs: 15_000 });
-        const createdRelay = await relayClient.createRoom(myName);
-        relayCode = createdRelay.code;
-      } catch {
-        relayClient?.leaveAndClose();
-        relayClient = null;
-        relayCode = "";
-      }
-
+      // A sala nasce no servidor autoritativo (é ele quem simula a
+      // partida; quem cria é só o jogador 1). A ação createRoom só
+      // registra a sala pra lista pública, com o mesmo código.
       let created: Awaited<ReturnType<typeof api.createRoom>> | null = null;
+      let info: RelayRoomInfo | null = null;
       for (let attempt = 0; attempt < 3; attempt++) {
+        relayClient = await connectRelayClient({ wakeMs: 60_000, wsMs: 15_000 });
+        info = await relayClient.createRoom({
+          clientId,
+          name: myName,
+          skin: selSkin,
+          accessory: equippedAccessory,
+          difficulty: selDifficulty,
+          isPublic: hostPublic,
+          serverName: serverName.trim(),
+        });
         created = await api.createRoom({
           clientId,
           name: myName,
@@ -1641,63 +1505,51 @@ export function App() {
           accessory: equippedAccessory,
           isPublic: hostPublic,
           serverName: serverName.trim(),
-          ...(relayCode ? { preferredCode: relayCode } : {}),
+          preferredCode: info.code,
         });
         if (created.ok) break;
-        // Código colidiu com uma sala ativa: sorteia outro código.
-        if (!relayClient || created.error !== "code_in_use" || attempt === 2) break;
+        // Código colidiu com uma sala ativa no banco: sorteia outro.
         relayClient.leaveAndClose();
-        relayClient = await connectRelayClient({ wakeMs: 8_000, wsMs: 8_000, quiet: true });
-        relayCode = (await relayClient.createRoom(myName)).code;
+        relayClient = null;
+        info = null;
+        if (created.error !== "code_in_use" || attempt === 2) break;
       }
-      if (!created?.ok) {
+      if (!created?.ok || !info || !relayClient) {
         relayClient?.leaveAndClose();
         setLobbyError("Não consegui criar a sala agora. Tenta de novo.");
         setNetTransport("idle");
         return;
       }
-
       relayRef.current = relayClient;
-      if (relayClient) {
-        setNetTransport("relay");
-        setNetMessage("⚡ Sala criada! Passa o código pros amigos.");
-        relayClient.ping();
-      } else {
-        setNetTransport("slow");
-        setNetPing(null);
-        setNetMessage(
-          "👥 Sala criada! Passa o código pros amigos. Modo compatível: pode ter um atrasinho pra quem entra.",
-        );
-      }
+      appliedSnapshotSeqRef.current = 0;
       setMode("host");
-      setMySlot(0);
-      setRoomCode(created.code);
-      setRoomIsPublic(created.isPublic);
-      setRoomServerName(created.serverName);
+      setRoomCode(info.code);
       setRoomCodeCopied(false);
-      setHostName(myName);
-      setRoster([
-        {
-          name: myName,
-          skin: selSkin,
-          accessory: equippedAccessory,
-          unlocks: myUnlocked,
-          avoid: lastPicksRef.current,
-          talents: myTalents,
-        },
-      ]);
-      setRoomDifficulty(selDifficulty);
+      applyRoomInfo(info, true);
+      setNetTransport("relay");
+      setNetMessage(
+        "🛰️ Sala criada no servidor! Passa o código pros amigos — a partida roda no servidor, com o mesmo ping pra todo mundo.",
+      );
+      relayClient.ping();
       setScreen("lobby");
     } catch (e) {
       relayClient?.leaveAndClose();
       setNetTransport("idle");
-      setLobbyError(e instanceof Error ? e.message : "Não consegui criar a sala.");
+      setLobbyError(
+        e instanceof RelayError && e.code === "offensive_name"
+          ? OFFENSIVE_NAME_MESSAGE
+          : "Não consegui conectar no servidor da sala. Confere a internet e tenta de novo.",
+      );
     } finally {
       setBusy(false);
     }
   };
 
   const joinRoom = async (rawCode?: string) => {
+    if (isOffensiveName(myName)) {
+      setLobbyError(OFFENSIVE_NAME_MESSAGE);
+      return;
+    }
     soundRef.current.ensure();
     prefsDirtyRef.current.add("name");
     persistPreferences({ name: name.trim() });
@@ -1710,69 +1562,55 @@ export function App() {
     setLobbyError("");
     leavingRef.current = false;
     let relayClient: RelayClient | null = null;
-    let relayErrorCode = "";
-    // Entra pelo Space e joga no transporte pelo banco. A tentativa
-    // de conexão rápida falha na hora nesta versão (ver relay.ts).
-    if (/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{5}$/.test(code)) {
-      try {
-        relayClient = await connectRelayClient({ wakeMs: 60_000, wsMs: 15_000 });
-        await relayClient.joinRoom(code, myName);
-      } catch (e) {
-        relayErrorCode = e instanceof RelayError ? e.code : "connect_failed";
-        relayClient?.leaveAndClose();
-        relayClient = null;
-      }
-    }
     try {
-      const res = await api.joinRoom({
-        code,
+      relayClient = await connectRelayClient({ wakeMs: 60_000, wsMs: 15_000 });
+      const info = await relayClient.joinRoom(code, {
         clientId,
         name: myName,
         skin: selSkin,
         accessory: equippedAccessory,
-        avoid: lastPicksRef.current,
       });
-      if (!res.ok || !res.room) {
-        relayClient?.leaveAndClose();
-        setNetTransport("idle");
-        setLobbyError(
-          relayErrorCode === "room_full"
-            ? relayErrorText("room_full")
-            : (res.error ?? "Não consegui entrar na sala."),
-        );
-        return;
-      }
       relayRef.current = relayClient;
-      if (relayClient) {
-        setNetTransport("relay");
-        setNetMessage("⚡ Você entrou na sala!");
-        relayClient.ping();
-        relayClient.sendRelay({
-          kind: "hello",
-          slot: Math.max(1, res.slot),
-          name: myName,
-        });
-      } else {
-        setNetTransport("slow");
-        setNetPing(null);
-        setNetMessage(
-          "👥 Você entrou na sala! Espera o anfitrião começar. Modo compatível: pode ter um atrasinho."
-        );
-      }
-      setMode("guest");
-      setMySlot(Math.max(1, res.slot));
+      appliedSnapshotSeqRef.current = 0;
+      setMode(info.leader ? "host" : "guest");
       setRoomCode(code);
-      setRoomIsPublic(res.room.isPublic);
-      setRoomServerName(res.room.serverName);
       setRoomCodeCopied(false);
-      setHostName(res.room.hostName);
-      setRoster(res.room.players);
-      setRoomDifficulty(res.room.difficulty);
-      setScreen("lobby");
+      applyRoomInfo(info, true);
+      setNetTransport("relay");
+      relayClient.ping();
+      if (info.phase === "playing") {
+        // Entrada no meio da partida: o servidor já mandou start +
+        // snapshot; a tela de jogo assume daqui.
+        setNetMessage("🛰️ Você entrou na partida!");
+        if (screenRef.current !== "game") setScreen("lobby");
+      } else {
+        setNetMessage("🛰️ Você entrou na sala!");
+        // Registro no banco pra lista pública/elenco (o servidor da
+        // sala espelha o estado de qualquer forma).
+        try {
+          await api.joinRoom({
+            code,
+            clientId,
+            name: myName,
+            skin: selSkin,
+            accessory: equippedAccessory,
+            avoid: lastPicksRef.current,
+          });
+        } catch {
+          /* a sala no servidor é a que vale */
+        }
+        setScreen("lobby");
+      }
     } catch (e) {
       relayClient?.leaveAndClose();
       setNetTransport("idle");
-      setLobbyError(e instanceof Error ? e.message : "Não consegui entrar na sala.");
+      setLobbyError(
+        e instanceof RelayError
+          ? e.code === "offensive_name"
+            ? OFFENSIVE_NAME_MESSAGE
+            : relayErrorText(e.code)
+          : "Não consegui conectar no servidor da sala. Confere a internet e tenta de novo.",
+      );
     } finally {
       setBusy(false);
     }
@@ -1784,54 +1622,29 @@ export function App() {
     window.scrollTo(0, 0);
   }, [screen]);
 
-  // Lobby polling: everyone watches the roster fill up (up to 4 amebas);
-  // guests jump into the game when the host's first snapshot arrives.
+  // Lobby: o elenco vem do servidor da sala (room_state). Este polling
+  // só mantém a sala pública viva na lista (heartbeat no banco).
   useEffect(() => {
     if (screen !== "lobby" || !roomCode) return;
-    let alive = true;
     const poll = async () => {
       try {
-        const { room, yourSlot } = await api.getRoom({ code: roomCode, clientId });
-        if (!alive || !room) return;
-        setHostName(room.hostName);
-        setRoomIsPublic(room.isPublic);
-        setRoomServerName(room.serverName);
-        setRoomDifficulty(room.difficulty);
-        setRoster(room.players);
-        if (mode === "guest" && yourSlot >= 1) setMySlot(yourSlot);
-        if (
-          mode === "guest" &&
-          room.snapshot &&
-          room.snapshot !== lastSnapshotRef.current
-        ) {
-          const names = room.players.map((pl) => pl.name);
-          startGame(names.length >= 2 ? names : [room.hostName, myName], {
-            difficulty: room.difficulty,
-            skins: room.players.map((pl) => pl.skin),
-            unlocks: room.players.map((pl) => pl.unlocks),
-            accessories: room.players.map((pl) => pl.accessory),
-            talents: room.players.map((pl) => pl.talents),
-          });
-          const target = targetRef.current;
-          if (target) deserialize(room.snapshot, target);
-          lastSnapshotRef.current = room.snapshot;
-          snapshotAtRef.current = performance.now();
-        }
+        await api.getRoom({ code: roomCode, clientId });
       } catch {
         /* transient */
       }
     };
     void poll();
-    const id = setInterval(poll, 900);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, [screen, roomCode, mode, myName, startGame, clientId]);
-
+    const id = setInterval(poll, 9000);
+    return () => clearInterval(id);
+  }, [screen, roomCode, clientId]);
 
   // ---------- Modo Aberto (placa pública, até 30) ----------
   const joinOpenArena = async () => {
+    if (isOffensiveName(myName)) {
+      setLobbyError(OFFENSIVE_NAME_MESSAGE);
+      pushToast("🚫 Nome ofensivo", OFFENSIVE_NAME_MESSAGE, "#ff8a5c");
+      return;
+    }
     soundRef.current.ensure();
     leavingRef.current = true;
     relayRef.current?.leaveAndClose();
@@ -1916,23 +1729,9 @@ export function App() {
   }, [clientId]);
 
   const hostStart = () => {
-    if (roster.length < 2) return;
-    hostRunRef.current += 1;
-    const effective = effectiveRoster();
-    startGame(
-      effective.map((pl) => pl.name),
-      {
-        difficulty: roomDifficulty,
-        skins: effective.map((pl) => pl.skin),
-        unlocks: effective.map((pl) => pl.unlocks),
-        accessories: effective.map((pl) => pl.accessory),
-        avoids: effective.map((pl) => pl.avoid),
-        talents: effective.map((pl) => pl.talents),
-      },
-    );
-    // Convidados entram pelo polling da sala; quem estiver atrasado
-    // entra pelo snapshot publicado no Space (reserva).
-    broadcastStart();
+    // Quem começa a partida é o servidor; ele manda start + snapshots
+    // pra todo mundo, inclusive pra quem apertou o botão.
+    relayRef.current?.sendCmd("start");
   };
 
   const leaveToMenu = useCallback(async () => {
@@ -1944,14 +1743,8 @@ export function App() {
     setNetTransport("idle");
     setNetPing(null);
     setNetMessage("");
-    const code = roomRef.current;
-    if (code && modeRef.current !== "solo") {
-      try {
-        await api.leaveRoom({ code, clientId });
-      } catch {
-        /* ignore */
-      }
-    }
+    // Sair não fecha a sala: o servidor credita minhas recompensas e
+    // a partida continua pros outros.
     setScreen("menu");
     setRoomCode("");
     setRoster([]);
@@ -1959,12 +1752,12 @@ export function App() {
     setShowVictory(false);
     setPaused(false);
     stateRef.current = null;
-  }, [clientId, creditRunCoins, saveFinalRecord]);
+  }, [creditRunCoins, saveFinalRecord]);
 
 
   const triggerActive = useCallback((id: string) => {
     soundRef.current.ensure();
-    if (modeRef.current === "guest") {
+    if (modeRef.current !== "solo") {
       activeSeqRef.current = { id, seq: activeSeqRef.current.seq + 1 };
     } else {
       activeQueueRef.current.push(id);
@@ -2023,8 +1816,8 @@ export function App() {
         inputRef.current.y = 0;
       }
 
-      if (modeRef.current === "guest") {
-        // Render "now", not the host's past: extrapolate the latest
+      if (modeRef.current !== "solo") {
+        // Render "now", not the server's past: extrapolate the latest
         // snapshot by its estimated age, predict our own ameba from the
         // local joystick, and damp everything frame-rate independently.
         // (Before, the guest chased stale positions with a fixed
@@ -2128,7 +1921,7 @@ export function App() {
           }
           state.players.length = target.players.length;
           // Our own ameba: predict from the local joystick right now,
-          // then reconcile gently toward the host's extrapolated
+          // then reconcile gently toward the server's extrapolated
           // position. Big errors (respawn, new run, teleport) snap.
           const meIdx = myIdxRef.current;
           const meDisplay = state.players[meIdx];
@@ -2210,7 +2003,7 @@ export function App() {
           gi.dash = false;
         }
         inputRef.current.dash = false;
-        // Local event handling; host keeps events for the snapshot drain.
+        // Solo: eventos locais direto pra som/toast.
         const fresh = state.events.slice(eventsSeenRef.current);
         if (fresh.length > 0) {
           handleEvents(fresh);
@@ -2294,120 +2087,30 @@ export function App() {
   }, [screen, myIdx, handleEvents]);
 
   // ---------- network sync ----------
-  // Transporte do coop pelo banco do Space: anfitrião publica
-  // snapshot e convidado manda input a ~15/s, com a predição local do
-  // convidado por cima disso. A conexão rápida externa está desligada
-  // (bloqueava a sincronização do link público; ver relay.ts), então
-  // este caminho é o principal, no ritmo cheio.
+  // Coop autoritativo: todo cliente manda input pro servidor a ~30/s
+  // (joystick, impulso, habilidades, escolhas, compras, pronto) e
+  // recebe snapshots a 20/s. Quem criou a sala faz exatamente o mesmo
+  // que quem entrou depois — ninguém simula nada no celular.
   useEffect(() => {
     if (screen !== "game" || mode === "solo" || !roomCode) return;
     let alive = true;
-    let relayTimer = 0;
-    let slowTimer = 0;
-
-    const relayTick = () => {
+    let timer = 0;
+    const tick = () => {
       if (!alive) return;
       const client = relayRef.current;
       if (client?.isOpen && netTransportRef.current === "relay") {
-        if (mode === "host") {
-          sendRelaySnapshot();
-        } else {
-          const wire = buildGuestWireInput(true, "relay");
-          const ok = client.sendRelay({ kind: "input", input: wire });
-          if (!ok && wire.dash) inputRef.current.dash = true;
-        }
+        const wire = buildGuestWireInput(true, "server");
+        const ok = client.sendInput(wire);
+        if (!ok && wire.dash) inputRef.current.dash = true;
       }
-      relayTimer = window.setTimeout(relayTick, mode === "host" ? 50 : 33);
+      timer = window.setTimeout(tick, 33);
     };
-
-    const slowTick = async () => {
-      if (!alive) return;
-      const startedAt = performance.now();
-      let failed = false;
-      let dashSent = false;
-      const relayUp =
-        netTransportRef.current === "relay" && Boolean(relayRef.current?.isOpen);
-      try {
-        if (mode === "host") {
-          const state = stateRef.current;
-          if (!state) return;
-          const snapshot = serialize(state);
-          eventsSeenRef.current = 0;
-          const res = await api.publishSnapshot({
-            code: roomCode,
-            clientId,
-            snapshot,
-            status: state.over ? "finished" : "playing",
-          });
-          (res.guestInputs ?? []).forEach((raw, slot) => {
-            if (!raw) return;
-            try {
-              applyGuestWireInput(slot, JSON.parse(raw) as GuestWireInput);
-            } catch {
-              /* ignore malformed */
-            }
-          });
-        } else {
-          // Sem conexão rápida, este caminho carrega tudo: impulso,
-          // sequência e escolhas do convidado.
-          const wire = buildGuestWireInput(!relayUp, "slow");
-          dashSent = wire.dash;
-          const res = await api.sendInput({
-            code: roomCode,
-            clientId,
-            input: JSON.stringify(wire),
-          });
-          // Snapshot publicado pelo anfitrião entra direto.
-          const relayStale = Date.now() - lastRelaySnapshotAtRef.current > 1200;
-          if (res.snapshot && (!relayUp || relayStale)) {
-            applyGuestSnapshot(res.snapshot);
-          }
-        }
-      } catch {
-        failed = true;
-        if (dashSent) inputRef.current.dash = true;
-      } finally {
-        const elapsed = performance.now() - startedAt;
-        if (!failed && netTransportRef.current !== "relay") {
-          netRttRef.current = netRttRef.current * 0.7 + elapsed * 0.3;
-        }
-        if (alive) {
-          const slowGuestRecent = Date.now() - slowGuestAtRef.current < 4000;
-          const target = failed
-            ? 250
-            : relayUp
-              ? mode === "host" && slowGuestRecent
-                ? 100
-                : 2000
-              : netTransportRef.current === "reconnecting"
-                ? 150
-                : 66;
-          slowTimer = window.setTimeout(
-            () => void slowTick(),
-            Math.max(0, target - elapsed),
-          );
-        }
-      }
-    };
-
-    relayTick();
-    void slowTick();
+    tick();
     return () => {
       alive = false;
-      window.clearTimeout(relayTimer);
-      window.clearTimeout(slowTimer);
+      window.clearTimeout(timer);
     };
-  }, [
-    screen,
-    mode,
-    roomCode,
-    clientId,
-    netTransport,
-    sendRelaySnapshot,
-    buildGuestWireInput,
-    applyGuestWireInput,
-    applyGuestSnapshot,
-  ]);
+  }, [screen, mode, roomCode, buildGuestWireInput]);
 
   // ---------- Modo Aberto loop ----------
   useEffect(() => {
@@ -2631,8 +2334,10 @@ export function App() {
   useEffect(() => {
     if (!hud.victory || screen !== "game" || victorySavedRef.current) return;
     victorySavedRef.current = true;
-    const difficultyIdx = stateRef.current?.difficulty ?? hud.difficulty;
-    saveVictory.mutate({ clientId, difficulty: difficultyIdx });
+    if (modeRef.current === "solo") {
+      const difficultyIdx = stateRef.current?.difficulty ?? hud.difficulty;
+      saveVictory.mutate({ clientId, difficulty: difficultyIdx });
+    }
     const id = setTimeout(() => setShowVictory(true), 900);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2699,9 +2404,9 @@ export function App() {
 
   const chooseMutation = (id: string) => {
     soundRef.current.ensure();
-    if (mode === "guest") {
+    if (mode !== "solo") {
       choiceRef.current = { id, seq: choiceRef.current.seq + 1 };
-      // Optimistic: hide the sheet; host confirms via next snapshot.
+      // Optimistic: hide the sheet; server confirms via next snapshot.
       setHud((h) => ({ ...h, pendingMine: null }));
     } else if (stateRef.current) {
       applyChoice(stateRef.current, 0, id);
@@ -2710,9 +2415,9 @@ export function App() {
   };
 
   const restart = () => {
-    saveFinalRecord();
-    creditRunCoins();
     if (mode === "solo") {
+      saveFinalRecord();
+      creditRunCoins();
       startGame([myName], {
         difficulty: selDifficulty,
         skins: [selSkin],
@@ -2721,28 +2426,17 @@ export function App() {
         avoids: [lastPicksRef.current],
         talents: [myTalents],
       });
-    } else if (mode === "host" && roster.length >= 2) {
-      hostRunRef.current += 1;
-      const effective = effectiveRoster();
-      startGame(
-        effective.map((pl) => pl.name),
-        {
-          difficulty: roomDifficulty,
-          skins: effective.map((pl) => pl.skin),
-          unlocks: effective.map((pl) => pl.unlocks),
-          accessories: effective.map((pl) => pl.accessory),
-          avoids: effective.map((pl) => pl.avoid),
-          talents: effective.map((pl) => pl.talents),
-        },
-      );
-      broadcastStart();
+    } else {
+      // Qualquer jogador pode pedir outra partida na mesma sala; o
+      // servidor credita a anterior e manda start pra todo mundo.
+      relayRef.current?.sendCmd("restart");
     }
   };
 
   // ---- between-wave shop actions ----
   const buyPassiveUi = (id: string) => {
     soundRef.current.ensure();
-    if (mode === "guest") {
+    if (mode !== "solo") {
       buySeqRef.current = { id, seq: buySeqRef.current.seq + 1 };
     } else if (stateRef.current) {
       buyPassive(stateRef.current, 0, id);
@@ -2751,7 +2445,7 @@ export function App() {
 
   const sellPassiveUi = (id: string) => {
     soundRef.current.ensure();
-    if (mode === "guest") {
+    if (mode !== "solo") {
       sellSeqRef.current = { id, seq: sellSeqRef.current.seq + 1 };
     } else if (stateRef.current) {
       sellPassive(stateRef.current, 0, id);
@@ -2760,7 +2454,7 @@ export function App() {
 
   const rerollUi = () => {
     soundRef.current.ensure();
-    if (mode === "guest") {
+    if (mode !== "solo") {
       rerollSeqRef.current += 1;
     } else if (stateRef.current) {
       rerollShop(stateRef.current, 0);
@@ -2769,7 +2463,9 @@ export function App() {
 
   const nextWaveUi = () => {
     soundRef.current.ensure();
-    if (mode === "guest") {
+    if (mode !== "solo") {
+      // Pronto individual: a próxima horda começa quando todos os
+      // jogadores conectados estiverem prontos (o servidor decide).
       const next = !readySeqRef.current.ready;
       readySeqRef.current = { ready: next, seq: readySeqRef.current.seq + 1 };
     } else if (stateRef.current) {
@@ -2780,7 +2476,12 @@ export function App() {
 
   const continueEndlessUi = () => {
     soundRef.current.ensure();
-    if (mode !== "guest" && stateRef.current) {
+    if (mode !== "solo") {
+      // Qualquer jogador pode mandar continuar no infinito.
+      relayRef.current?.sendCmd("endless");
+      setShowVictory(false);
+      setShopMinimized(false);
+    } else if (stateRef.current) {
       continueEndless(stateRef.current);
       setShowVictory(false);
       setShopMinimized(false);
@@ -3404,9 +3105,9 @@ export function App() {
                   onClick={nextWaveUi}
                   className="pulse-glow flex-1 rounded-full bg-[#2ee6a8] px-6 py-3.5 text-lg font-black text-[#03251b] active:scale-95"
                 >
-                  {mode === "guest"
+                  {mode !== "solo"
                     ? hud.readyMine
-                      ? "✓ Pronto! Esperando o anfitrião…"
+                      ? "✓ Pronto! Esperando os outros…"
                       : `Estou pronto pra horda ${hud.wave + 1} ▶`
                     : `▶ Começar a horda ${hud.wave + 1}${isBossWave(hud.wave + 1) ? " 👹" : ""}`}
                 </button>
@@ -3434,7 +3135,7 @@ export function App() {
                 onClick={nextWaveUi}
                 className="pulse-glow rounded-full bg-[#2ee6a8] px-6 py-3.5 font-black text-[#03251b] active:scale-95"
               >
-                {mode === "guest"
+                {mode !== "solo"
                   ? hud.readyMine
                     ? "✓ Pronto!"
                     : `Pronto pra horda ${hud.wave + 1} ▶`
@@ -3567,7 +3268,7 @@ export function App() {
                   talents: myTalents,
                 })}{" "}
                 de essência pra árvore de talentos
-                {mode !== "guest" ? " (e sobe se continuar no infinito)" : ""}
+                {" "}(e sobe se continuar no infinito)
               </p>
               <p className="mt-2 text-sm font-bold text-white/80">
                 E agora? Continue nas hordas infinitas — 21, 22, 23… cada vez
@@ -3598,19 +3299,13 @@ export function App() {
                   })}
               </div>
               <div className="mt-6 flex flex-col gap-2.5">
-                {mode === "guest" ? (
-                  <p className="rounded-full bg-black/30 px-6 py-4 font-bold text-[#a8e2ff]">
-                    Esperando {hostName || "o anfitrião"} decidir: hordas infinitas ou menu…
-                  </p>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={continueEndlessUi}
-                    className="pulse-glow rounded-full bg-[#ffc24d] px-8 py-4 text-lg font-black text-[#3a2703] active:scale-95"
-                  >
-                    ♾️ Continuar: horda {TOTAL_WAVES + 1} e além!
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={continueEndlessUi}
+                  className="pulse-glow rounded-full bg-[#ffc24d] px-8 py-4 text-lg font-black text-[#3a2703] active:scale-95"
+                >
+                  ♾️ Continuar: horda {TOTAL_WAVES + 1} e além!
+                </button>
                 <button
                   type="button"
                   onClick={() => void leaveToMenu()}
@@ -3674,19 +3369,15 @@ export function App() {
                 </p>
               )}
               <div className="mt-6 flex flex-col gap-2.5">
-                {mode !== "guest" ? (
-                  <button
-                    type="button"
-                    onClick={restart}
-                    className="pulse-glow rounded-full bg-[#2ee6a8] px-8 py-4 text-lg font-black text-[#03251b] active:scale-95"
-                  >
-                    Nascer de novo como bolinha
-                  </button>
-                ) : (
-                  <p className="rounded-full bg-black/30 px-6 py-4 font-bold text-[#a8e2ff]">
-                    Esperando {hostName || "seu amigo"} começar outra partida…
-                  </p>
-                )}
+                <button
+                  type="button"
+                  onClick={restart}
+                  className="pulse-glow rounded-full bg-[#2ee6a8] px-8 py-4 text-lg font-black text-[#03251b] active:scale-95"
+                >
+                  {mode === "solo"
+                    ? "Nascer de novo como bolinha"
+                    : "▶ Jogar de novo na mesma sala"}
+                </button>
                 <button
                   type="button"
                   onClick={() => void leaveToMenu()}
@@ -3832,7 +3523,7 @@ export function App() {
                   />
                   <span className="font-bold">
                     {player
-                      ? `${player.name}${isMe ? " (você)" : ""}${slot === 0 ? " · anfitrião" : ""}`
+                      ? `${player.name}${isMe ? " (você)" : ""}${player.leader ? " · líder" : ""}${player.connected === false ? " · desconectado" : ""}`
                       : slot === 1
                         ? "Esperando um amigo entrar…"
                         : "Vaga livre — chama mais um!"}
@@ -3844,17 +3535,17 @@ export function App() {
           {mode === "host" ? (
             <button
               type="button"
-              disabled={roster.length < 2}
+              disabled={roster.filter((pl) => pl.connected !== false).length < 2}
               onClick={hostStart}
               className="mt-7 w-full rounded-full bg-[#2ee6a8] px-8 py-4 text-lg font-black text-[#03251b] transition active:scale-95 disabled:opacity-40"
             >
-              {roster.length < 2
+              {roster.filter((pl) => pl.connected !== false).length < 2
                 ? "Aguardando pelo menos 1 amigo…"
-                : `▶ Começar com ${roster.length} jogadores!`}
+                : `▶ Começar com ${roster.filter((pl) => pl.connected !== false).length} jogadores!`}
             </button>
           ) : (
             <p className="mt-7 animate-pulse font-black text-[#38c8ff]">
-              Aguardando {hostName || "o anfitrião"} começar…
+              Aguardando {hostName || "o líder da sala"} começar…
             </p>
           )}
           <button
@@ -3965,6 +3656,11 @@ export function App() {
           autoComplete="off"
           className="mt-1.5 w-full rounded-2xl border border-[#2ee6a8]/40 bg-black/35 px-4 py-3.5 text-lg font-bold text-white placeholder:text-white/35 focus:border-[#2ee6a8] focus:outline-none"
         />
+        {isOffensiveName(myName) && (
+          <p role="alert" className="mt-2 rounded-2xl bg-[#5c1220]/70 px-4 py-2.5 text-center text-sm font-bold text-[#ffb3b3]">
+            {OFFENSIVE_NAME_MESSAGE}
+          </p>
+        )}
 
         <div className="mt-6 flex items-center gap-3">
           <h2 className="text-xl font-black" style={{ color: "#2ee6a8" }}>🎮 Jogar</h2>
@@ -4044,15 +3740,15 @@ export function App() {
         <button
           type="button"
           onClick={() => setMenuTab("multi")}
-          aria-label="Abrir a aba Multijogador: hospedar servidor, entrar com código ou escolher um servidor da lista"
+          aria-label="Abrir a aba Multijogador: criar sala no servidor, entrar com código ou escolher uma sala da lista"
           className="mt-3 w-full rounded-full border-2 border-[#38c8ff] bg-[#38c8ff]/15 px-8 py-4 text-lg font-black text-[#a8e2ff] transition active:scale-95"
         >
           👥 Multijogador — servidores e salas
         </button>
         <p className="mt-2 text-center text-sm font-bold text-white/70">
-          Hospede um servidor pra galera entrar, entre com o código de um amigo
-          ou escolha um servidor aberto na lista. E tem a placa pública do
-          Modo Aberto, pra até 30 amebas!
+          Crie uma sala no servidor do jogo pra galera entrar, entre com o
+          código de um amigo ou escolha uma sala aberta na lista. E tem a
+          placa pública do Modo Aberto, pra até 30 amebas!
         </p>
 
           </>
@@ -4065,8 +3761,10 @@ export function App() {
           <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
         </div>
         <p className="mt-1 text-sm font-bold text-white/60">
-          Hospede um servidor pra galera entrar, entre com o código de um amigo
-          ou escolha um servidor aberto na lista — até 4 amebas por partida.
+          Crie uma sala no servidor do jogo pra galera entrar, entre com o
+          código de um amigo ou escolha uma sala aberta na lista — até 4
+          amebas por partida. A partida roda no servidor, não no celular de
+          ninguém: todo mundo joga com o mesmo ping.
         </p>
 
         {netStatusBadge("mt-3 text-center")}
@@ -4087,6 +3785,11 @@ export function App() {
           autoComplete="off"
           className="mt-1.5 w-full rounded-2xl border border-[#38c8ff]/40 bg-black/35 px-4 py-3.5 text-lg font-bold text-white placeholder:text-white/35 focus:border-[#38c8ff] focus:outline-none"
         />
+        {isOffensiveName(myName) && (
+          <p role="alert" className="mt-2 rounded-2xl bg-[#5c1220]/70 px-4 py-2.5 text-center text-sm font-bold text-[#ffb3b3]">
+            {OFFENSIVE_NAME_MESSAGE}
+          </p>
+        )}
 
         {lobbyError && (
           <p role="alert" className="mt-3 rounded-2xl bg-[#5c1220]/70 px-4 py-3 text-center font-bold text-[#ffb3b3]">
@@ -4095,11 +3798,11 @@ export function App() {
         )}
 
         <h3 className="mt-6 text-sm font-black tracking-wide text-[#8fc7b8]">
-          🖥️ HOSPEDAR UM SERVIDOR
+          🛰️ CRIAR SALA NO SERVIDOR
         </h3>
-        <section className="mt-2 rounded-3xl bg-black/28 p-4" aria-label="Hospedar um servidor">
+        <section className="mt-2 rounded-3xl bg-black/28 p-4" aria-label="Criar sala no servidor">
           <label className="block text-sm font-bold text-[#8fc7b8]" htmlFor="server-name">
-            Nome do servidor <span className="font-bold text-white/45">(opcional)</span>
+            Nome da sala <span className="font-bold text-white/45">(opcional)</span>
           </label>
           <input
             {...FIELDS.createRoom.serverName}
@@ -4110,6 +3813,11 @@ export function App() {
             autoComplete="off"
             className="mt-1.5 w-full rounded-2xl border border-white/25 bg-black/35 px-4 py-3 text-base font-bold text-white placeholder:text-white/35 focus:border-[#38c8ff] focus:outline-none"
           />
+          {isOffensiveName(serverName) && (
+            <p role="alert" className="mt-2 rounded-2xl bg-[#5c1220]/70 px-4 py-2.5 text-center text-sm font-bold text-[#ffb3b3]">
+              {OFFENSIVE_NAME_MESSAGE}
+            </p>
+          )}
 
           <p className="mt-4 text-sm font-bold text-[#8fc7b8]">Dificuldade da partida</p>
           <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Dificuldade do servidor">
@@ -4193,7 +3901,7 @@ export function App() {
             onClick={() => void createRoom()}
             className="mt-3 w-full rounded-full bg-[#38c8ff] px-8 py-4 text-lg font-black text-[#04263b] transition active:scale-95 disabled:opacity-50"
           >
-            {hostPublic ? "🖥️ Hospedar servidor público" : "🔒 Criar sala privada"}
+            {hostPublic ? "🌐 Criar sala pública" : "🔒 Criar sala privada"}
           </button>
         </section>
 
@@ -4222,8 +3930,9 @@ export function App() {
             </button>
           </div>
           <p className="mt-2 text-sm font-bold text-white/65">
-            Quem hospeda copia o código na sala dele e te manda — cola aqui e
-            entra direto, sem procurar na lista.
+            Quem criou a sala copia o código e te manda — cola aqui e entra
+            direto, sem procurar na lista. Dá pra entrar até no meio da
+            partida, se ainda tiver vaga.
           </p>
         </section>
 
@@ -4246,8 +3955,8 @@ export function App() {
           </button>
         </div>
         <p className="mt-1 text-sm font-bold text-white/60">
-          Gente hospedando agora, esperando companhia pra começar. A lista se
-          atualiza sozinha a cada poucos segundos.
+          Salas esperando companhia pra começar. A lista se atualiza
+          sozinha a cada poucos segundos.
         </p>
 
         {servers.isPending ? (
@@ -4274,8 +3983,8 @@ export function App() {
               Nenhum servidor aberto agora
             </p>
             <p className="mt-1 text-sm font-bold text-white/65">
-              A placa tá quietinha… Hospeda um servidor público aí em cima e
-              seja o primeiro da lista — ou chama um amigo pelo código!
+              A placa tá quietinha… Cria uma sala pública aí em cima e seja
+              o primeiro da lista — ou chama um amigo pelo código!
             </p>
           </div>
         ) : (
@@ -4303,7 +4012,7 @@ export function App() {
                         {s.isMine && <span className="text-[#38c8ff]"> (seu)</span>}
                       </p>
                       <p className="truncate text-sm font-bold text-white/65">
-                        Anfitrião: {s.hostName}
+                        Criador: {s.hostName}
                         {s.playerCount > 1
                           ? ` · na sala: ${s.players.map((pl) => pl.name).join(", ")}`
                           : " · esperando companhia"}
@@ -4348,7 +4057,7 @@ export function App() {
                       aria-label={
                         s.isMine
                           ? `Servidor ${s.serverName} é seu`
-                          : `Entrar no servidor ${s.serverName}, do anfitrião ${s.hostName}, ${s.playerCount} de ${s.maxPlayers} jogadores, dificuldade ${diff.name}`
+                          : `Entrar na sala ${s.serverName}, criada por ${s.hostName}, ${s.playerCount} de ${s.maxPlayers} jogadores, dificuldade ${diff.name}`
                       }
                       className="flex-1 rounded-2xl bg-[#38c8ff] px-6 py-3 text-lg font-black text-[#04263b] transition active:scale-95 disabled:opacity-50"
                     >
@@ -4383,6 +4092,9 @@ export function App() {
           Sem hordas e sem fim: comida farta brotando no chão, mobs pra farmar XP,
           PvP pra absorver os rivais e ranking ao vivo de quem está mais fidado.
           Bots completam a placa até 30 — chama a galera pelo link do jogo!
+          (O Modo Aberto ainda roda no aparelho de quem entra primeiro na
+          placa, então pode ter um atrasinho; as salas do coop já rodam no
+          servidor.)
         </p>
 
           </>
