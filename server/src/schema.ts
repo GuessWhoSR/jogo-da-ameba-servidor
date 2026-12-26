@@ -139,6 +139,12 @@ export const progress = sqliteTable("progress", {
   // zera a máscara sem apagar Fragmento já ganho.
   weeklyKey: text("weekly_key"),
   weeklyClaimed: integer("weekly_claimed").notNull().default(0),
+  // Perfil/conquistas: dano acumulado da vida inteira por poder
+  // (JSON { poderId: dano }), somado ao fim de cada run solo/coop.
+  lifetimeDamage: text("lifetime_damage").notNull().default("{}"),
+  // Id público opaco do perfil (ranking -> perfil). Não autoriza nada:
+  // a chave interna do jogador nunca sai do servidor.
+  publicId: text("public_id").unique(),
   runSnapshot: text("run_snapshot"),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" })
     .notNull()

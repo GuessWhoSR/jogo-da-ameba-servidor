@@ -179,6 +179,26 @@ function parseLastPicks(json: string | null | undefined): string[] {
   return parseOwned(json).filter((id) => ALL_POWERS.includes(id)).slice(0, 16);
 }
 
+// Fontes de dano do perfil: poderes + passiva/talento que devolvem dano.
+const DAMAGE_SOURCE_IDS = [...ALL_POWERS, "sangue-acido", "casca-espinhosa"];
+
+// Dano da vida inteira por poder (perfil): JSON { poderId: dano }.
+function parseLifetimeDamage(json: string | null | undefined): Record<string, number> {
+  try {
+    const parsed = JSON.parse(json ?? "{}") as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, number> = {};
+    for (const [id, dmg] of Object.entries(parsed as Record<string, unknown>)) {
+      if (DAMAGE_SOURCE_IDS.includes(id) && typeof dmg === "number" && dmg > 0) {
+        out[id] = Math.min(1e12, Math.round(dmg));
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 const preferencesView = z.object({
   name: z.string(),
   muted: z.boolean(),
@@ -449,6 +469,8 @@ interface ProgressSnapshot {
   // The player's fixed access code, so syncing into another copy of the
   // game lands on the same account (same code) there.
   accessCode: string | null;
+  // Dano acumulado por poder (perfil), pra conquista viajar junto.
+  lifetimeDamage: Record<string, number>;
   // Best finished runs, so the ranking follows the player too:
   // [mode 0=solo 1=coop, seconds, kills, level, bosses, difficulty, victory, wave]
   records: number[][];
@@ -480,6 +502,7 @@ function snapshotFromRow(
     preferredSkin: row?.preferredSkin ?? 0,
     lastPicks: parseLastPicks(row?.lastPicks),
     accessCode: row?.code ?? null,
+    lifetimeDamage: parseLifetimeDamage(row?.lifetimeDamage),
     records,
   };
 }
@@ -510,6 +533,9 @@ function buildSaveCode(snap: ProgressSnapshot): string {
     s: snap.preferredSkin,
     p: snap.lastPicks.map((id) => ALL_POWERS.indexOf(id)).filter((i) => i >= 0),
     ac: snap.accessCode ?? "",
+    ld: Object.entries(snap.lifetimeDamage)
+      .map(([id, dmg]) => [DAMAGE_SOURCE_IDS.indexOf(id), Math.round(dmg)])
+      .filter(([idx]) => (idx ?? -1) >= 0),
     rec: snap.records,
   };
   const bytes = new TextEncoder().encode(JSON.stringify(payload));
@@ -605,6 +631,17 @@ function parseSaveCode(compact: string): ProgressSnapshot | null {
       : [],
     accessCode:
       typeof p.ac === "string" ? normalizeAccessCode(p.ac) : null,
+    lifetimeDamage: (() => {
+      const out: Record<string, number> = {};
+      if (Array.isArray(p.ld)) {
+        for (const pair of p.ld.slice(0, DAMAGE_SOURCE_IDS.length)) {
+          if (!Array.isArray(pair)) continue;
+          const id = DAMAGE_SOURCE_IDS[clampInt(pair[0], 0, DAMAGE_SOURCE_IDS.length - 1)];
+          if (id) out[id] = clampInt(pair[1], 0, 1000000000);
+        }
+      }
+      return out;
+    })(),
     records,
   };
 }
@@ -650,6 +687,15 @@ async function applySnapshot(
     muted: snap.muted,
     preferredDifficulty: snap.preferredDifficulty,
     preferredSkin: snap.preferredSkin,
+    lifetimeDamage: JSON.stringify(
+      (() => {
+        const mergedDmg = parseLifetimeDamage(current?.lifetimeDamage);
+        for (const [id, dmg] of Object.entries(snap.lifetimeDamage)) {
+          mergedDmg[id] = Math.max(mergedDmg[id] ?? 0, dmg);
+        }
+        return mergedDmg;
+      })(),
+    ),
     lastPicks: JSON.stringify(
       Array.from(
         new Set([...snap.lastPicks, ...parseLastPicks(current?.lastPicks)]),
@@ -741,6 +787,148 @@ async function bumpProgress(
   return next;
 }
 
+
+// ---------- Perfil do jogador (conquistas + medalhas) ----------
+// Estatísticas derivadas dos recordes já gravados (retroativo: quem já
+// jogou vê horda máxima, dificuldades, chefões etc. sem migração de
+// dados) + dano acumulado por poder, que passa a somar a cada run.
+// O perfil público usa um id opaco próprio; a chave interna do jogador
+// (que autoriza progresso/moedas) nunca sai do servidor.
+const profileView = z.object({
+  name: z.string(),
+  skin: z.number(),
+  accessory: z.string().nullable(),
+  title: z.string().nullable(),
+  cleared: z.number(),
+  victories: z.number(),
+  runs: z.number(),
+  soloRuns: z.number(),
+  coopRuns: z.number(),
+  dailyRuns: z.number(),
+  weeklyRuns: z.number(),
+  bossesTotal: z.number(),
+  totalKills: z.number(),
+  totalSeconds: z.number(),
+  bestWave: z.number(),
+  bestLevel: z.number(),
+  bestByDifficulty: z.array(
+    z.object({
+      difficulty: z.number(),
+      bestWave: z.number(),
+      victories: z.number(),
+      runs: z.number(),
+    }),
+  ),
+  damageByPower: z.array(z.object({ powerId: z.string(), damage: z.number() })),
+});
+
+async function ensurePublicId(ctx: Ctx, key: string): Promise<string> {
+  const db = ctx.db<typeof schema>();
+  const existing = await getProgressRow(ctx, key);
+  if (existing?.publicId) return existing.publicId;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const id = Array.from({ length: 10 }, () =>
+      CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)],
+    ).join("");
+    const clash = await db
+      .select()
+      .from(schema.progress)
+      .where(eq(schema.progress.publicId, id))
+      .limit(1);
+    if (clash[0]) continue;
+    if (existing) {
+      await db
+        .update(schema.progress)
+        .set({ publicId: id, updatedAt: new Date() })
+        .where(eq(schema.progress.id, existing.id));
+    } else {
+      await db.insert(schema.progress).values({ playerKey: key, publicId: id });
+    }
+    return id;
+  }
+  throw new Error("Não consegui gerar o perfil agora. Tenta de novo.");
+}
+
+async function buildProfile(
+  ctx: Ctx,
+  key: string,
+): Promise<z.infer<typeof profileView>> {
+  const db = ctx.db<typeof schema>();
+  const row = await getProgressRow(ctx, key);
+  const recs = await db
+    .select()
+    .from(schema.records)
+    .where(eq(schema.records.playerKey, key))
+    .orderBy(desc(schema.records.createdAt))
+    .limit(5000);
+  const byDiff = Array.from({ length: 7 }, (_, difficulty) => ({
+    difficulty,
+    bestWave: 0,
+    victories: 0,
+    runs: 0,
+  }));
+  let totalKills = 0;
+  let totalSeconds = 0;
+  let bestWave = 0;
+  let bestLevel = 0;
+  let soloRuns = 0;
+  let coopRuns = 0;
+  let dailyRuns = 0;
+  let weeklyRuns = 0;
+  let recordBosses = 0;
+  let recordVictories = 0;
+  for (const rec of recs) {
+    totalKills += rec.kills;
+    totalSeconds += rec.seconds;
+    recordBosses += rec.bosses;
+    bestWave = Math.max(bestWave, rec.wave);
+    bestLevel = Math.max(bestLevel, rec.level);
+    if (rec.mode === "coop") coopRuns += 1;
+    else soloRuns += 1;
+    if (rec.daily) dailyRuns += 1;
+    if (rec.weekly) weeklyRuns += 1;
+    if (rec.victory === 1) recordVictories += 1;
+    const slot = byDiff[Math.min(6, Math.max(0, rec.difficulty))];
+    if (slot) {
+      slot.runs += 1;
+      slot.bestWave = Math.max(slot.bestWave, rec.wave);
+      if (rec.victory === 1) slot.victories += 1;
+    }
+  }
+  // Registro antigo sem horda gravada (wave=0): vitória/fechamento
+  // prova pelo menos a horda final da campanha (20), sem inventar
+  // horda infinita além disso.
+  for (const slot of byDiff) {
+    if (slot.victories > 0 || (row?.cleared ?? 0) > slot.difficulty) {
+      slot.bestWave = Math.max(slot.bestWave, 20);
+      bestWave = Math.max(bestWave, 20);
+    }
+  }
+  const damageByPower = Object.entries(parseLifetimeDamage(row?.lifetimeDamage))
+    .map(([powerId, damage]) => ({ powerId, damage }))
+    .sort((a, b) => b.damage - a.damage)
+    .slice(0, 8);
+  return {
+    name: row?.displayName || recs[0]?.name || "Ameba",
+    skin: Math.min(40, Math.max(0, row?.preferredSkin ?? 0)),
+    accessory: row?.equippedAccessory ?? null,
+    title: row?.equippedTitle ?? null,
+    cleared: row?.cleared ?? 0,
+    victories: Math.max(row?.victories ?? 0, recordVictories),
+    runs: Math.max(row?.runs ?? 0, recs.length),
+    soloRuns,
+    coopRuns,
+    dailyRuns,
+    weeklyRuns,
+    bossesTotal: Math.max(row?.bossesTotal ?? 0, recordBosses),
+    totalKills,
+    totalSeconds,
+    bestWave,
+    bestLevel,
+    bestByDifficulty: byDiff,
+    damageByPower,
+  };
+}
 
 // Signing in (or syncing) must never lose progress earned in the current
 // session: merge it into the account row, keeping the best of both. The
@@ -1415,6 +1603,10 @@ export const Actions = {
       wave: z.number().int().min(0).max(10000).default(0),
       daily: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       weekly: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      // Dano da run por poder: soma no dano da vida inteira (perfil).
+      damageByPower: z
+        .record(z.string().max(40), z.number().min(0).max(1000000000))
+        .optional(),
     }),
     response: z.object({ ok: z.literal(true) }),
     async handler(ctx, args) {
@@ -1437,6 +1629,22 @@ export const Actions = {
         weekly: args.weekly ?? null,
       });
       await bumpProgress(ctx, key, { bosses: args.bosses, run: true });
+      if (args.damageByPower) {
+        const fresh = await getProgressRow(ctx, key);
+        const mergedDmg = parseLifetimeDamage(fresh?.lifetimeDamage);
+        for (const [id, dmg] of Object.entries(args.damageByPower)) {
+          if (DAMAGE_SOURCE_IDS.includes(id) && dmg > 0) {
+            mergedDmg[id] = Math.min(1e12, (mergedDmg[id] ?? 0) + Math.round(dmg));
+          }
+        }
+        if (fresh) {
+          await db
+            .update(schema.progress)
+            .set({ lifetimeDamage: JSON.stringify(mergedDmg), updatedAt: new Date() })
+            .where(eq(schema.progress.id, fresh.id));
+        }
+      }
+      await ensurePublicId(ctx, key);
       ctx.invalidateQueries();
       return { ok: true as const };
     },
@@ -1469,6 +1677,8 @@ export const Actions = {
           victory: z.boolean(),
           wave: z.number(),
           title: z.string().nullable(),
+          // Id opaco pra abrir o perfil público pelo ranking.
+          profileId: z.string(),
           isMine: z.boolean(),
           createdAt: z.string(),
         }),
@@ -1508,6 +1718,12 @@ export const Actions = {
       const rows = await filtered
         .orderBy(desc(primary), desc(schema.records.wave), desc(schema.records.seconds), desc(schema.records.kills))
         .limit(args.limit);
+      const profileIds = new Map<string, string>();
+      for (const row of rows) {
+        if (!profileIds.has(row.playerKey)) {
+          profileIds.set(row.playerKey, await ensurePublicId(ctx, row.playerKey));
+        }
+      }
       return {
         records: rows.map((row) => ({
           id: row.id,
@@ -1521,10 +1737,39 @@ export const Actions = {
           victory: row.victory === 1,
           wave: row.wave,
           title: row.title ?? null,
+          profileId: profileIds.get(row.playerKey) ?? "",
           isMine: myKey !== null && row.playerKey === myKey,
           createdAt: row.createdAt.toISOString(),
         })),
       };
+    },
+  }),
+
+  getMyProfile: defineAction({
+    description: "Reads the player's own profile: lifetime achievements (best wave overall and per difficulty, top damage power, runs, bosses, kills, play time) for the profile/medals screen.",
+    request: z.object({ clientId: z.string().min(4).max(64) }),
+    response: z.object({ profile: profileView }),
+    async handler(ctx, args) {
+      const key = await resolvePlayerKey(ctx, args.clientId);
+      await ensurePublicId(ctx, key);
+      return { profile: await buildProfile(ctx, key) };
+    },
+  }),
+
+  getPublicProfile: defineAction({
+    description: "Reads another player's public game profile by its opaque profile id (from the ranking): equipped skin/accessory/title, achievements, medals inputs, best wave per difficulty and top damage power. Game info only, nothing personal.",
+    request: z.object({ profileId: z.string().min(4).max(32) }),
+    response: z.object({ profile: profileView.nullable() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.progress)
+        .where(eq(schema.progress.publicId, args.profileId))
+        .limit(1);
+      const owner = rows[0];
+      if (!owner) return { profile: null };
+      return { profile: await buildProfile(ctx, owner.playerKey) };
     },
   }),
 

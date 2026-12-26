@@ -1280,6 +1280,7 @@ export class MatchServer {
             difficulty: state.difficulty,
             victory: state.victory,
             wave: state.wave,
+            damageByPower: { ...me.dmgByPower },
           },
           player,
         );
