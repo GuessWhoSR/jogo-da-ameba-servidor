@@ -53,7 +53,11 @@ import {
   statsFor,
   step,
   totalTalentPoints,
-  walletCoinsForRun,
+  ESSENCE_DIFFICULTY_MUL,
+  FRAGMENT_ITEMS,
+  fragmentSkinIdForDate,
+  shopCoinsCredited,
+  shopCoinsForCampaign,
   type GameEvent,
   type GameState,
   type GuestPrediction,
@@ -720,6 +724,10 @@ interface Hud {
   difficulty: number;
   map: number;
   coins: number;
+  shopCoins: number;
+  bonusBans: number;
+  bonusChoiceRerolls: number;
+  strain: number;
   victory: boolean;
   skin: number;
   partners: HudPartner[];
@@ -743,7 +751,7 @@ const EMPTY_HUD: Hud = {
   waveLeft: 0, waveBudget: 0, awaitingChoice: false, dashReady: 1,
   down: false, muts: {}, actives: {}, activeCds: {}, passives: {},
   shopOffers: [], shopRerolls: 0,
-  readyMine: false, difficulty: 0, map: 0, coins: 0, victory: false, skin: 0,
+  readyMine: false, difficulty: 0, map: 0, coins: 0, shopCoins: 0, bonusBans: 0, bonusChoiceRerolls: 0, strain: 0, victory: false, skin: 0,
   partners: [], pendingMine: null, pendingPartner: false, over: false,
   totalWaves: TOTAL_WAVES, modifiers: [], pendingEvent: null,
   choiceRerollsUsed: 0, bansUsed: 0, pity: 0, shopPity: 0, dmgByPower: {},
@@ -872,7 +880,8 @@ function BuildPanel({
     { icon: "🧬", label: "DNA ganho", value: bonusPct(st.xpMul) },
     { icon: "🔭", label: "Alcance", value: bonusPct(st.rangeMul) },
     { icon: "💨", label: "Impulso", value: `${num1(st.dashCdMax)}s` },
-    { icon: "🪙", label: "Moedas", value: `${hud.coins}` },
+    { icon: "🪙", label: "Moedas da run", value: `${hud.coins}` },
+    { icon: "💰", label: "Moedas da loja (hordas vencidas)", value: `${hud.shopCoins}` },
   ];
 
   const iconGrid = (entries: BuildEntry[], empty: string) =>
@@ -1363,6 +1372,11 @@ export function App() {
   const bossesTotal = progress.data?.bossesTotal ?? 0;
   const myUnlocked = progress.data?.unlocked ?? unlockedPowerIds(0);
   const coins = progress.data?.coins ?? 0;
+  const fragment = progress.data?.fragment;
+  const fragments = fragment?.fragments ?? 0;
+  const fragmentItems = fragment?.items ?? [];
+  const essenceBoostRuns = fragment?.essenceBoostRuns ?? 0;
+  const weeklyFragmentSkin = SKINS.find((sk) => sk.id === fragmentSkinIdForDate(new Date()));
   const essence = progress.data?.essence ?? 0;
   const myTalents = progress.data?.talents ?? {};
   const myTalentPoints = totalTalentPoints(myTalents);
@@ -1374,7 +1388,9 @@ export function App() {
     if (!rankDiffTouchedRef.current) setRankDifficulty(selDifficulty);
   }, [selDifficulty]);
   const selSkinDef = SKINS[skin] ?? SKINS[0]!;
-  const selSkin = skinUnlocked(selSkinDef, cleared, bossesTotal) ? skin : 0;
+  const selSkin = skinUnlocked(selSkinDef, cleared, bossesTotal) || fragmentItems.includes(selSkinDef.id) ? skin : 0;
+  const strainUnlocked = (i: number) => (STRAINS[i]?.id !== "primordial" || fragmentItems.includes("cepa-primordial"));
+  const selStrain = strainUnlocked(strain) ? strain : 0;
 
   const saveVictory = useMutation({
     mutationFn: (args: Parameters<typeof api.saveVictory>[0]) => api.saveVictory(args),
@@ -1430,6 +1446,15 @@ export function App() {
     onError: () => setShopMsg("Não consegui comprar agora. Tenta de novo."),
   });
 
+  const buyFragmentItem = useMutation({
+    mutationFn: (args: Parameters<typeof api.buyFragmentItem>[0]) => api.buyFragmentItem(args),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["progress"] });
+      setShopMsg(res.ok ? "Comprado na lojinha de Fragmentos! 🔮" : (res.error ?? ""));
+    },
+    onError: () => setShopMsg("Não consegui comprar agora. Tenta de novo."),
+  });
+
   const equipAccessory = useMutation({
     mutationFn: (args: Parameters<typeof api.equipAccessory>[0]) => api.equipAccessory(args),
     onSuccess: (res) => {
@@ -1463,7 +1488,7 @@ export function App() {
         setLoginMsg(
           res.created
             ? `Conta criada aqui com seu código ${res.accountCode} ✅ Ele continua o mesmo. Se seu progresso está em outro lugar (no Muse ou em outro endereço do jogo), sincroniza com o código comprido aqui embaixo pra trazer ele pra cá. Depois, entrar com o código curtinho carrega o progresso salvo aqui — e se você avançar no outro lugar, é só sincronizar de novo pra trazer o que ganhou lá.`
-            : `Você entrou! 🎉 Progresso carregado: ${res.coins} moedas e ${res.cleared} dificuldade(s) fechada(s). Daqui pra frente tudo que você ganhar fica salvo nessa conta automaticamente.`,
+            : `Você entrou! 🎉 Progresso carregado: 💰 ${res.coins} moedas da loja e ${res.cleared} dificuldade(s) fechada(s). Daqui pra frente tudo que você ganhar fica salvo nessa conta automaticamente.`,
         );
       } else {
         setLoginMsg(res.error ?? "");
@@ -1480,7 +1505,7 @@ export function App() {
       queryClient.invalidateQueries({ queryKey: ["records"] });
       setClaimMsg(
         res.ok
-          ? `Sincronizado! 🎉 Sua conta aqui agora tem ${res.coins} moedas e ${res.cleared} dificuldade(s) fechada(s) — juntou o melhor dos dois lados e nada foi apagado. Seu código fixo continua o mesmo pra entrar aqui; se avançar no outro lugar depois, sincroniza de novo pra trazer o que ganhou lá.`
+          ? `Sincronizado! 🎉 Sua conta aqui agora tem 💰 ${res.coins} moedas da loja e ${res.cleared} dificuldade(s) fechada(s) — juntou o melhor dos dois lados e nada foi apagado. Seu código fixo continua o mesmo pra entrar aqui; se avançar no outro lugar depois, sincroniza de novo pra trazer o que ganhou lá.`
           : (res.error ?? ""),
       );
       if (res.ok) setClaimCode("");
@@ -1653,6 +1678,22 @@ export function App() {
     }
   }, [progress.data]);
 
+  // Cargas da lojinha de Fragmentos: aplicadas ao começar a run e
+  // gastas no servidor na mesma hora (solo, anfitrião e convidado).
+  const myStartBonus = useCallback(() => {
+    const bonus = {
+      passive: (fragment?.passiveCharges ?? 0) > 0,
+      rerollBan: (fragment?.rerollCharges ?? 0) > 0,
+    };
+    if (bonus.passive || bonus.rerollBan) {
+      void api.consumeFragmentCharges({ clientId }).then(() => {
+        queryClient.invalidateQueries({ queryKey: ["progress"] });
+      }).catch(() => {});
+    }
+    return bonus;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clientId, fragment?.passiveCharges, fragment?.rerollCharges]);
+
   // Coins and essence earned in the current run land in the wallet
   // exactly once, however the run ends: death, quitting to the menu or
   // restarting. Essence is the permanent talent XP.
@@ -1665,10 +1706,12 @@ export function App() {
     const me = state?.players[myIdxRef.current];
     if (!state || !me) return;
     coinsCreditedRef.current = true;
-    const walletCoins = walletCoinsForRun(me.coinsRun, state.difficulty, state.totalWaves);
+    // 💰 Só as moedas da loja (por horda vencida) vão pra carteira;
+    // as 🪙 da run morrem com a partida, como o Julio pediu.
+    const walletCoins = shopCoinsCredited(me.shopCoinsRun, state.difficulty, state.totalWaves);
     if (walletCoins > 0) addCoins.mutate({ clientId, amount: walletCoins });
     if (state.t >= 15) {
-      const gained = essenceForRun({
+      let gained = essenceForRun({
         wave: state.wave,
         kills: state.kills,
         bosses: state.bosses,
@@ -1678,6 +1721,11 @@ export function App() {
         modifiers: state.modifiers,
         totalWaves: state.totalWaves,
       });
+      if (STRAINS[me.strain]?.id === "primordial") gained = Math.round(gained * 1.1);
+      if (gained > 0 && essenceBoostRuns > 0) {
+        gained *= 2;
+        void api.consumeEssenceBoost({ clientId }).catch(() => {});
+      }
       if (gained > 0) addEssence.mutate({ clientId, amount: gained });
       // Missões do dia: confere e reivindica (essência 1x por missão/dia).
       const day = todayKey();
@@ -1696,8 +1744,8 @@ export function App() {
         void api
           .claimMissions({ clientId, day, doneMask: mask })
           .then((res) => {
-            if (res.granted > 0) {
-              pushToast("🎯 Missão do dia!", `+${res.granted} ✨ de essência`, "#c792ff");
+            if (res.granted > 0 || res.grantedFragments > 0) {
+              pushToast("🎯 Missão do dia!", `+${res.granted} ✨ de essência · +${res.grantedFragments} 🔮 Fragmentos`, "#c792ff");
               queryClient.invalidateQueries({ queryKey: ["progress"] });
             }
           })
@@ -1708,7 +1756,7 @@ export function App() {
       void api.saveRunSnapshot({ clientId, snapshot: "" }).catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clientId]);
+  }, [clientId, essenceBoostRuns]);
 
   // The run's record is saved once, when it truly ends (death, leaving
   // or restarting) — so an endless run records the final wave reached,
@@ -1808,6 +1856,7 @@ export function App() {
         modifiers?: string[];
         seed?: number | null;
         strains?: number[];
+        startBonuses?: { passive?: boolean; rerollBan?: boolean }[];
         daily?: string | null;
       } = {},
     ) => {
@@ -2200,7 +2249,8 @@ export function App() {
       totalWaves: daily ? TOTAL_WAVES : shortRun ? 10 : TOTAL_WAVES,
       modifiers: daily ? [dailyModifier(daily)] : selModifiers,
       seed: daily ? seedForDay(daily) : null,
-      strains: [strain],
+      strains: [selStrain],
+      startBonuses: [myStartBonus()],
       daily,
     });
     // Run nova substitui a salva.
@@ -2492,9 +2542,10 @@ export function App() {
     const me = state?.players.find((pl) => pl.id === arenaMyIdRef.current);
     if (me && !arenaCoinsCreditedRef.current && Date.now() - arenaJoinedAtRef.current > 15000) {
       arenaCoinsCreditedRef.current = true;
+      // Modo Aberto paga 💰 moedas da loja devagar (farm tranquilo).
       const coinsEarned = Math.min(
-        1200,
-        Math.floor(me.eaten / 6 + me.kills * 18 + me.score / 10),
+        300,
+        Math.floor(me.eaten / 12 + me.kills * 6 + me.score / 25),
       );
       if (coinsEarned > 0) addCoins.mutate({ clientId, amount: coinsEarned });
       const essenceEarned = essenceForArena({
@@ -2887,7 +2938,11 @@ export function App() {
             readyMine: me.ready,
             difficulty: state.difficulty,
             map: state.map,
-            coins: me.coinsRun,
+            coins: Math.floor(me.coinsRun),
+            shopCoins: Math.floor(me.shopCoinsRun),
+            bonusBans: me.bonusBans,
+            bonusChoiceRerolls: me.bonusChoiceRerolls,
+            strain: me.strain,
             victory: state.victory,
             skin: me.skin,
             partners: partners.map((partner) => ({
@@ -3279,6 +3334,7 @@ export function App() {
         modifiers: cfg.modifiers,
         seed: cfg.seed,
         strains: [cfg.strain],
+        startBonuses: [myStartBonus()],
         daily: cfg.daily,
       });
     } else {
@@ -4095,7 +4151,7 @@ export function App() {
                   <span className="block text-[10px] font-bold text-white/60">recupera 32% da vida</span>
                 </button>
               </div>
-              {hud.shopOffers.length > 0 && hud.bansUsed < MAX_BANS && !hud.modifiers.includes("sem-loja") && (
+              {hud.shopOffers.length > 0 && hud.bansUsed < MAX_BANS + hud.bonusBans && !hud.modifiers.includes("sem-loja") && (
                 <div className="mt-2 grid grid-cols-3 gap-2">
                   {hud.shopOffers.map((id) => {
                     const def = PASSIVE_BY_ID.get(id);
@@ -4354,24 +4410,24 @@ export function App() {
                 <button
                   type="button"
                   onClick={rerollChoiceUi}
-                  disabled={hud.coins < choiceRerollPrice(hud.choiceRerollsUsed)}
+                  disabled={hud.coins < choiceRerollPrice(hud.choiceRerollsUsed, hud.bonusChoiceRerolls)}
                   aria-label={
-                    hud.choiceRerollsUsed < FREE_CHOICE_REROLLS
-                      ? `Roletar as opções de evolução de graça (${FREE_CHOICE_REROLLS - hud.choiceRerollsUsed} grátis restantes)`
-                      : `Roletar as opções de evolução por ${choiceRerollPrice(hud.choiceRerollsUsed)} moedas`
+                    hud.choiceRerollsUsed < FREE_CHOICE_REROLLS + hud.bonusChoiceRerolls
+                      ? `Roletar as opções de evolução de graça (${FREE_CHOICE_REROLLS + hud.bonusChoiceRerolls - hud.choiceRerollsUsed} grátis restantes)`
+                      : `Roletar as opções de evolução por ${choiceRerollPrice(hud.choiceRerollsUsed, hud.bonusChoiceRerolls)} moedas da run`
                   }
                   className="flex-1 rounded-full border-2 border-[#ffc24d] bg-[#ffc24d]/15 px-4 py-2.5 font-black text-[#ffc24d] active:scale-95 disabled:opacity-45"
                 >
                   🎲 Roletar{" "}
-                  {hud.choiceRerollsUsed < FREE_CHOICE_REROLLS
-                    ? `· GRÁTIS (${FREE_CHOICE_REROLLS - hud.choiceRerollsUsed})`
-                    : `· 🪙 ${choiceRerollPrice(hud.choiceRerollsUsed)}`}
+                  {hud.choiceRerollsUsed < FREE_CHOICE_REROLLS + hud.bonusChoiceRerolls
+                    ? `· GRÁTIS (${FREE_CHOICE_REROLLS + hud.bonusChoiceRerolls - hud.choiceRerollsUsed})`
+                    : `· 🪙 ${choiceRerollPrice(hud.choiceRerollsUsed, hud.bonusChoiceRerolls)}`}
                 </button>
                 <button
                   type="button"
                   disabled={
                     !selectedChoiceId ||
-                    hud.bansUsed >= MAX_BANS ||
+                    hud.bansUsed >= MAX_BANS + hud.bonusBans ||
                     (build[selectedChoiceId] ?? 0) > 0
                   }
                   onClick={() => {
@@ -4392,7 +4448,7 @@ export function App() {
                 {hud.pity >= PITY_LIMIT
                   ? "★★★ Épico+ garantido nesta escolha!"
                   : `★★★ Épico+ garantido em ${Math.max(1, PITY_LIMIT - hud.pity)} escolha${PITY_LIMIT - hud.pity === 1 ? "" : "s"}`}
-                {" · "}🚫 Banimentos restantes: {MAX_BANS - hud.bansUsed}
+                {" · "}🚫 Banimentos restantes: {MAX_BANS + hud.bonusBans - hud.bansUsed}
               </p>
               <p className="mt-1 hidden text-center text-xs text-white/60 sm:block">
                 O tempo desacelera enquanto você escolhe. Poder que você já tem
@@ -4415,11 +4471,11 @@ export function App() {
                 {hud.bosses} chefões derrotados. O Devorador Primordial caiu!
               </p>
               <p className="mt-2 font-black text-[#ffc24d]">
-                🪙 {hud.coins} moedas na bolsa (bônus de vitória incluso)
+                💰 +{hud.shopCoins} moedas da loja pelas hordas vencidas (as 🪙 {hud.coins} da run são só pra passiva)
               </p>
               <p className="mt-1.5 font-black text-[#e3ccff]">
                 ✨ +
-                {essenceForRun({
+                {Math.round(essenceForRun({
                   wave: hud.wave,
                   kills: hud.kills,
                   bosses: hud.bosses,
@@ -4428,7 +4484,7 @@ export function App() {
                   talents: myTalents,
                   modifiers: hud.modifiers,
                   totalWaves: hud.totalWaves,
-                })}{" "}
+                }) * (STRAINS[hud.strain]?.id === "primordial" ? 1.1 : 1) * (essenceBoostRuns > 0 ? 2 : 1))}{" "}
                 de essência pra árvore de talentos
                 {" "}(e sobe se continuar no infinito)
               </p>
@@ -4511,11 +4567,11 @@ export function App() {
                 ))}
               </div>
               <p className="mt-4 rounded-2xl bg-[#ffc24d]/15 px-4 py-2.5 font-black text-[#ffc24d]">
-                🪙 +{hud.coins} moedas pra lojinha!
+                💰 +{hud.shopCoins} moedas da loja pelas hordas vencidas!
               </p>
               <p className="mt-2 rounded-2xl bg-[#c792ff]/15 px-4 py-2.5 font-black text-[#e3ccff]">
                 ✨ +
-                {essenceForRun({
+                {Math.round(essenceForRun({
                   wave: hud.wave,
                   kills: hud.kills,
                   bosses: hud.bosses,
@@ -4524,7 +4580,7 @@ export function App() {
                   talents: myTalents,
                   modifiers: hud.modifiers,
                   totalWaves: hud.totalWaves,
-                })}{" "}
+                }) * (STRAINS[hud.strain]?.id === "primordial" ? 1.1 : 1) * (essenceBoostRuns > 0 ? 2 : 1))}{" "}
                 de essência — gasta na 🌳 árvore de talentos do menu!
               </p>
               {synergies.length > 0 && (
@@ -4769,9 +4825,17 @@ export function App() {
   // item abre a seção; "← Menu" volta pra cá.
   const menuChips = (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#ffc24d]/50 bg-black/45 px-3 py-1.5 text-sm font-black text-[#ffc24d] backdrop-blur-sm min-[900px]:px-4 min-[900px]:text-base">
-        🪙 {coins} moedas
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#ffc24d]/50 bg-black/45 px-3 py-1.5 text-sm font-black text-[#ffc24d] backdrop-blur-sm min-[900px]:px-4 min-[900px]:text-base" title="Moedas da loja: ganhas por horda vencida, compram acessórios">
+        💰 {coins} da loja
       </span>
+      <button
+        type="button"
+        onClick={() => setMenuTab("loja")}
+        aria-label={`Abrir a lojinha de Fragmentos: você tem ${fragments} Fragmentos Primordiais`}
+        className="inline-flex items-center gap-1.5 rounded-full border border-[#c792ff]/60 bg-black/45 px-3 py-1.5 text-sm font-black text-[#e3ccff] backdrop-blur-sm transition active:scale-95 min-[900px]:px-4 min-[900px]:text-base"
+      >
+        🔮 {fragments} fragmentos
+      </button>
       <button
         type="button"
         onClick={() => setShowTalents(true)}
@@ -5005,8 +5069,8 @@ export function App() {
                 {!locked && (
                   <span className="mt-1 block text-[11px] leading-snug font-black text-[#e3ccff]">
                     {d.recommendedTalents > 0
-                      ? `🌳 ~${d.recommendedTalents} pontos de talento recomendados · ✨ essência ×${String(1 + i * 0.42).replace(".", ",")}${d.sustainMul < 1 ? ` · 🩸 cura rende ${Math.round(d.sustainMul * 100)}%` : ""}`
-                      : "🌳 Fecha sem talentos · ✨ essência base"}
+                      ? `🌳 ~${d.recommendedTalents} pontos de talento recomendados · ✨ essência ×${String(ESSENCE_DIFFICULTY_MUL[i] ?? 0.72).replace(".", ",")} · 💰 ${shopCoinsForCampaign(i)} da loja na run cheia${d.sustainMul < 1 ? ` · 🩸 cura rende ${Math.round(d.sustainMul * 100)}%` : ""}`
+                      : `🌳 Fecha sem talentos · ✨ essência ×0,72 (farmar aqui rende pouco!) · 💰 ${shopCoinsForCampaign(i)} da loja na run cheia`}
                   </span>
                 )}
               </button>
@@ -5026,30 +5090,36 @@ export function App() {
           2 · ESCOLHA SUA CEPA
         </h3>
         <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Cepa inicial">
-          {STRAINS.map((st, i) => (
+          {STRAINS.map((st, i) => {
+            const locked = !strainUnlocked(i);
+            return (
             <button
               key={st.id}
               type="button"
               role="radio"
-              aria-checked={strain === i}
-              aria-label={`Cepa ${st.name}: ${st.desc}`}
+              aria-checked={selStrain === i}
+              disabled={locked}
+              aria-label={locked ? `Cepa ${st.name}, bloqueada: desbloqueie na lojinha de Fragmentos por 90 fragmentos` : `Cepa ${st.name}: ${st.desc}`}
               onClick={() => {
                 setStrain(i);
                 prefsDirtyRef.current.add("strain");
                 persistPreferences({ strain: i });
               }}
-              className={`rounded-3xl border-2 px-3.5 py-3 text-left transition active:scale-95 ${i === 0 ? "col-span-2" : ""}`}
+              className={`rounded-3xl border-2 px-3.5 py-3 text-left transition active:scale-95 ${i === 0 ? "col-span-2" : ""} ${locked ? "opacity-55" : ""}`}
               style={{
-                borderColor: strain === i ? st.color : "rgba(255,255,255,0.16)",
-                background: strain === i ? `${st.color}22` : "rgba(0,0,0,0.28)",
+                borderColor: selStrain === i ? st.color : "rgba(255,255,255,0.16)",
+                background: selStrain === i ? `${st.color}22` : "rgba(0,0,0,0.28)",
               }}
             >
               <span className="font-black" style={{ color: st.color }}>
-                {st.icon} {st.name}
+                {locked ? "🔒 " : ""}{st.icon} {st.name}
               </span>
-              <span className="mt-0.5 block text-xs leading-snug text-white/75">{st.desc}</span>
+              <span className="mt-0.5 block text-xs leading-snug text-white/75">
+                {locked ? "Cepa rara: desbloqueie na lojinha de Fragmentos 🔮 (90) na aba Loja." : st.desc}
+              </span>
             </button>
-          ))}
+            );
+          })}
         </div>
 
         <h3 className="mt-5 text-sm font-black tracking-wide text-[#8fc7b8]">
@@ -5126,7 +5196,7 @@ export function App() {
           >
             📅 Jogar o desafio de hoje
           </button>
-          <p className="mt-3 text-sm font-black text-[#e3ccff]">🎯 Missões de hoje · ✨ 18 cada</p>
+          <p className="mt-3 text-sm font-black text-[#e3ccff]">🎯 Missões de hoje · ✨ 18 + 🔮 6 fragmentos cada · fechar as 3 paga +🔮 10 de bônus</p>
           <ul className="mt-1 space-y-1 text-sm font-bold text-white/80">
             {missionsForDay(todayKey()).map((mission, i) => {
               const done =
@@ -5610,7 +5680,7 @@ export function App() {
         </div>
         <div className="mt-2 grid grid-cols-4 gap-2" role="radiogroup" aria-label="Skin da ameba">
           {SKINS.map((sk, i) => {
-            const locked = !skinUnlocked(sk, cleared, bossesTotal);
+            const locked = !skinUnlocked(sk, cleared, bossesTotal) && !fragmentItems.includes(sk.id);
             const selected = selSkin === i;
             const mythic = Boolean(sk.mythic);
             return (
@@ -5678,18 +5748,20 @@ export function App() {
           <h2 className="text-xl font-black" style={{ color: "#ffc24d" }}>🛍️ Loja</h2>
           <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
         </div>
-        <p className="mt-1 text-sm font-bold text-white/60">Moedas das partidas viram estilo: do básico ao mítico ★★★★★.</p>
+        <p className="mt-1 text-sm font-bold text-white/60">💰 Moeda da loja (por horda vencida) vira estilo · 🔮 Fragmento de missão diária abre a lojinha exclusiva.</p>
         {/* Accessory shop: coins from runs buy silly cosmetics */}
         <section className="mt-3" aria-label="Lojinha de acessórios">
           <div className="flex flex-wrap items-end justify-end gap-2">
             <span className="rounded-full border border-[#ffc24d]/50 bg-[#ffc24d]/12 px-3 py-1 font-black text-[#ffc24d]">
-              🪙 {coins} moedas
+              💰 {coins} moedas da loja
+            </span>
+            <span className="rounded-full border border-[#c792ff]/50 bg-[#c792ff]/12 px-3 py-1 font-black text-[#e3ccff]">
+              🔮 {fragments} fragmentos
             </span>
           </div>
           <p className="mt-1 text-sm text-[#8fc7b8]">
-            Absorva inimigos pra ganhar moedas e vista sua ameba: do básico ao{" "}
-            <strong className="text-[#ff4dd8]">mítico ★★★★★</strong>, com asas de fênix
-            flamejantes, anel neon futurista e cristais orbitando. É só estilo, sem mudar a força.
+            Vença hordas pra ganhar <strong className="text-[#ffc24d]">💰 moedas da loja</strong> (dificuldade maior paga mais por horda) e vista sua ameba: do básico ao{" "}
+            <strong className="text-[#ff4dd8]">mítico ★★★★★</strong>. As 🪙 moedas da run são só pra passiva dentro da partida e não viram carteira.
           </p>
           {(() => {
             const previewId = previewAccessory ?? equippedAccessory;
@@ -5718,7 +5790,7 @@ export function App() {
                         ? "vestindo agora"
                         : ownedAccessories.includes(previewItem.id)
                           ? "já é seu, é só vestir na grade"
-                          : `🪙 ${previewItem.price} moedas`}
+                          : `💰 ${previewItem.price} moedas da loja`}
                       {" · "}{previewItem.tagline}
                     </p>
                   </>
@@ -5810,7 +5882,7 @@ export function App() {
                   </div>
                   {!owned && !afford && (
                     <div className="mt-1 text-[11px] font-black text-[#ffb3b3]">
-                      faltam 🪙 {a.price - coins}
+                      faltam 💰 {a.price - coins}
                     </div>
                   )}
                   <button
@@ -5852,7 +5924,7 @@ export function App() {
                       onClick={() => {
                         if (!afford) {
                           setShopMsg(
-                            `Faltam ${a.price - coins} moedas pra ${a.name}. Absorve mais uns bichos! 🪙`,
+                            `Faltam ${a.price - coins} 💰 moedas da loja pra ${a.name}. Vence mais umas hordas!`,
                           );
                           return;
                         }
@@ -5864,7 +5936,7 @@ export function App() {
                           : "bg-white/12 text-white/55"
                       }`}
                     >
-                      🪙 {a.price}
+                      💰 {a.price}
                     </button>
                   )}
                 </div>
@@ -5875,6 +5947,73 @@ export function App() {
 
 
           </>
+        )}
+
+        {menuTab === "loja" && (
+          <section className="mt-6" aria-label="Lojinha exclusiva de Fragmentos Primordiais">
+            <div className="flex items-center gap-3">
+              <h2 className="text-xl font-black" style={{ color: "#c792ff" }}>🔮 Lojinha de Fragmentos</h2>
+              <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
+              <span className="rounded-full border border-[#c792ff]/50 bg-[#c792ff]/12 px-3 py-1 font-black text-[#e3ccff]">🔮 {fragments}</span>
+            </div>
+            <p className="mt-1 text-sm text-[#8fc7b8]">
+              Fragmento Primordial só vem das <strong>missões do dia</strong> (🔮 6 por missão, +10 fechando as 3).
+              Aqui só tem o que a moeda normal não compra.
+              {(fragment?.passiveCharges ?? 0) > 0 || (fragment?.rerollCharges ?? 0) > 0 || essenceBoostRuns > 0 ? (
+                <strong className="text-[#e3ccff]">
+                  {" "}Ativo agora:{(fragment?.passiveCharges ?? 0) > 0 ? ` 🎁 ${fragment?.passiveCharges} passiva inicial` : ""}
+                  {(fragment?.rerollCharges ?? 0) > 0 ? ` 🎲 ${fragment?.rerollCharges} roleta+banimento` : ""}
+                  {essenceBoostRuns > 0 ? ` ✨ essência dobrada por ${essenceBoostRuns} run(s)` : ""} — vale na próxima partida.
+                </strong>
+              ) : null}
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {FRAGMENT_ITEMS.map((item) => {
+                const ownedPermanent =
+                  (item.id === "cepa-primordial" && fragmentItems.includes("cepa-primordial")) ||
+                  (item.id === "titulo-lenda" && fragmentItems.includes("titulo-lenda")) ||
+                  (item.id === "skin-rotativa" && weeklyFragmentSkin !== undefined && fragmentItems.includes(weeklyFragmentSkin.id));
+                const afford = fragments >= item.price;
+                const title =
+                  item.id === "skin-rotativa" && weeklyFragmentSkin
+                    ? `${item.icon} ${weeklyFragmentSkin.name} (skin da semana)`
+                    : `${item.icon} ${item.name}`;
+                return (
+                  <div key={item.id} className="flex flex-col rounded-[1.6rem] border-2 border-[#c792ff]/55 bg-black/28 px-4 py-3.5" style={{ background: "linear-gradient(165deg, rgba(199,146,255,0.16), rgba(4,20,28,0.96) 58%)" }}>
+                    <div className="flex items-start gap-3">
+                      {item.id === "skin-rotativa" && weeklyFragmentSkin ? (
+                        <AmebaPreview muts={{ garra: 1, olho: 1 }} colorIdx={SKINS.indexOf(weeklyFragmentSkin)} size={72} animate />
+                      ) : (
+                        <span className="text-4xl" aria-hidden="true">{item.icon}</span>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="font-black text-white/95">{title}</div>
+                        <div className="mt-0.5 text-[12px] leading-snug font-bold text-white/60">{item.desc}</div>
+                        {!ownedPermanent && !afford && (
+                          <div className="mt-1 text-[11px] font-black text-[#ffb3b3]">faltam 🔮 {item.price - fragments}</div>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={ownedPermanent || buyFragmentItem.isPending}
+                      aria-label={ownedPermanent ? `${item.name}: já é seu` : `Comprar ${item.name} por ${item.price} Fragmentos Primordiais${afford ? "" : `, faltam ${item.price - fragments}`}`}
+                      onClick={() => {
+                        if (!afford) {
+                          setShopMsg(`Faltam ${item.price - fragments} 🔮 Fragmentos pra ${item.name}. Faz as missões do dia!`);
+                          return;
+                        }
+                        buyFragmentItem.mutate({ clientId, itemId: item.id });
+                      }}
+                      className={`mt-3 w-full rounded-full px-3 py-2.5 text-sm font-black transition active:scale-95 disabled:opacity-60 ${ownedPermanent ? "bg-[#2ee6a8] text-[#03251b]" : afford ? "bg-[#c792ff] text-[#2a0a4a]" : "bg-white/12 text-white/55"}`}
+                    >
+                      {ownedPermanent ? "✓ Já é seu" : `🔮 ${item.price} fragmentos`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
         )}
 
         {menuTab === "compendio" && (
@@ -6039,20 +6178,22 @@ export function App() {
                   <li
                     key={r.id}
                     className={`flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-sm ${
-                      r.isMine
-                        ? "border border-[#2ee6a8]/60 bg-[#2ee6a8]/12"
-                        : "bg-black/28"
+                      r.title === "titulo-lenda"
+                        ? "border-2 border-[#ffc24d]/80 bg-[#ffc24d]/10 shadow-[0_0_18px_-4px_#ffc24d]"
+                        : r.isMine
+                          ? "border border-[#2ee6a8]/60 bg-[#2ee6a8]/12"
+                          : "bg-black/28"
                     }`}
                   >
                     <span className="w-8 shrink-0 text-center font-black text-[#ffc24d]">{medal}</span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-bold">
-                        {r.name}
+                      <span className={`block truncate font-bold ${r.title === "titulo-lenda" ? "text-[#ffe9a8]" : ""}`}>
+                        {r.title === "titulo-lenda" ? "👑 " : ""}{r.name}
                         {r.isMine ? <span className="text-[#2ee6a8]"> (você)</span> : null}
                         {r.victory ? " 🏆" : ""}
                       </span>
                       <span className="block text-xs text-[#8fc7b8]">
-                        {(DIFFICULTIES[r.difficulty] ?? DIFFICULTIES[0]!).name}
+                        {r.title === "titulo-lenda" ? "Lenda da Placa · " : ""}{(DIFFICULTIES[r.difficulty] ?? DIFFICULTIES[0]!).name}
                         {r.mode === "coop" ? " · com amigos" : " · solo"}
                         {r.wave > 0 ? ` · horda ${r.wave}${r.wave > TOTAL_WAVES ? " ∞" : ""}` : ""}
                         {" · "}{formatTime(r.seconds)} · {r.kills} absorvidos · Nv {r.level} ·{" "}
@@ -6577,13 +6718,13 @@ export function App() {
             <li>🎯 <strong>Nada de ficar rodando no centro:</strong> três bichos foram feitos pra quebrar esse ciclo — a <strong className="text-[#e8a8ff]">incubadora viva</strong> fica parada chocando filhotes (vá até ela matar a mãe, senão a placa enche), o <strong className="text-[#7ae0ff]">atirador fujão</strong> atira de longe e corre pros cantos da placa (persiga e encurrale: ele cansa) e o <strong className="text-[#ff9a3c]">pavio vivo</strong> corre atrás de você aceso e explode (mate antes ou saia do raio). No minimapa eles têm cor própria: roxo, ciano e laranja.</li>
             <li>🧫 <strong>Eventos da placa:</strong> entre hordas aparecem decisões rápidas de risco/recompensa (nutriente arriscado, antibiótico, divisão celular…) — cada um escolhe a sua, dá pra pular. Nas hordas 12 e 16 vem a <strong>escolha de rumo</strong>, que muda o estilo da build. E da horda 8 os <strong>elites coroados ganham afixo</strong> visível: veloz, blindado, explosivo, regenerador, divisor ou atirador — pagam mais e quase sempre largam cura. Tudo detalhado na aba <strong>🧫 Guia da placa</strong> do compêndio.</li>
             <li>🎲 <strong>Sem RNG sem piedade:</strong> nas evoluções você tem <strong>2 roletas grátis</strong> por run, até <strong>3 banimentos</strong> pra tirar poder indesejado da partida e <strong>épico+ garantido</strong> após 5 escolhas sem raridade alta (na lojinha, após 4 vitrines). Poder que você já pegou aparece mais pra upar — e absorver muito o mesmo bicho atrai a mutação dele.</li>
-            <li>🧬 <strong>Cepas, formatos e desafios:</strong> comece como Clássica, Tanque, Predadora, Enxame ou Vampira; jogue <strong>run curta</strong> de 10 hordas quando o tempo apertar; ligue <strong>desafios opt-in</strong> (sem lojinha, chefão duplo, divisão geral, vidro) pra ganhar essência extra. Todo dia tem <strong>desafio diário</strong> com a mesma placa pra todo mundo, <strong>missões do dia</strong> pagando essência e ranking do dia. No solo, o botão <strong>⏩</strong> acelera pra 1,5x/2x — e se fechar no meio, dá pra <strong>retomar a run</strong> da última lojinha.</li>
+            <li>🧬 <strong>Cepas, formatos e desafios:</strong> comece como Clássica, Tanque, Predadora, Enxame, Vampira ou a rara Primordial (🔮 Fragmentos); jogue <strong>run curta</strong> de 10 hordas quando o tempo apertar; ligue <strong>desafios opt-in</strong> (sem lojinha, chefão duplo, divisão geral, vidro) pra ganhar essência extra. Todo dia tem <strong>desafio diário</strong> com a mesma placa pra todo mundo, <strong>missões do dia</strong> pagando essência e 🔮 Fragmentos Primordiais (lojinha exclusiva na aba Loja: skin rotativa semanal, cepa rara, título de ranking, essência dobrada e cargas pra próxima run) e ranking do dia. No solo, o botão <strong>⏩</strong> acelera pra 1,5x/2x — e se fechar no meio, dá pra <strong>retomar a run</strong> da última lojinha.</li>
             <li>⚙️ <strong>Tela clara no clímax:</strong> nas opções (menu ou pause) ajuste a <strong>opacidade dos efeitos</strong>, ligue/desligue os <strong>números de dano</strong> e o tamanho deles, ative <strong>reduzir flash</strong> e deixe a <strong>qualidade automática</strong> aliviar o aparelho se o FPS cair — sem mudar a dificuldade. Você e os perigos têm contorno pra não sumir no meio dos efeitos.</li>
             <li>🩸 <strong>Roubo de vida e regeneração têm teto:</strong> presas vampíricas, vampirismo e regen ajudam a segurar a barra, mas não enchem ela sozinhos — e nas dificuldades altas a cura rende menos ainda. Sustento é apoio, não imortalidade: desviar continua sendo a melhor defesa.</li>
             <li>👹 A cada 5 hordas, um <strong>chefão diferente</strong>: o Macrófago Gigante (5), o Leviatã Microscópico (10), a Matriarca dos Esporos (15) e o Devorador Primordial (20) — que enfurece quando está quase caindo. Venceu a 20? Você pode continuar nas <strong>hordas infinitas</strong> 21, 22, 23… até onde sua evolução aguentar.</li>
-            <li>🛍️ <strong>Poder e passiva são coisas separadas:</strong> subiu de nível com DNA, escolhe <strong>poder</strong> (o que cresce no corpo e bate). Terminou a horda, abre a <strong>lojinha</strong>: ela sorteia <strong>3 passivas</strong> de um catálogo de <strong>31</strong> (comum, raro, épico, lendário e até mítico) pra você comprar com as moedas coletadas — vida, dano, velocidade, armadura, ímã, crítico, vampirismo… Não curtiu as 3? <strong>🎲 Roleta!</strong> A primeira roleta de cada horda é <strong>grátis</strong>; as seguintes custam moedas e o preço sobe a cada roleta. Comprar uma passiva repõe o espaço com outra sorteada. O que sobrar de moeda vai pra carteira de acessórios.</li>
+            <li>🛍️ <strong>Poder e passiva são coisas separadas:</strong> subiu de nível com DNA, escolhe <strong>poder</strong> (o que cresce no corpo e bate). Terminou a horda, abre a <strong>lojinha</strong>: ela sorteia <strong>3 passivas</strong> de um catálogo de <strong>31</strong> (comum, raro, épico, lendário e até mítico) pra você comprar com as moedas coletadas — vida, dano, velocidade, armadura, ímã, crítico, vampirismo… Não curtiu as 3? <strong>🎲 Roleta!</strong> A primeira roleta de cada horda é <strong>grátis</strong>; as seguintes custam moedas e o preço sobe a cada roleta. Comprar uma passiva repõe o espaço com outra sorteada. Atenção: as 🪙 moedas da run só valem dentro da partida — o que sobrar não vira carteira.</li>
             <li>💚 Machucou? Pegue as <strong className="text-[#3ce88a]">gotas verdes de cura</strong> que nascem no chão e caem dos bichos absorvidos — elas recuperam 10% da sua vida máxima na hora. A passiva <strong>Nascente Vital</strong> da lojinha faz gota cair com mais frequência dos bichos que você absorve.</li>
-            <li>🪙 Cada inimigo absorvido dá <strong className="text-[#ffc24d]">moedas</strong> (chefão e vitória dão bônus!). Gaste na <strong>lojinha</strong> em acessórios: óculos escuros, auréola, asinhas, coroa de diamante… e a categoria <strong className="text-[#ff4dd8]">mítica ★★★★★</strong>: asas de fênix flamejantes, anel neon futurista, coroa da tempestade com raios, auréola do eclipse, manto da galáxia e cristais eternos orbitando — tudo animado!</li>
+            <li>💰 <strong>Moedas separadas!</strong> 🪙 Moeda da run (dos inimigos) compra passiva, roleta e poção só dentro da partida. 💰 Moeda da loja você ganha <strong>ao vencer cada horda</strong> — horda mais alta e dificuldade maior pagam mais (run cheia: 344 no Normal, 1.270 no Fim da Evolução) — e é ela que compra acessório na <strong>loja</strong>: óculos escuros, auréola, asinhas, coroa de diamante… e a categoria <strong className="text-[#ff4dd8]">mítica ★★★★★</strong>: asas de fênix flamejantes, anel neon futurista, coroa da tempestade com raios, auréola do eclipse, manto da galáxia e cristais eternos orbitando — tudo animado!</li>
             <li>⭐ <strong>Raridade dos poderes:</strong> cada carta de evolução e passiva da lojinha mostra a raridade — <strong>comum ★, raro ★★, épico ★★★, lendário ★★★★ e mítico ★★★★★</strong>. Mais estrelas = poder mais forte e mais raro de aparecer. Se vier um mítico, pega sem pensar!</li>
             <li>✨ <strong>Skins míticas</strong> têm efeito vivo: Fênix Primordial em chamas, Neon Futurista com anéis de luz, Tempestade Viva com raios, Cosmos Infinito, Aurora Celestial e Gelo &amp; Fogo Eterno. Liberam absorvendo chefões ao longo das partidas.</li>
             <li>🗺️ Cada dificuldade tem <strong>4 mapas</strong> que alternam a cada partida — da Lagoa Azul ao Abismo Violeta.</li>

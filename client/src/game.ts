@@ -790,8 +790,19 @@ export const TALENT_BY_ID = new Map(TALENTS.map((t) => [t.id, t]));
 // Pontos investidos no ramo para liberar cada andar (índice = tier - 1).
 export const TALENT_TIER_POINTS = [0, 3, 8, 14];
 
+// Curva nova (2026-12-26, pedido do Julio: a árvore fechava fácil
+// demais). A base do ramo continua acessível (12 de essência, dá pra
+// comprar os primeiros talentos logo nas primeiras partidas), mas os
+// andares de cima e os lendários ficaram bem mais caros: multiplicador
+// por andar + crescimento mais íngreme por nível. Árvore inteira:
+// ~4.279 -> ~9.830 de essência; caminho mais barato até um lendário:
+// ~588 -> ~1.225. Quem já comprou mantém tudo (nada é tirado); o reset
+// devolve pelo custo novo.
+export const TALENT_TIER_COST_MUL = [1, 1.7, 3.0, 3.6];
 export function talentCost(def: TalentDef, currentRank: number): number {
-  return Math.round(def.baseCost * Math.pow(1.55, currentRank));
+  const tierMul = TALENT_TIER_COST_MUL[def.tier - 1] ?? 1;
+  const growth = def.tier === 1 ? 1.55 : 1.8;
+  return Math.round(def.baseCost * tierMul * Math.pow(growth, currentRank));
 }
 
 export function branchPoints(talents: Record<string, number>, branch: TalentBranchId): number {
@@ -818,6 +829,8 @@ export function talentSpent(talents: Record<string, number>): number {
 // Essência de uma partida encerrada: hordas e chefões são o grosso,
 // absorvidos e vitória somam, e a dificuldade multiplica — farmar no
 // Normal rende, mas subir de dificuldade rende bem mais.
+export const ESSENCE_DIFFICULTY_MUL = [0.72, 1.15, 1.7, 2.3, 2.95, 3.65, 4.4];
+
 export function essenceForRun(args: {
   wave: number;
   kills: number;
@@ -828,34 +841,75 @@ export function essenceForRun(args: {
   modifiers?: string[];
   totalWaves?: number;
 }): number {
+  // Base mais enxuta + multiplicador de dificuldade bem mais íngreme
+  // (2026-12-26): farmar no Normal rende pouco de propósito, subir de
+  // dificuldade é o caminho pra upar a árvore. Run cheia com vitória
+  // (850 absorvidos, 4 chefões): Normal ~113, Difícil ~180, Pesadelo
+  // ~266, Inferno ~359, Apocalipse ~461, Extinção ~570, Fim ~688.
   const base =
-    Math.min(args.wave, 40) * 3.2 +
-    args.kills * 0.04 +
+    Math.min(args.wave, 40) * 2.2 +
+    args.kills * 0.025 +
     // Chefão Duplo: dois chefões não pagam essência dobrada.
-    args.bosses * ((args.modifiers ?? []).includes("chefao-duplo") ? 10 : 22) +
-    (args.victory ? 60 : 0);
+    args.bosses * ((args.modifiers ?? []).includes("chefao-duplo") ? 7 : 14) +
+    (args.victory ? 35 : 0);
   const modifierBonus = (args.modifiers ?? []).reduce(
     (sum, id) => sum + (MODIFIER_BY_ID.get(id)?.essenceBonus ?? 0),
     0,
   );
   const mul =
-    (1 + args.difficulty * 0.42) *
+    (ESSENCE_DIFFICULTY_MUL[Math.min(ESSENCE_DIFFICULTY_MUL.length - 1, Math.max(0, args.difficulty))] ?? 0.72) *
     (1 + modifierBonus) *
     (args.totalWaves === 10 ? 0.62 : 1) *
     (1 + (args.talents["essencia-viva"] ?? 0) * 0.08);
   return Math.max(0, Math.round(base * mul));
 }
 
-// Moeda que sobra da run vira carteira pra comprar acessório. Sem teto,
-// o desafio Sem Lojinha (não tem onde gastar) pagava ~5.000 moedas por
-// partida e comprava acessório mítico em duas runs (teste árduo
-// 2026-12-26). O teto cresce com a dificuldade e não morde a sobra
-// normal de quem joga com lojinha.
+// ---- moedas separadas (2026-12-26, pedido do Julio) ----
+// Antes era uma moeda só: a que comprava passiva na lojinha entre
+// hordas era a mesma da loja de skins/acessórios, e a sobra da run
+// virava carteira. Agora são três bolsos que não se misturam:
+//  - 🪙 moedas da run: só dentro da partida (passivas, roleta, poção).
+//    O que sobra no fim NÃO vira carteira.
+//  - 💰 moedas da loja: ganhas ao VENCER cada horda, quantidade por
+//    horda e por dificuldade (abaixo). Só compram acessório na loja.
+//    O saldo que o jogador já tinha continua valendo 1 pra 1 aqui.
+//  - 🔮 Fragmento Primordial: moeda das missões diárias, lojinha
+//    exclusiva (ver FRAGMENT_ITEMS mais abaixo).
+// Equilíbrio (simulação 2026-12-26): run cheia de 20 hordas paga
+// Normal 344 · Difícil 498 · Pesadelo 653 · Inferno 807 · Apocalipse
+// 962 · Extinção 1.115 · Fim da Evolução 1.270 moedas da loja. Run
+// curta (10 hordas) no Normal paga 122; morrer na horda 12, ~155.
+// Contra os preços da loja: básico (40–95) em menos de 1 run, raro
+// (~300) em ~1 run, épico (~900) em ~3, lendário (~3.000) em ~9 e
+// mítico (4.800–8.500) em 14–25 runs no Normal (6,7 runs do topo no
+// Fim da Evolução). Farmar horda inicial não compensa: as primeiras
+// hordas pagam pouco e o valor cresce com a horda e a dificuldade.
+export function shopCoinsForWave(wave: number, difficulty: number): number {
+  const w = Math.max(1, Math.floor(wave));
+  let base = 6 + Math.min(w, 20) * 0.9;
+  if (w % 5 === 0) base *= 1.5; // horda de chefão paga metade a mais
+  return Math.round(base * (1 + Math.max(0, difficulty) * 0.45));
+}
+export function shopCoinsForCampaign(difficulty: number, totalWaves = 20): number {
+  let total = 0;
+  for (let w = 1; w <= totalWaves; w++) total += shopCoinsForWave(w, difficulty);
+  return total;
+}
+// Teto por partida (anti-farm do infinito): no máximo ~2,2 campanhas
+// cheias de moedas da loja numa run só.
+export function shopCoinCapForRun(difficulty: number, totalWaves = 20): number {
+  return Math.round(shopCoinsForCampaign(difficulty, totalWaves) * 2.2);
+}
+export function shopCoinsCredited(earned: number, difficulty: number, totalWaves = 20): number {
+  return Math.max(0, Math.min(Math.floor(earned), shopCoinCapForRun(difficulty, totalWaves)));
+}
+// Nomes antigos mantidos como apelido (servidor do coop e telas que
+// ainda chamam assim): o teto agora é o das moedas da loja por horda.
 export function walletCoinCap(difficulty: number, totalWaves = 20): number {
-  return 900 + Math.max(0, difficulty) * 250 + (totalWaves >= 20 ? 300 : 0);
+  return shopCoinCapForRun(difficulty, totalWaves);
 }
 export function walletCoinsForRun(coins: number, difficulty: number, totalWaves = 20): number {
-  return Math.max(0, Math.min(Math.floor(coins), walletCoinCap(difficulty, totalWaves)));
+  return shopCoinsCredited(coins, difficulty, totalWaves);
 }
 
 // Modo Aberto também rende essência, mas devagar: é farm tranquilo,
@@ -866,9 +920,9 @@ export function essenceForArena(args: {
   score: number;
   talents: Record<string, number>;
 }): number {
-  const base = args.eaten * 0.02 + args.kills * 3 + args.score * 0.01;
+  const base = args.eaten * 0.01 + args.kills * 1.5 + args.score * 0.005;
   const mul = 1 + (args.talents["essencia-viva"] ?? 0) * 0.08;
-  return Math.min(300, Math.max(0, Math.round(base * mul)));
+  return Math.min(120, Math.max(0, Math.round(base * mul)));
 }
 
 
@@ -1042,10 +1096,62 @@ export const SKINS: SkinDef[] = [
   { id: "gelo-fogo", name: "Gelo & Fogo Eterno", body: "#7dd3fc", deep: "#7c2d12", glow: "rgba(125,211,252,0.75)", nucleus: "#ff7a3c", pattern: "cracks", mythic: "frostfire", clearedReq: 5, bossesReq: 0, unlockText: "Feche no Apocalipse" },
   { id: "extincao-carmesim", name: "Extinção Carmesim", body: "#ff2e88", deep: "#5c0a2e", glow: "rgba(255,46,136,0.8)", nucleus: "#ffe14d", pattern: "cracks", mythic: "inferno", clearedReq: 6, bossesReq: 0, unlockText: "Feche na Extinção" },
   { id: "vazio-primordial", name: "Vazio Primordial", body: "#e8f4ff", deep: "#1c1038", glow: "rgba(232,244,255,0.85)", nucleus: "#ff2e88", pattern: "stars", mythic: "cosmos", clearedReq: 7, bossesReq: 0, unlockText: "Feche no Fim da Evolução" },
+  // Exclusivas da lojinha de Fragmentos 🔮 (rotativas por semana).
+  { id: "fragmento-violeta", name: "Fragmento Violeta", body: "#c792ff", deep: "#4d1f9e", glow: "rgba(199,146,255,0.85)", nucleus: "#ffe14d", pattern: "stars", mythic: "cosmos", clearedReq: 99, bossesReq: 0, unlockText: "🔮 Lojinha de Fragmentos (semana dela)" },
+  { id: "coracao-de-petri", name: "Coração de Petri", body: "#ff5c8a", deep: "#8c1f4d", glow: "rgba(255,92,138,0.85)", nucleus: "#ffe9a8", pattern: "petals", mythic: "aurora", clearedReq: 99, bossesReq: 0, unlockText: "🔮 Lojinha de Fragmentos (semana dela)" },
+  { id: "eclipse-dourado", name: "Eclipse Dourado", body: "#2b2b3c", deep: "#0d0d18", glow: "rgba(255,194,77,0.9)", nucleus: "#ffc24d", pattern: "cracks", mythic: "tempestade", clearedReq: 99, bossesReq: 0, unlockText: "🔮 Lojinha de Fragmentos (semana dela)" },
+  { id: "aurora-fragmentada", name: "Aurora Fragmentada", body: "#5cf2c8", deep: "#1e3a8c", glow: "rgba(92,242,200,0.85)", nucleus: "#ff8ad8", pattern: "bubbles", mythic: "aurora", clearedReq: 99, bossesReq: 0, unlockText: "🔮 Lojinha de Fragmentos (semana dela)" },
 ];
 
 export function skinUnlocked(skin: SkinDef, cleared: number, bossesTotal: number): boolean {
   return cleared >= skin.clearedReq && bossesTotal >= skin.bossesReq;
+}
+
+// ---- 🔮 Fragmento Primordial: moeda das missões diárias ----
+// Cada missão do dia paga 6 fragmentos (além da essência) e fechar as
+// 3 do dia paga +10 de bônus: no máximo 28 por dia. A lojinha
+// exclusiva só vende o que a moeda normal não compra, com preço pra
+// juntar por alguns dias: consumível em ~meio dia de missões, título
+// em ~2–3 dias, cepa rara em ~3–4 e a skin rotativa em ~4–5 dias
+// fechando tudo (mais tempo pra quem faz 1–2 missões por dia).
+export const FRAGMENT_PER_MISSION = 6;
+export const FRAGMENT_ALL_MISSIONS_BONUS = 10;
+
+export interface FragmentItemDef {
+  id: string;
+  name: string;
+  icon: string;
+  price: number;
+  desc: string;
+  // permanente: compra uma vez e fica; consumivel: vira carga pra
+  // próxima partida; boost: essência dobrada por algumas runs.
+  kind: "permanente" | "consumivel" | "boost";
+}
+export const FRAGMENT_ITEMS: FragmentItemDef[] = [
+  { id: "skin-rotativa", name: "Skin Exclusiva da Semana", icon: "🎨", price: 120, kind: "permanente", desc: "Uma skin que só existe aqui, trocando toda semana. Comprou, é sua pra sempre — a da semana que vem é outra!" },
+  { id: "cepa-primordial", name: "Cepa Primordial", icon: "🔮", price: 90, kind: "permanente", desc: "Desbloqueia a cepa rara Primordial: nasce com Núcleo, +8% de dano, +8% de vida e +10% de essência no fim da partida, mas nada 5% mais devagar." },
+  { id: "titulo-lenda", name: "Título: Lenda da Placa", icon: "👑", price: 70, kind: "permanente", desc: "Vaidade pura: seu nome no ranking ganha o título 👑 Lenda da Placa com moldura dourada brilhando." },
+  { id: "essencia-dobrada", name: "Essência Dobrada ×3 runs", icon: "✨", price: 25, kind: "boost", desc: "As próximas 3 partidas pagam o dobro de Essência Primordial. Empilha se comprar de novo." },
+  { id: "passiva-inicial", name: "Passiva Inicial Sorteada", icon: "🎁", price: 15, kind: "consumivel", desc: "Na próxima partida você já nasce com 1 passiva sorteada no corpo, de graça. A carga é gasta ao começar a run." },
+  { id: "reroll-ban-extra", name: "Roleta + Banimento Extra", icon: "🎲", price: 10, kind: "consumivel", desc: "Na próxima partida: +2 roletas grátis na escolha de evolução e +1 banimento. A carga é gasta ao começar a run." },
+];
+export const FRAGMENT_ITEM_BY_ID = new Map(FRAGMENT_ITEMS.map((i) => [i.id, i]));
+
+// Skins exclusivas da lojinha de fragmentos (rotativas por semana).
+// Ficam no fim de SKINS; clearedReq alto = não liberam por chefão nem
+// dificuldade, só comprando com fragmento na semana delas.
+export const FRAGMENT_SKIN_IDS = [
+  "fragmento-violeta",
+  "coracao-de-petri",
+  "eclipse-dourado",
+  "aurora-fragmentada",
+];
+// Semana do ano (1–53) pra rotação: mesma skin pra todo mundo na
+// mesma semana, trocando na virada da semana.
+export function fragmentSkinIdForDate(date: Date): string {
+  const start = new Date(date.getFullYear(), 0, 1);
+  const week = Math.floor((date.getTime() - start.getTime()) / (7 * 24 * 3600 * 1000));
+  return FRAGMENT_SKIN_IDS[week % FRAGMENT_SKIN_IDS.length] ?? FRAGMENT_SKIN_IDS[0]!;
 }
 
 // ---- accessories: silly cosmetics bought with coins earned in runs ----
@@ -1346,6 +1452,8 @@ export const STRAINS: StrainDef[] = [
   { id: "predadora", name: "Predadora", icon: "🐾", color: "#ffb84d", desc: "Nasce com Garra: +12% de dano e +6% de velocidade, mas -8% de vida.", startPower: "garra" },
   { id: "enxame", name: "Enxame", icon: "🐜", color: "#e8a8ff", desc: "Nasce com Divisão Celular: mini-amebas desde o começo e +20% de ímã de DNA, mas -8% de vida.", startPower: "divisao" },
   { id: "vampira", name: "Vampira", icon: "🩸", color: "#ff4d6d", desc: "Nasce com Presas: rouba vida ao bater e ao absorver, mas -6% de vida.", startPower: "presas" },
+  // Cepa rara da lojinha de Fragmentos 🔮 (desbloqueio permanente).
+  { id: "primordial", name: "Primordial", icon: "🔮", color: "#c792ff", desc: "Cepa rara dos Fragmentos: nasce com Núcleo, +8% de dano, +8% de vida e +10% de essência no fim, mas nada 5% mais devagar.", startPower: "nucleo" },
 ];
 
 // Desafios opt-in (modificadores): dificuldade interessante, não só
@@ -1404,9 +1512,10 @@ export const FREE_CHOICE_REROLLS = 2;
 export const MAX_BANS = 3;
 export const PITY_LIMIT = 5;
 export const SHOP_PITY_LIMIT = 4;
-export function choiceRerollPrice(used: number): number {
-  if (used < FREE_CHOICE_REROLLS) return 0;
-  return 45 + (used - FREE_CHOICE_REROLLS) * 40;
+export function choiceRerollPrice(used: number, bonusFree = 0): number {
+  const free = FREE_CHOICE_REROLLS + Math.max(0, bonusFree);
+  if (used < free) return 0;
+  return 45 + (used - free) * 40;
 }
 
 export interface Player {
@@ -1414,7 +1523,14 @@ export interface Player {
   name: string;
   skin: number;
   accessory: string | null;
+  // 🪙 moedas da run: só valem dentro da partida.
   coinsRun: number;
+  // 💰 moedas da loja ganhas nesta run (por horda vencida): creditadas
+  // na carteira permanente no fim, com teto anti-farm.
+  shopCoinsRun: number;
+  // Cargas da lojinha de Fragmentos aplicadas nesta run.
+  bonusBans: number;
+  bonusChoiceRerolls: number;
   unlocked: string[];
   x: number;
   y: number;
@@ -1836,6 +1952,9 @@ function makePlayer(
     skin,
     accessory,
     coinsRun: 25, // trocado inicial pra primeira lojinha já ter escolha
+    shopCoinsRun: 0,
+    bonusBans: 0,
+    bonusChoiceRerolls: 0,
     unlocked,
     x: [-80, 80, -80, 80][idx] ?? 0,
     y: [-60, -60, 80, 80][idx] ?? 0,
@@ -1903,6 +2022,8 @@ export interface CreateOpts {
   modifiers?: string[];
   seed?: number | null;
   strains?: number[];
+  // Cargas da lojinha de Fragmentos 🔮 aplicadas ao nascer (por jogador).
+  startBonuses?: { passive?: boolean; rerollBan?: boolean }[];
 }
 
 export function createGame(names: string[], opts: CreateOpts = {}): GameState {
@@ -2010,6 +2131,7 @@ export function createGame(names: string[], opts: CreateOpts = {}): GameState {
     if (strain.id === "predadora") { p.mods.dmgMul *= 1.12; p.mods.speedMul *= 1.06; p.mods.hpMul *= 0.92; }
     if (strain.id === "enxame") { p.mods.magnetMul *= 1.2; p.mods.hpMul *= 0.92; }
     if (strain.id === "vampira") { p.mods.lifestealAdd += 0.004; p.mods.hpMul *= 0.94; }
+    if (strain.id === "primordial") { p.mods.dmgMul *= 1.08; p.mods.hpMul *= 1.08; p.mods.speedMul *= 0.95; }
     if (state.modifiers.includes("vidro")) {
       p.mods.dmgMul *= 1.42;
       p.mods.hpMul *= 0.62;
@@ -2023,6 +2145,27 @@ export function createGame(names: string[], opts: CreateOpts = {}): GameState {
       p.mods.hpMul *= 1.16;
     }
     p.announcedSynergies = activeSynergies(combinedBuild(p)).map((s) => s.id);
+    // Cargas de Fragmento: passiva sorteada já no corpo e/ou roletas
+    // e banimento extras nesta run.
+    const bonus = opts.startBonuses?.[i];
+    if (bonus?.rerollBan) {
+      p.bonusChoiceRerolls += 2;
+      p.bonusBans += 1;
+    }
+    if (bonus?.passive) {
+      const [pick] = rollPassiveOffers(p.passives, 1, [], { banned: p.banned });
+      if (pick) {
+        p.passives[pick] = (p.passives[pick] ?? 0) + 1;
+        const def = PASSIVE_BY_ID.get(pick);
+        if (def) {
+          state.events.push({
+            type: "choice",
+            player: p.idx,
+            text: `🎁 Passiva inicial dos Fragmentos: ${def.icon} ${def.name}!`,
+          });
+        }
+      }
+    }
     statsFor(p);
     p.hp = p.maxHp;
   });
@@ -2851,6 +2994,14 @@ function waveCleared(state: GameState) {
   for (const p of state.players) {
     const pBonus = Math.round(bonus * (1 + (p.talents["ganancia-primordial"] ?? 0) * 0.05));
     p.coinsRun += pBonus;
+    // 💰 Moedas da loja: pagas por horda vencida (valor por horda e
+    // dificuldade), separadas das moedas da run. Ganância Primordial
+    // também rende aqui. Creditadas na carteira no fim da partida.
+    const shopGain = Math.round(
+      shopCoinsForWave(state.wave, state.difficulty) *
+        (1 + (p.talents["ganancia-primordial"] ?? 0) * 0.05),
+    );
+    p.shopCoinsRun += shopGain;
     // Quem caiu na horda levanta pra lojinha: sem isso o jogador caído
     // não conseguia comprar nem roletar (buyPassive/rerollShop recusam
     // quem está down) e só restava pular pra próxima horda — bug
@@ -2864,7 +3015,7 @@ function waveCleared(state: GameState) {
     p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.08);
     p.ready = false;
     burst(state, p.x, p.y, "#2ee6a8", 26, 180);
-    floatText(state, p.x, p.y - 70, `HORDA ${state.wave} VENCIDA! +${pBonus} 🪙`, "#2ee6a8", true);
+    floatText(state, p.x, p.y - 70, `HORDA ${state.wave} VENCIDA! +${pBonus} 🪙 · +${shopGain} 💰`, "#2ee6a8", true);
   }
   dropHeal(state, state.players[0]?.x ?? 0, (state.players[0]?.y ?? 0) - 120);
 
@@ -3665,7 +3816,7 @@ export function rerollChoice(state: GameState, playerIdx: number): boolean {
   const pending = state.pending.find((c) => c.player === playerIdx);
   const p = state.players[playerIdx];
   if (!pending || !p || state.over) return false;
-  const price = choiceRerollPrice(p.choiceRerollsUsed);
+  const price = choiceRerollPrice(p.choiceRerollsUsed, p.bonusChoiceRerolls);
   if (p.coinsRun < price) return false;
   p.coinsRun -= price;
   p.choiceRerollsUsed += 1;
@@ -3680,7 +3831,7 @@ export function rerollChoice(state: GameState, playerIdx: number): boolean {
 
 export function banPower(state: GameState, playerIdx: number, powerId: string): boolean {
   const p = state.players[playerIdx];
-  if (!p || state.over || p.bansUsed >= MAX_BANS) return false;
+  if (!p || state.over || p.bansUsed >= MAX_BANS + p.bonusBans) return false;
   if (p.banned.includes(powerId)) return false;
   if ((combinedBuild(p)[powerId] ?? 0) > 0) return false;
   if ((p.passives[powerId] ?? 0) > 0) return false;
@@ -5902,6 +6053,9 @@ export function serialize(state: GameState): string {
         dmg: p.dmgByPower,
         queued: p.queuedChoices,
         hunt: p.hunt,
+        shopCoins: p.shopCoinsRun,
+        bonusBans: p.bonusBans,
+        bonusRerolls: p.bonusChoiceRerolls,
       },
     ]),
     puddles: state.puddles.map((pud) => [r0(pud.x), r0(pud.y), r0(pud.r), r1(pud.life / pud.maxLife), pud.kind === "fogo" ? 1 : 0]),
@@ -5939,6 +6093,9 @@ interface PlayerExtra {
   dmg?: Record<string, number>;
   queued?: number;
   hunt?: Record<string, number>;
+  shopCoins?: number;
+  bonusBans?: number;
+  bonusRerolls?: number;
 }
 
 export function deserialize(json: string, into: GameState): GameEvent[] {
@@ -6020,6 +6177,9 @@ export function deserialize(json: string, into: GameState): GameEvent[] {
       p.dmgByPower = extra.dmg ?? {};
       p.queuedChoices = extra.queued ?? p.queuedChoices;
       p.hunt = extra.hunt ?? {};
+      p.shopCoinsRun = extra.shopCoins ?? p.shopCoinsRun;
+      p.bonusBans = extra.bonusBans ?? p.bonusBans;
+      p.bonusChoiceRerolls = extra.bonusRerolls ?? p.bonusChoiceRerolls;
     }
     return p;
   });

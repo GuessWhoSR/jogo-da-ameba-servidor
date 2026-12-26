@@ -71,7 +71,7 @@ export function Talents({ essence, talents, msg, buying, onBuy, onReset, onClose
             <strong className="text-[#e3ccff]">Como ganha essência ✨:</strong> no fim de
             cada partida — hordas vencidas, inimigos absorvidos, chefões e vitória
             contam, e <strong>dificuldade maior multiplica</strong> (o Fim da Evolução rende
-            4× o Normal). O Modo Aberto também rende um pouquinho.
+            mais de 6× o Normal — farmar no Normal rende pouco de propósito). O Modo Aberto também rende um pouquinho.
           </p>
           <p className="mt-2">
             As dificuldades acima do Normal foram feitas contando com esses talentos:
