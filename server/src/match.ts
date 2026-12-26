@@ -52,10 +52,12 @@ import {
   step,
   syncPlayerToGroupLevel,
   seedForDay,
+  SIGNAL_DEFS,
   shopCoinCapForRun,
   unlockedPowerIds,
   type GameState,
   type Input,
+  type SignalKind,
 } from "../../client/src/game";
 
 // ---------- constantes de rede/simulação ----------
@@ -95,6 +97,7 @@ interface Seqs {
   choiceReroll: number;
   ban: number;
   event: number;
+  signal: number;
 }
 
 interface MatchPlayer {
@@ -114,6 +117,7 @@ interface MatchPlayer {
   input: Input;
   dashQueued: boolean;
   activesQueued: string[];
+  signalQueued: { kind: SignalKind; seq: number } | null;
   seqs: Seqs;
   disconnectedAt: number;
   hpAtDisconnect: number;
@@ -282,7 +286,7 @@ function parseStringList(json: unknown): string[] {
 function freshSeqs(keepInput = 0): Seqs {
   return {
     input: keepInput, choice: 0, active: 0, buy: 0, sell: 0, reroll: 0,
-    ready: 0, choiceReroll: 0, ban: 0, event: 0,
+    ready: 0, choiceReroll: 0, ban: 0, event: 0, signal: 0,
   };
 }
 
@@ -430,6 +434,7 @@ export class MatchServer {
       input: { x: 0, y: 0, dash: false },
       dashQueued: false,
       activesQueued: [],
+      signalQueued: null,
       seqs: freshSeqs(),
       disconnectedAt: 0,
       hpAtDisconnect: 0,
@@ -864,6 +869,22 @@ export class MatchServer {
       if (raw.eventId === "__skip") skipEvent(state, idx);
       else chooseEvent(state, idx, raw.eventId);
     }
+    if (
+      typeof raw.signalId === "string" &&
+      SIGNAL_DEFS.some((d) => d.id === raw.signalId) &&
+      typeof raw.signalSeq === "number" &&
+      raw.signalSeq > player.seqs.signal
+    ) {
+      player.seqs.signal = raw.signalSeq;
+      // Primeiro sinal pendente vence: dois sinais antes do próximo
+      // tick não se sobrescrevem (o anti-spam do núcleo decide o resto).
+      if (!player.signalQueued) {
+        player.signalQueued = {
+          kind: raw.signalId as SignalKind,
+          seq: raw.signalSeq,
+        };
+      }
+    }
     if (typeof raw.readySeq === "number" && raw.readySeq > player.seqs.ready) {
       player.seqs.ready = raw.readySeq;
       setReady(state, idx, raw.ready === true);
@@ -926,6 +947,7 @@ export class MatchServer {
       p.input = { x: 0, y: 0, dash: false };
       p.dashQueued = false;
       p.activesQueued = [];
+      p.signalQueued = null;
     });
     room.state = createGame(
       participants.map((p) => p.name),
@@ -1025,9 +1047,11 @@ export class MatchServer {
           y: p.input.y,
           dash: p.dashQueued,
           actives: p.activesQueued,
+          ...(p.signalQueued ? { signal: p.signalQueued } : {}),
         };
         p.dashQueued = false;
         p.activesQueued = [];
+        p.signalQueued = null;
         return input;
       });
       step(state, inputs, 1 / SIM_HZ);

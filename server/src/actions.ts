@@ -151,6 +151,9 @@ function fragmentSkinIdForDate(date: Date): string {
 }
 const FRAGMENT_PER_MISSION = 6;
 const FRAGMENT_ALL_MISSIONS_BONUS = 10;
+// Desafio semanal: Fragmentos por meta (horda 10, horda 15, vitória),
+// uma vez por meta por semana. Espelha WEEKLY_TIERS de community.ts.
+const WEEKLY_TIER_FRAGMENTS = [15, 10, 15];
 
 const fragmentView = z.object({
   fragments: z.number(),
@@ -1411,6 +1414,7 @@ export const Actions = {
       victory: z.boolean().default(false),
       wave: z.number().int().min(0).max(10000).default(0),
       daily: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      weekly: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     }),
     response: z.object({ ok: z.literal(true) }),
     async handler(ctx, args) {
@@ -1430,6 +1434,7 @@ export const Actions = {
         victory: args.victory ? 1 : 0,
         wave: args.wave,
         daily: args.daily ?? null,
+        weekly: args.weekly ?? null,
       });
       await bumpProgress(ctx, key, { bosses: args.bosses, run: true });
       ctx.invalidateQueries();
@@ -1438,7 +1443,7 @@ export const Actions = {
   }),
 
   listRecords: defineAction({
-    description: "Lists the best finished runs for the menu ranking, separated by difficulty (each difficulty has its own list), sortable by wave reached, survival time, kills, level or bosses, optionally filtered by solo/co-op or by daily challenge day.",
+    description: "Lists the best finished runs for the menu ranking, separated by difficulty (each difficulty has its own list), sortable by wave reached, survival time, kills, level or bosses, optionally filtered by solo/co-op, by daily challenge day or by weekly challenge week.",
     request: z.object({
       limit: z.number().int().positive().max(20).default(10),
       sort: z.enum(["wave", "seconds", "kills", "level", "bosses"]).default("wave"),
@@ -1447,6 +1452,7 @@ export const Actions = {
       // ... 6=Fim da Evolução). Omitido = todas (só o desafio diário usa).
       difficulty: z.number().int().min(0).max(6).optional(),
       daily: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      weekly: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       clientId: z.string().min(4).max(64).optional(),
     }),
     response: z.object({
@@ -1486,6 +1492,9 @@ export const Actions = {
       const conditions = [];
       if (args.daily) {
         conditions.push(eq(schema.records.daily, args.daily));
+      } else if (args.weekly) {
+        // Desafio semanal: lista única da semana, igual ao diário.
+        conditions.push(eq(schema.records.weekly, args.weekly));
       } else {
         if (args.difficulty !== undefined) {
           conditions.push(eq(schema.records.difficulty, args.difficulty));
@@ -1546,6 +1555,8 @@ export const Actions = {
       preferences: preferencesView,
       missionsDay: z.string().nullable(),
       missionsDone: z.number(),
+      weeklyKey: z.string().nullable(),
+      weeklyClaimed: z.number(),
       hasSavedRun: z.boolean(),
       fragment: fragmentView,
     }),
@@ -1594,6 +1605,8 @@ export const Actions = {
         preferences: toPreferences(row),
         missionsDay: row?.missionsDay ?? null,
         missionsDone: row?.missionsDone ?? 0,
+        weeklyKey: row?.weeklyKey ?? null,
+        weeklyClaimed: row?.weeklyClaimed ?? 0,
         hasSavedRun: Boolean(row?.runSnapshot),
         fragment: toFragmentView(row),
       };
@@ -1744,6 +1757,72 @@ export const Actions = {
         grantedFragments,
         missionsDay: args.day,
         missionsDone: patch.missionsDone,
+      };
+    },
+  }),
+
+  // Desafio semanal: metas de horda pagam Fragmento uma vez por semana.
+  // O servidor confere os recordes da semana do próprio jogador (não
+  // confia em número vindo do cliente) e paga só as metas novas.
+  claimWeekly: defineAction({
+    description: "Claims this week's weekly-challenge fragment rewards (wave 10, wave 15 and victory tiers, once each per week), checked against the player's own weekly records.",
+    request: z.object({
+      clientId: z.string().min(4).max(64),
+      week: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      grantedFragments: z.number(),
+      weeklyKey: z.string(),
+      weeklyClaimed: z.number(),
+      bestWave: z.number(),
+      victory: z.boolean(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const key = await resolvePlayerKey(ctx, args.clientId);
+      const existing = await getProgressRow(ctx, key);
+      const rows = await db
+        .select()
+        .from(schema.records)
+        .where(
+          and(
+            eq(schema.records.playerKey, key),
+            eq(schema.records.weekly, args.week),
+          ),
+        );
+      const bestWave = rows.reduce((acc, r) => Math.max(acc, r.wave), 0);
+      const victory = rows.some((r) => r.victory === 1);
+      let earned = 0;
+      if (bestWave >= 10) earned |= 1;
+      if (bestWave >= 15) earned |= 2;
+      if (victory) earned |= 4;
+      const already =
+        existing?.weeklyKey === args.week ? (existing.weeklyClaimed ?? 0) : 0;
+      const fresh = earned & ~already & 0b111;
+      const grantedFragments = WEEKLY_TIER_FRAGMENTS.reduce(
+        (acc, amount, i) => acc + ((fresh & (1 << i)) !== 0 ? amount : 0),
+        0,
+      );
+      const patch = {
+        weeklyKey: args.week,
+        weeklyClaimed: already | earned,
+        fragments: (existing?.fragments ?? 0) + grantedFragments,
+        updatedAt: new Date(),
+      };
+      if (existing) {
+        await db.update(schema.progress).set(patch).where(eq(schema.progress.id, existing.id));
+      } else {
+        await db.insert(schema.progress).values({ playerKey: key, ...patch });
+      }
+      ctx.invalidateQueries();
+      return {
+        ok: true,
+        grantedFragments,
+        weeklyKey: args.week,
+        weeklyClaimed: patch.weeklyClaimed,
+        bestWave,
+        victory,
       };
     },
   }),

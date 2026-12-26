@@ -68,6 +68,9 @@ export const records = sqliteTable("records", {
   wave: integer("wave").notNull().default(0),
   // Desafio diário: dia (AAAA-MM-DD) da run, pra ranking do dia.
   daily: text("daily"),
+  // Desafio semanal: segunda-feira da semana (AAAA-MM-DD), pra ranking
+  // da semana e pras metas de Fragmento da semana.
+  weekly: text("weekly"),
   // Título de vaidade da lojinha de Fragmentos, congelado no recorde.
   title: text("title"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
@@ -131,6 +134,11 @@ export const progress = sqliteTable("progress", {
   language: text("language"),
   missionsDay: text("missions_day"),
   missionsDone: integer("missions_done").notNull().default(0),
+  // Desafio semanal: semana atual (segunda-feira AAAA-MM-DD) e metas já
+  // pagas nela (bitmask: horda 10, horda 15, vitória). Virar a semana
+  // zera a máscara sem apagar Fragmento já ganho.
+  weeklyKey: text("weekly_key"),
+  weeklyClaimed: integer("weekly_claimed").notNull().default(0),
   runSnapshot: text("run_snapshot"),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" })
     .notNull()
