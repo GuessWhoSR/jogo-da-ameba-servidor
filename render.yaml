@@ -1,9 +1,14 @@
 # Blueprint do Render — Jogo da Ameba (standalone)
-# Um serviço só: o jogo inteiro (cliente + ações + relay do coop).
+# Um serviço só: o jogo inteiro (cliente + ações + contas + coop).
 # Região: Virginia (US East), a mais perto do Brasil entre as do Render.
 # Plano free: hiberna após ~15 min sem tráfego e leva ~1 min para
-# acordar na primeira visita; o disco é efêmero (ver README: o
-# progresso tem cópia no navegador do jogador e se restaura sozinho).
+# acordar na primeira visita.
+#
+# Banco: Postgres GRATUITO fora do Render (Neon). A connection string
+# vai na variável DATABASE_URL, configurada no painel do Render
+# (Environment) — NUNCA neste arquivo nem no repositório. Sem ela, o
+# jogo cai pro arquivo local efêmero (contas/progresso podem resetar
+# num redeploy), então ela é obrigatória em produção.
 services:
   - type: web
     name: jogo-da-ameba
@@ -16,3 +21,7 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "24"
+      # Connection string do Neon (postgres://usuario:senha@host/banco?sslmode=require).
+      # sync: false = o Render pede o valor no painel; nada fica no Git.
+      - key: DATABASE_URL
+        sync: false

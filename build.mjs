@@ -23,6 +23,9 @@ await build({
   platform: "node",
   format: "esm",
   target: "node20",
+  // Driver do Postgres (Neon) fica externo: resolvido pelo
+  // node_modules do servidor, sem inchar nem quebrar o bundle.
+  external: ["pg"],
   alias: {
     "@hatch/space-sdk": join(root, "server/src/shims/space-sdk.ts"),
     "drizzle-orm/sqlite-core": join(root, "server/src/shims/sqlite-core.ts"),
