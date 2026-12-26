@@ -21,6 +21,12 @@ export interface NewsEntry {
 
 export const NEWS: NewsEntry[] = [
   {
+    icon: "🚶",
+    date: "2026-12-26",
+    title: "Todo mundo andando de verdade!",
+    body: "Lapidação de animação e encaixe: personagem, bichos e chefões agora andam com ciclo de passo de verdade (perna, braço, gingado e poeira), cada um no seu jeito — nadando, pulando, deslizando, flutuando. Bicho atirador mira, atira com clarão saindo da arminha e recua; os outros dão bote, investida e pulso animados. Acessórios e habilidades foram reencaixados personagem por personagem: chapéu senta, óculos cai no olho, mochila aparece no ombro e a boca da mutação fica na boca do boneco.",
+  },
+  {
     icon: "🎩",
     date: "2026-12-26",
     title: "Desenho de verdade: sprites e animação nova!",

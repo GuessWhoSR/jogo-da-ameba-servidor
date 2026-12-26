@@ -12,6 +12,7 @@ export function AmebaPreview({
   character = 0,
   className,
   zoom = 0.215,
+  march = false,
 }: {
   muts: Record<string, number>;
   colorIdx: number;
@@ -21,6 +22,7 @@ export function AmebaPreview({
   character?: number;
   className?: string;
   zoom?: number;
+  march?: boolean;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const mutsRef = useRef(muts);
@@ -42,12 +44,13 @@ export function AmebaPreview({
         accessory,
         character,
         portrait: true,
+        marching: march,
       });
       if (animate) raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [size, colorIdx, animate, accessory, character, zoom]);
+  }, [size, colorIdx, animate, accessory, character, zoom, march]);
   return <canvas ref={ref} className={className} style={className ? undefined : { width: size, height: size }} aria-hidden="true" />;
 }
 
@@ -80,7 +83,7 @@ function fakeEnemy(kind: EnemyKind, gen = 0, elite = false, size = 104): Enemy {
     slowT: 0,
     slowMul: 0.45,
     stunT: 0,
-    shootT: 0,
+    shootT: 1.6,
     chargeT: 0,
     abilityT: 0,
     telegraphT: 0,
@@ -104,6 +107,7 @@ export function EnemyPreview({
   animate?: boolean;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const fakeRef = useRef<Enemy | null>(null);
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
@@ -112,14 +116,26 @@ export function EnemyPreview({
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = size * dpr;
     canvas.height = size * dpr;
+    fakeRef.current = fakeEnemy(kind, gen, elite, size);
     let raf = 0;
+    let last = 0;
     const draw = (now: number) => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, size, size);
       const t = animate ? now / 1000 : 1.4;
-      const e = fakeEnemy(kind, gen, elite, size);
+      const dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
+      last = now;
+      const e = fakeRef.current ?? fakeEnemy(kind, gen, elite, size);
+      fakeRef.current = e;
       e.x = size / 2;
-      e.y = size / 2 + Math.sin(t * 2.2) * 3;
+      e.y = size / 2 + 4;
+      e.vx = 95;
+      e.vy = 0;
+      // Loop de demonstração: anda, mira (telegrafado) e ataca com a
+      // arma/habilidade, igualzinho à partida.
+      e.shootT -= dt;
+      e.telegraphT = e.shootT < 0.45 && e.shootT > 0 ? 0.3 : 0;
+      if (e.shootT <= 0) e.shootT = 2.6;
       // Close-up distance so the ghost materializes in its portrait.
       drawEnemy(ctx, e, t, Math.sin(t * 0.8) * 0.45, 90);
       if (animate) raf = requestAnimationFrame(draw);

@@ -7,9 +7,9 @@ import {
   type Enemy, type GameState, type Player,
 } from "./game";
 import {
-  BOSS_SPRITES, CHARACTER_SPRITES, DNA_KEY, ENEMY_SPRITES, HEAL_KEY,
-  MINI_AMEBA_KEY, accessorySpriteKey, drawSprite, hasSprite, powerSpriteKey,
-  spritesReady,
+  BOSS_NAMES, BOSS_SPRITES, CHARACTER_NAMES, CHARACTER_SPRITES, DNA_KEY,
+  ENEMY_SPRITES, HEAL_KEY, MINI_AMEBA_KEY, accessorySpriteKey, animSpriteKey,
+  drawSprite, hasSprite, powerSpriteKey, spriteAspect, spritesReady,
 } from "./sprites";
 import { tr, tf } from "./i18n";
 
@@ -113,6 +113,9 @@ export interface AmebaOpts {
   moving?: number;
   // Retrato (menus/loja/seleção): personagem em pé, de frente.
   portrait?: boolean;
+  // Retrato marchando no lugar (herói da tela inicial): ciclo de
+  // andar sem sair do palco, pra mostrar o boneco vivo.
+  marching?: boolean;
   vx?: number;
   vy?: number;
 }
@@ -1895,47 +1898,110 @@ function drawAccessoryFront(ctx: CanvasRenderingContext2D, id: string, r: number
 // mesmo sprite, então nada fica desencontrado.
 // =====================================================================
 
-// Âncora de cabeça/rosto por personagem (fração da altura do sprite):
-// onde o chapéu senta e onde ficam os olhos, pra acessório encaixar.
-const HEAD_ANCHOR = [
-  { head: 0.16, face: 0.34 }, // Gronk
-  { head: 0.14, face: 0.3 }, // Brutus
-  { head: 0.12, face: 0.27 }, // Vex
-  { head: 0.2, face: 0.38 }, // Murk
-  { head: 0.18, face: 0.37 }, // Noctis
-  { head: 0.2, face: 0.38 }, // Astra
-] as const;
+// Medidas do corpo de cada personagem (fração do sprite), medidas na
+// arte aprovada: onde fica o centro da cabeça (Astra tem o cristal ao
+// lado, Murk os filhotinhos), topo do crânio, olhos, boca e pescoço.
+// É isso que faz chapéu sentar, óculos cair no olho e mutação nascer
+// do lugar certo em cada boneco — antes era uma âncora genérica só.
+interface CharFit {
+  cx: number; top: number; eye: number; mouth: number; neck: number;
+  headW: number; sx: number; sy: number;
+}
+const CHAR_FIT: CharFit[] = [
+  { cx: 0.50, top: 0.13, eye: 0.37, mouth: 0.53, neck: 0.64, headW: 1.00, sx: 1.06, sy: 1.02 }, // Gronk
+  { cx: 0.50, top: 0.11, eye: 0.31, mouth: 0.46, neck: 0.56, headW: 1.14, sx: 1.20, sy: 0.94 }, // Brutus
+  { cx: 0.46, top: 0.17, eye: 0.31, mouth: 0.45, neck: 0.56, headW: 0.80, sx: 0.88, sy: 1.08 }, // Vex
+  { cx: 0.52, top: 0.10, eye: 0.39, mouth: 0.56, neck: 0.68, headW: 0.94, sx: 1.00, sy: 0.92 }, // Murk
+  { cx: 0.50, top: 0.13, eye: 0.39, mouth: 0.56, neck: 0.67, headW: 0.98, sx: 1.04, sy: 1.00 }, // Noctis
+  { cx: 0.42, top: 0.12, eye: 0.43, mouth: 0.59, neck: 0.70, headW: 0.96, sx: 1.00, sy: 0.98 }, // Astra
+];
 
-// Ajuste fino por acessório: altura (× r), deslocamentos (× r).
-const ACCESSORY_FIT: Record<string, { h: number; dx?: number; dy?: number }> = {
-  florzinha: { h: 0.62, dx: 0.52, dy: -0.1 },
-  lacinho: { h: 0.72, dx: 0.3, dy: -0.16 },
-  aureola: { h: 0.5, dy: -0.52 },
-  "aureola-celestial": { h: 0.95, dy: -0.62 },
-  "aureola-eclipse": { h: 0.9, dy: -0.58 },
-  anteninhas: { h: 0.95, dy: -0.3 },
-  "orelhas-gato": { h: 0.85, dy: -0.22 },
-  "orelhas-raposa": { h: 0.95, dy: -0.24 },
-  moicano: { h: 1.05, dy: -0.2 },
-  "cabelo-dourado": { h: 1.15, dy: -0.12 },
-  chifres: { h: 0.8, dy: -0.2 },
-  capacete: { h: 1.85, dy: 0.42 },
-  "chapeu-mago": { h: 1.5, dy: -0.28 },
-  "coroa-ouro": { h: 0.95, dy: -0.24 },
-  "coroa-diamante": { h: 0.95, dy: -0.24 },
-  "coroa-tempestade": { h: 1.05, dy: -0.26 },
-  "coroa-flores": { h: 0.7, dy: -0.18 },
-  "terceiro-olho": { h: 0.72, dy: -0.52 },
-  monoculo: { h: 0.66, dx: 0.34, dy: 0.08 },
-  bigode: { h: 0.42, dy: 0.5 },
-  gravata: { h: 0.55, dy: 1.02 },
-  cachecol: { h: 0.95, dy: 0.88 },
-  "corrente-ouro": { h: 0.95, dy: 0.92 },
-  "mascara-ninja": { h: 0.95, dy: 0.34 },
-  "mascara-gas": { h: 1.25, dy: 0.3 },
-  "mascara-oni": { h: 1.35, dy: 0.22 },
-  "oculos-vr": { h: 0.72, dy: 0.02 },
+// Encaixe de cada acessório: largura alvo (× r, escalada pela largura
+// da cabeça do personagem), em que altura ele ancora e o ajuste fino.
+// Largura (não altura): chapéu largo e óculos largo param de estourar
+// ou encolher conforme a proporção do recorte.
+type FitAnchor = "topo" | "olhos" | "boca" | "pescoco" | "flutua" | "costas";
+interface AccessoryFit { w: number; anchor: FitAnchor; dx?: number; dy?: number; rot?: number }
+const ACCESSORY_FIT: Record<string, AccessoryFit> = {
+  florzinha: { w: 0.62, anchor: "topo", dx: 0.55, dy: -0.02, rot: 0.18 },
+  lacinho: { w: 0.88, anchor: "topo", dx: 0.4, dy: 0.02, rot: 0.12 },
+  "chapeu-palha": { w: 2.05, anchor: "topo", dy: 0.3 },
+  bone: { w: 1.62, anchor: "topo", dy: 0.24 },
+  "bone-treinador": { w: 1.58, anchor: "topo", dy: 0.3 },
+  "bandana-ninja": { w: 1.68, anchor: "topo", dy: 0.36 },
+  "bandana-vermelha": { w: 1.62, anchor: "topo", dy: 0.44 },
+  "faixa-karate": { w: 1.72, anchor: "topo", dy: 0.32 },
+  "orelhas-gato": { w: 1.48, anchor: "topo", dy: 0.34 },
+  "orelhas-raposa": { w: 1.42, anchor: "topo", dy: 0.38 },
+  anteninhas: { w: 1.28, anchor: "topo", dy: 0.24 },
+  moicano: { w: 1.18, anchor: "topo", dy: 0.46 },
+  "cabelo-dourado": { w: 1.54, anchor: "topo", dy: 0.58 },
+  chifres: { w: 1.48, anchor: "topo", dy: 0.32 },
+  fones: { w: 1.58, anchor: "olhos", dy: -0.08 },
+  capacete: { w: 1.74, anchor: "olhos", dy: 0.08 },
+  "chapeu-mago": { w: 1.98, anchor: "topo", dy: 0.3 },
+  "chapeu-pirata": { w: 1.88, anchor: "topo", dy: 0.32 },
+  "chapeu-capitao": { w: 1.82, anchor: "topo", dy: 0.28 },
+  "fedora-mafioso": { w: 1.88, anchor: "topo", dy: 0.28 },
+  "coroa-ouro": { w: 1.28, anchor: "topo", dy: 0.18 },
+  "coroa-diamante": { w: 1.32, anchor: "topo", dy: 0.2 },
+  "coroa-tempestade": { w: 1.38, anchor: "topo", dy: 0.34 },
+  "coroa-flores": { w: 1.42, anchor: "topo", dy: 0.26 },
+  aureola: { w: 1.18, anchor: "flutua", dy: -0.02 },
+  "aureola-celestial": { w: 1.38, anchor: "flutua", dy: -0.08 },
+  "aureola-eclipse": { w: 1.34, anchor: "flutua", dy: -0.06 },
+  "oculos-escuros": { w: 1.48, anchor: "olhos" },
+  "oculos-coracao": { w: 1.46, anchor: "olhos" },
+  "oculos-corrida": { w: 1.52, anchor: "olhos" },
+  "oculos-vr": { w: 1.54, anchor: "olhos", dy: 0.02 },
+  monoculo: { w: 0.8, anchor: "olhos", dx: 0.38, dy: 0.06 },
+  "terceiro-olho": { w: 0.98, anchor: "olhos", dy: -0.66 },
+  bigode: { w: 1.08, anchor: "boca", dy: 0.14 },
+  "mascara-ninja": { w: 1.34, anchor: "boca", dy: 0.08 },
+  "mascara-gas": { w: 1.38, anchor: "olhos", dy: 0.24 },
+  "mascara-oni": { w: 1.48, anchor: "olhos", dy: 0.14 },
+  gravata: { w: 0.88, anchor: "pescoco", dy: 0.1 },
+  cachecol: { w: 1.52, anchor: "pescoco", dy: -0.1 },
+  "corrente-ouro": { w: 1.28, anchor: "pescoco", dy: -0.02 },
+  asinhas: { w: 2.35, anchor: "costas", dy: -0.18 },
+  "asas-anjo": { w: 2.95, anchor: "costas", dy: -0.14 },
+  "asas-dragao": { w: 2.95, anchor: "costas", dy: -0.1 },
+  "asas-fenix": { w: 3.05, anchor: "costas", dy: -0.12 },
+  "capa-heroi": { w: 2.4, anchor: "costas", dy: 0.42 },
+  "capa-rasgada": { w: 2.55, anchor: "costas", dy: 0.36 },
+  "capa-vampiro": { w: 2.55, anchor: "costas", dy: 0.38 },
+  "manto-real": { w: 2.55, anchor: "costas", dy: 0.4 },
+  "manto-galaxia": { w: 2.55, anchor: "costas", dy: 0.4 },
+  "mochila-explorador": { w: 1.52, anchor: "costas", dx: -0.95, dy: 0.08 },
+  "mochila-jato": { w: 1.62, anchor: "costas", dx: -0.98, dy: 0.04 },
+  "espada-pirata": { w: 1.95, anchor: "costas", dx: -1.04, dy: -0.3, rot: -0.42 },
+  "esfera-estrelada": { w: 1.08, anchor: "costas", dx: 1.18, dy: -1.0 },
+  "anel-neon": { w: 3.15, anchor: "costas", dy: 0.02 },
+  "cristais-eternos": { w: 2.95, anchor: "costas", dy: -0.06 },
+  "rabo-sereia": { w: 1.38, anchor: "costas", dx: -0.58, dy: 1.08, rot: 0.34 },
 };
+const SLOT_FIT: Record<string, AccessoryFit> = {
+  cabeca: { w: 1.6, anchor: "topo", dy: 0.3 },
+  rosto: { w: 1.42, anchor: "olhos" },
+  costas: { w: 2.6, anchor: "costas", dy: 0.1 },
+};
+
+// Altura de desenho normalizada pela largura: sprite largo (Murk,
+// vírus, fujão) não fica gigante só porque o recorte é deitado.
+function spriteHeightFor(key: string, r: number, base: number): number {
+  const aspect = spriteAspect(key);
+  return (r * base) / Math.sqrt(Math.max(1, aspect * 0.94));
+}
+
+// Quadro do ciclo de andar: passo-a -> base -> passo-b -> base.
+// phase avança com a velocidade; parado fica na base respirando.
+function walkFrameKey(nome: string, baseKey: string, phase: number, moving: number): string {
+  if (moving < 0.1) return baseKey;
+  const step = Math.floor(phase) % 4;
+  if (step === 0) return animSpriteKey(nome, "passo-a");
+  if (step === 2) return animSpriteKey(nome, "passo-b");
+  return baseKey;
+}
 
 function outlineStroke(ctx: CanvasRenderingContext2D, r: number) {
   ctx.strokeStyle = "#0a1410";
@@ -1948,11 +2014,14 @@ function outlineStroke(ctx: CanvasRenderingContext2D, r: number) {
 function drawMutationsBehind(
   ctx: CanvasRenderingContext2D, r: number, t: number,
   muts: Record<string, number>, flip: boolean, color: string,
+  fit: CharFit = CHAR_FIT[0]!,
 ) {
   const m = (id: string) => muts[id] ?? 0;
   const dir = flip ? -1 : 1;
   ctx.save();
-  ctx.scale(dir, 1);
+  // Corpo de cada personagem tem largura/altura próprias: a mutação
+  // escala junto em vez de flutuar no tamanho genérico de antes.
+  ctx.scale(dir * fit.sx, fit.sy);
   if (m("flagelo") > 0) {
     const len = r * (1.5 + m("flagelo") * 0.32);
     for (const [wdt, col] of [[r * 0.3, "#0a1410"], [r * 0.2, color]] as const) {
@@ -2175,11 +2244,17 @@ function drawMutationsBehind(
 function drawMutationsFront(
   ctx: CanvasRenderingContext2D, r: number, t: number,
   muts: Record<string, number>, flip: boolean, color: string,
+  fit: CharFit = CHAR_FIT[0]!, spriteH = r * 2.58,
 ) {
   const m = (id: string) => muts[id] ?? 0;
   const dir = flip ? -1 : 1;
+  // Alturas reais do rosto deste personagem (olho/boca/topo), em px
+  // relativos ao centro do sprite: boca da mutação na boca do boneco.
+  const yEye = (fit.eye - 0.5) * spriteH / fit.sy;
+  const yMouth = (fit.mouth - 0.5) * spriteH / fit.sy;
+  const yTop = (fit.top - 0.5) * spriteH / fit.sy;
   ctx.save();
-  ctx.scale(dir, 1);
+  ctx.scale(dir * fit.sx, fit.sy);
   if (m("carapaca") > 0) {
     const lvl = m("carapaca");
     for (const side of [-1, 1]) {
@@ -2262,23 +2337,23 @@ function drawMutationsFront(
     ctx.fillStyle = "#5c0f1e";
     outlineStroke(ctx, r);
     ctx.beginPath();
-    ctx.ellipse(r * 0.18, -r * 0.08, r * (0.52 + m("boca") * 0.05), r * 0.52 * open + r * 0.12, 0, 0, Math.PI * 2);
+    ctx.ellipse(r * 0.1, yMouth, r * (0.44 + m("boca") * 0.045), r * 0.44 * open + r * 0.1, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = "#ffffff";
     const teeth = 3 + m("boca");
     for (let i = 0; i < teeth; i++) {
-      const fx = r * 0.18 - r * 0.42 + (i / Math.max(1, teeth - 1)) * r * 0.84;
+      const fx = r * 0.1 - r * 0.36 + (i / Math.max(1, teeth - 1)) * r * 0.72;
       ctx.beginPath();
-      ctx.moveTo(fx - r * 0.07, -r * 0.08 - r * 0.4 * open);
-      ctx.lineTo(fx, -r * 0.08 - r * 0.08);
-      ctx.lineTo(fx + r * 0.07, -r * 0.08 - r * 0.4 * open);
+      ctx.moveTo(fx - r * 0.07, yMouth - r * 0.34 * open);
+      ctx.lineTo(fx, yMouth - r * 0.06);
+      ctx.lineTo(fx + r * 0.07, yMouth - r * 0.34 * open);
       ctx.closePath();
       ctx.fill();
       ctx.beginPath();
-      ctx.moveTo(fx - r * 0.07, -r * 0.08 + r * 0.42 * open);
-      ctx.lineTo(fx, -r * 0.08 + r * 0.12);
-      ctx.lineTo(fx + r * 0.07, -r * 0.08 + r * 0.42 * open);
+      ctx.moveTo(fx - r * 0.07, yMouth + r * 0.36 * open);
+      ctx.lineTo(fx, yMouth + r * 0.1);
+      ctx.lineTo(fx + r * 0.07, yMouth + r * 0.36 * open);
       ctx.closePath();
       ctx.fill();
     }
@@ -2288,22 +2363,22 @@ function drawMutationsFront(
     ctx.fillStyle = "#f7ecd2";
     outlineStroke(ctx, r);
     ctx.beginPath();
-    ctx.moveTo(-r * 0.16, -r * 1.08);
-    ctx.quadraticCurveTo(r * 0.12, -r * (1.55 + lvl * 0.12), r * 0.52, -r * (1.62 + lvl * 0.12));
-    ctx.quadraticCurveTo(r * 0.2, -r * 1.3, r * 0.24, -r * 1.02);
+    ctx.moveTo(-r * 0.16, yTop + r * 0.1);
+    ctx.quadraticCurveTo(r * 0.12, yTop - r * (0.42 + lvl * 0.1), r * 0.52, yTop - r * (0.5 + lvl * 0.1));
+    ctx.quadraticCurveTo(r * 0.2, yTop - r * 0.18, r * 0.24, yTop + r * 0.12);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    if (lvl >= 5) drawFlame(ctx, r * 0.52, -r * 1.66, r * 0.3, t, 3);
+    if (lvl >= 5) drawFlame(ctx, r * 0.52, yTop - r * 0.56, r * 0.3, t, 3);
   }
   if (m("presas") > 0 && m("boca") === 0) {
     ctx.fillStyle = "#ffffff";
     outlineStroke(ctx, r);
     for (const side of [-1, 1]) {
       ctx.beginPath();
-      ctx.moveTo(side * r * 0.3 - r * 0.09, -r * 0.02);
-      ctx.lineTo(side * r * 0.3, r * (0.3 + m("presas") * 0.06));
-      ctx.lineTo(side * r * 0.3 + r * 0.09, -r * 0.02);
+      ctx.moveTo(side * r * 0.3 - r * 0.09, yMouth - r * 0.04);
+      ctx.lineTo(side * r * 0.3, yMouth + r * (0.3 + m("presas") * 0.06));
+      ctx.lineTo(side * r * 0.3 + r * 0.09, yMouth - r * 0.04);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
@@ -2327,7 +2402,7 @@ function drawMutationsFront(
       const rr = r * (0.55 + ((t * 1.6 + i / 3) % 1) * 0.85);
       ctx.globalAlpha = 1 - ((t * 1.6 + i / 3) % 1);
       ctx.beginPath();
-      ctx.arc(r * 0.3, -r * 0.1, rr, -0.9, 0.9);
+      ctx.arc(r * 0.3, yMouth, rr, -0.9, 0.9);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -2336,7 +2411,7 @@ function drawMutationsFront(
     const lvl = m("flor");
     const open = 0.65 + Math.sin(t * 2.6) * 0.2 + lvl * 0.05;
     ctx.save();
-    ctx.translate(-r * 0.42, -r * 1.12);
+    ctx.translate(-r * 0.42, yTop - r * 0.04);
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + t * 0.4;
       ctx.fillStyle = i % 2 ? "#ff8ad8" : "#ffb3d9";
@@ -2355,7 +2430,7 @@ function drawMutationsFront(
   }
   if (m("laser") > 0) {
     const px = r * 0.55;
-    const py = -r * 0.78;
+    const py = yEye - r * 0.42;
     ctx.fillStyle = "#ff2d55";
     outlineStroke(ctx, r);
     ctx.beginPath();
@@ -2460,12 +2535,12 @@ function drawMutationsFront(
       ctx.lineWidth = r * 0.16;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(r * 0.3, -r * 0.05);
-      ctx.quadraticCurveTo(r * 0.3 + len * 0.6, -r * 0.3, r * 0.3 + len, -r * 0.12);
+      ctx.moveTo(r * 0.3, yMouth);
+      ctx.quadraticCurveTo(r * 0.3 + len * 0.6, yMouth - r * 0.26, r * 0.3 + len, yMouth - r * 0.08);
       ctx.stroke();
       ctx.fillStyle = "#ff8ab8";
       ctx.beginPath();
-      ctx.arc(r * 0.3 + len, -r * 0.12, r * 0.15, 0, Math.PI * 2);
+      ctx.arc(r * 0.3 + len, yMouth - r * 0.08, r * 0.15, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -2482,12 +2557,12 @@ function drawMutationsFront(
     for (let i = 0; i < eyes; i++) {
       const a = -Math.PI / 2 + (i - (eyes - 1) / 2) * 0.52;
       const ex = Math.cos(a) * r * 1.02;
-      const ey = -r * 0.55 + Math.sin(a) * r * 0.85;
+      const ey = yTop + r * 0.28 + Math.sin(a) * r * 0.8;
       ctx.strokeStyle = color;
       ctx.lineWidth = r * 0.13;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * r * 0.5, -r * 0.55 + Math.sin(a) * r * 0.4);
+      ctx.moveTo(Math.cos(a) * r * 0.5, yTop + r * 0.3 + Math.sin(a) * r * 0.36);
       ctx.quadraticCurveTo(ex * 0.8, ey + r * 0.2, ex, ey);
       ctx.stroke();
       ctx.fillStyle = "#ffffff";
@@ -2526,8 +2601,11 @@ function drawMutationsFront(
 }
 
 // Personagem com sprite de verdade + acessórios nos três encaixes +
-// mutações por cima. Pose de ataque ao usar poder, pose de dano ao
-// apanhar, andar/respirar com squash, impulso esticando.
+// mutações por cima. Andar de verdade: ciclo passo-a/base/passo-b com
+// gingado, balanço e poeira nos pés; parado respira; pose de ataque
+// ao usar poder, pose de dano ao apanhar. Acessório e mutação seguem
+// o mesmo balanço/inclinação do corpo, ancorados nas medidas de cada
+// personagem (CHAR_FIT) — nada flutua desencontrado do boneco.
 function drawAmebaSprite(
   ctx: CanvasRenderingContext2D,
   x: number, y: number, r: number, facing: number,
@@ -2535,29 +2613,46 @@ function drawAmebaSprite(
 ): boolean {
   const charIdx = Math.min(CHARACTER_SPRITES.length - 1, Math.max(0, opts.character ?? 0));
   const set = CHARACTER_SPRITES[charIdx] ?? CHARACTER_SPRITES[0]!;
+  const nome = CHARACTER_NAMES[charIdx] ?? "gronk";
+  const fit = CHAR_FIT[charIdx] ?? CHAR_FIT[0]!;
   const ch = STRAINS[charIdx] ?? STRAINS[0]!;
-  const key = opts.hurt ? set.dano : opts.attacking ? set.ataque : set.base;
-  if (!hasSprite(key)) return false;
-  const moving = opts.portrait ? 0 : Math.min(1, opts.moving ?? 0.55);
+  const marching = Boolean(opts.portrait && opts.marching);
+  const moving = marching ? 0.55 : opts.portrait ? 0 : Math.min(1, opts.moving ?? 0.55);
   const flip = !opts.portrait && Math.cos(facing) < -0.08;
-  const walk = Math.sin(t * (7 + moving * 6));
-  const bob = opts.portrait
-    ? Math.sin(t * 3.1) * r * 0.045
-    : Math.abs(walk) * r * 0.09 * moving + Math.sin(t * 3.1) * r * 0.025;
-  const squashY = 1 + walk * 0.035 * moving + Math.sin(t * 3.1) * 0.018
+  const dirSign = flip ? -1 : 1;
+  // Fase do passo: avança com a velocidade, então pé e deslocamento
+  // combinam (sem deslizar congelado). Parado, o ciclo congela e só
+  // a respiração mexe.
+  const phase = t * (5.2 + moving * 4.6);
+  const stepSin = Math.sin(phase * Math.PI * 0.5);
+  const bob = Math.abs(stepSin) * r * 0.11 * moving
+    + Math.sin(t * 2.7) * r * 0.028 * (1 - moving * 0.6);
+  const squashY = 1 + Math.abs(stepSin) * 0.045 * moving
+    + Math.sin(t * 2.7) * 0.02 * (1 - moving)
     + (opts.hurt ? -0.07 : 0) + (opts.attacking ? 0.04 : 0);
-  const squashX = 1 - walk * 0.03 * moving + (opts.dashing ? 0.16 : 0) + (opts.hurt ? 0.09 : 0);
-  const height = r * 2.58;
+  const squashX = 1 - Math.abs(stepSin) * 0.035 * moving
+    + (opts.dashing ? 0.16 : 0) + (opts.hurt ? 0.09 : 0);
+  const height = spriteHeightFor(set.base, r, 2.58);
+  const spriteW = height * spriteAspect(set.base);
   const cy = y - r * 0.3 - bob;
+  const sway = stepSin * r * 0.05 * moving;
   const tilt = opts.down
     ? (flip ? 1 : -1) * 1.25
-    : Math.sin(facing) * 0.07 * moving + (opts.dashing ? (flip ? -0.16 : 0.16) : 0)
+    : stepSin * 0.05 * moving
+      + (opts.portrait ? Math.sin(t * 1.3) * 0.02 : Math.sin(facing) * 0.06 * moving)
+      + (opts.dashing ? (flip ? -0.16 : 0.16) : 0)
       + (opts.hurt ? (flip ? 0.14 : -0.14) : 0);
+  const key = opts.hurt ? set.dano
+    : opts.attacking ? set.ataque
+    : walkFrameKey(nome, set.base, phase, moving);
+  if (!hasSprite(key)) return false;
+  // Quadro de passo tem folga de recorte: compensa pra não encolher.
+  const drawH = height * (key.includes("animacao/") ? 1.06 : 1);
 
   ctx.save();
   if (opts.down) ctx.globalAlpha = 0.6;
   if (opts.invis) ctx.globalAlpha = 0.34;
-  // Brilho do personagem + sombra dura.
+  // Brilho do personagem + sombra dura (encolhe quando o pé levanta).
   const glow = ctx.createRadialGradient(x, cy, r * 0.4, x, cy, r * 2.3);
   glow.addColorStop(0, `${ch.color}44`);
   glow.addColorStop(1, "rgba(0,0,0,0)");
@@ -2567,38 +2662,89 @@ function drawAmebaSprite(
   ctx.fill();
   ctx.fillStyle = "rgba(4,12,16,0.38)";
   ctx.beginPath();
-  ctx.ellipse(x, y + r * 0.96, r * (0.98 - bob / (r * 6)), r * 0.27, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y + r * 0.96, r * (0.98 - bob / (r * 5)), r * 0.27, 0, 0, Math.PI * 2);
   ctx.fill();
+  // Poeirinha do passo, alternando o pé.
+  if (moving > 0.45 && !opts.down && !opts.portrait) {
+    const frac = phase % 1;
+    if (frac < 0.4) {
+      const side = Math.floor(phase) % 2 === 0 ? -1 : 1;
+      ctx.fillStyle = `rgba(210,240,225,${0.34 * (1 - frac / 0.4)})`;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.ellipse(
+          x + side * r * 0.55 - dirSign * frac * r * 0.8 + (i - 1) * r * 0.22,
+          y + r * 0.94 - frac * r * 0.24,
+          r * (0.14 + frac * 0.22), r * (0.07 + frac * 0.1), 0, 0, Math.PI * 2,
+        );
+        ctx.fill();
+      }
+    }
+  }
 
   const equipped = equippedIds(opts.accessory);
   const bySlot = (slot: string) =>
     equipped.find((id) => ACCESSORY_BY_ID.get(id)?.slot === slot);
 
-  // Acessório das costas atrás de tudo (asas batendo, capa ondulando).
+  // Tudo que veste o boneco gira/balança junto com ele: um único
+  // referencial (centro do corpo + inclinação + gingado).
+  ctx.save();
+  ctx.translate(x + sway, cy);
+  ctx.rotate(tilt);
+  const headCx = dirSign * (fit.cx - 0.5) * spriteW;
+  const yAt = (frac: number) => (frac - 0.5) * height * squashY;
+  const drawFit = (id: string) => {
+    const slot = ACCESSORY_BY_ID.get(id)?.slot ?? "cabeca";
+    const f = ACCESSORY_FIT[id] ?? SLOT_FIT[slot] ?? SLOT_FIT.cabeca!;
+    const w = f.w * r * (f.anchor === "costas" ? 1 : fit.headW);
+    const aspect = spriteAspect(accessorySpriteKey(id));
+    const h = w / Math.max(0.2, aspect);
+    const dx = dirSign * (f.dx ?? 0) * r;
+    const dy = (f.dy ?? 0) * r;
+    let ax = headCx + dx;
+    let ay = 0;
+    if (f.anchor === "topo") ay = yAt(fit.top) + dy - h / 2 + r * 0.22;
+    else if (f.anchor === "olhos") ay = yAt(fit.eye) + dy;
+    else if (f.anchor === "boca") ay = yAt(fit.mouth) + dy;
+    else if (f.anchor === "pescoco") ay = yAt(fit.neck) + dy;
+    else if (f.anchor === "flutua") ay = yAt(fit.top) + dy - h / 2 + Math.sin(t * 3.4) * r * 0.05;
+    else { ax = dx; ay = r * 0.1 + dy; }
+    drawSprite(ctx, accessorySpriteKey(id), ax, ay, h, {
+      flip,
+      rotation: dirSign * (f.rot ?? 0),
+      alpha: opts.invis ? 0.55 : 1,
+    });
+  };
+
+  // Acessório das costas atrás de tudo (asas batendo, capa ondulando,
+  // mochila espiando pelo ombro em vez de sumir atrás do corpo).
   const costas = bySlot("costas");
   if (costas) {
-    const flap = 1 + Math.sin(t * 6.2) * 0.055;
-    drawSprite(ctx, accessorySpriteKey(costas), x, cy + r * 0.12, r * 2.35, {
-      flip, scaleX: flap, rotation: Math.sin(t * 3.4) * 0.045 + tilt * 0.6,
-      alpha: opts.invis ? 0.5 : 1,
-    });
+    const flap = 1 + Math.sin(t * (marching || moving > 0.1 ? 9 : 5.2)) * 0.05;
+    ctx.save();
+    ctx.scale(flap, 1);
+    drawFit(costas);
+    ctx.restore();
     if (costas === "asas-fenix" || costas === "manto-galaxia" || costas === "cristais-eternos") {
       for (let i = 0; i < 6; i++) {
         const a = t * 1.6 + (i / 6) * Math.PI * 2;
-        sparkle(ctx, x + Math.cos(a) * r * 1.45, cy + Math.sin(a) * r * 1.15, 5.5,
+        sparkle(ctx, Math.cos(a) * r * 1.5, Math.sin(a) * r * 1.2, 5.5,
           costas === "asas-fenix" ? "#ffb84d" : "#c792ff");
+      }
+    }
+    if (costas === "mochila-jato" && (moving > 0.15 || opts.dashing)) {
+      // Chama do jato quando anda/impulsiona, saindo da mochila.
+      const jx = dirSign * -0.98 * r;
+      for (const off of [-0.32, 0.32]) {
+        drawFlame(ctx, jx + off * r, r * 0.95, r * (opts.dashing ? 0.62 : 0.4), t, off * 7);
       }
     }
   }
 
-  ctx.save();
-  ctx.translate(x, cy);
-  drawMutationsBehind(ctx, r, t, muts, flip, ch.color);
-  ctx.restore();
+  drawMutationsBehind(ctx, r, t, muts, flip, ch.color, fit);
 
-  const ok = drawSprite(ctx, key, x, cy, height, {
+  const ok = drawSprite(ctx, key, 0, 0, drawH, {
     flip,
-    rotation: tilt,
     scaleX: squashX,
     scaleY: squashY,
     flashColor: opts.hurt ? "#ff5c5c" : undefined,
@@ -2606,33 +2752,23 @@ function drawAmebaSprite(
   });
   if (!ok) {
     ctx.restore();
+    ctx.restore();
     return false;
   }
 
   ctx.save();
-  ctx.translate(x, cy);
-  drawMutationsFront(ctx, r, t, muts, flip, ch.color);
+  ctx.translate(headCx, 0);
+  drawMutationsFront(ctx, r, t, muts, flip, ch.color, fit, height);
   ctx.restore();
 
-  // Rosto e cabeça por cima, encaixados na âncora do personagem.
-  const anchor = HEAD_ANCHOR[charIdx] ?? HEAD_ANCHOR[0]!;
-  const topY = cy - (height / 2) * squashY;
-  const drawFit = (id: string, baseY: number, baseH: number) => {
-    const fit = ACCESSORY_FIT[id];
-    const h = (fit?.h ?? baseH) * r;
-    drawSprite(
-      ctx, accessorySpriteKey(id),
-      x + (flip ? -1 : 1) * (fit?.dx ?? 0) * r,
-      baseY + (fit?.dy ?? 0) * r + bob * 0.35,
-      h,
-      { flip, rotation: tilt * 0.85, alpha: opts.invis ? 0.55 : 1 },
-    );
-  };
+  // Rosto e cabeça por cima, encaixados nas medidas do personagem.
   const rosto = bySlot("rosto");
-  if (rosto) drawFit(rosto, topY + height * anchor.face, 0.62);
+  if (rosto) drawFit(rosto);
   const cabeca = bySlot("cabeca");
-  if (cabeca) drawFit(cabeca, topY + height * anchor.head, 1.18);
+  if (cabeca) drawFit(cabeca);
+  ctx.restore();
 
+  const topY = cy - (height / 2) * squashY;
   // Bolha protetora.
   if ((muts["escudo"] ?? 0) > 0 || opts.shield) {
     const pulse = 1 + Math.sin(t * 5.2) * 0.04;
@@ -2733,31 +2869,126 @@ function bossRoar(e: Enemy, t: number): { stage: number; roar: number } {
   return { stage, roar: p >= 0 && p < 1 ? p : 0 };
 }
 
-// Bicho/chefão com sprite: andar com squash, telegrafado tremendo,
-// flash e recuo ao apanhar, veneno/fogo/lentidão tingindo, chefão com
-// aura por estágio e rugido ao mudar de fase.
+// Jeito de se mover de cada bicho (combina com artes/gerar-animacoes.py):
+// marcha, quadrúpede, nada, flutua, pulsa, desliza, gira, parado, pulo.
+const ENEMY_LOCO: Record<string, string> = {
+  vex: "quadrupede", escaravelho: "quadrupede", salamandra: "quadrupede",
+  bacteria: "quadrupede", lampreia: "nada", sanguessuga: "nada",
+  kraken: "nada", hidra: "nada", virus: "nada", paramecio: "nada",
+  aguaviva: "pulsa", medusa: "pulsa", fantasma: "flutua",
+  espectro: "flutua", serafim: "flutua", caracol: "desliza",
+  rotifero: "gira", incubadora: "parado", esporo: "pulo", fungo: "pulo",
+};
+// Quem atira: âncora da arma no sprite (× r, a partir do centro) pra
+// clarão do disparo sair da arminha, não do meio do corpo.
+const ENEMY_WEAPON: Record<string, { x: number; y: number; color: string }> = {
+  nk: { x: 1.28, y: 0.02, color: "#ffb84d" },
+  fujao: { x: 1.42, y: -0.34, color: "#7ae0ff" },
+  artilheiro: { x: -0.82, y: 0.38, color: "#ff9a3c" },
+  medusa: { x: 0, y: -0.12, color: "#c792ff" },
+  bacteriofago: { x: 0, y: -0.55, color: "#b8e83c" },
+  mafioso: { x: 1.05, y: 0.1, color: "#ffd34d" },
+};
+const SHOOTERS = new Set(["nk", "fujao", "artilheiro", "medusa"]);
+
+// Detecção de ataque só pelo desenho: quando o temporizador do bicho
+// reinicia (atirou/usou a habilidade/investiu) ou o telegrafado acaba,
+// dispara a pose de ataque. Não mexe na simulação nem no equilíbrio, e
+// funciona igual no solo, no coop (host) e no retrato do compêndio.
+interface EnemyAnimState {
+  shootT: number; abilityT: number; chargeT: number; touchCd: number;
+  telegraph: boolean; attackAt: number; bite: boolean;
+}
+const enemyAnim = new WeakMap<object, EnemyAnimState>();
+function enemyAttack(e: Enemy, t: number): { p: number; bite: boolean } {
+  const prev = enemyAnim.get(e);
+  if (!prev) {
+    enemyAnim.set(e, {
+      shootT: e.shootT, abilityT: e.abilityT, chargeT: e.chargeT,
+      touchCd: e.touchCd, telegraph: e.telegraphT > 0, attackAt: -10, bite: false,
+    });
+    return { p: 1, bite: false };
+  }
+  const fired =
+    (e.kind !== "salamandra" && e.shootT > prev.shootT + 1.4) ||
+    e.abilityT > prev.abilityT + 1.4 ||
+    e.chargeT > prev.chargeT + 1.4 ||
+    (prev.telegraph && e.telegraphT <= 0 && e.kind !== "incubadora" && e.kind !== "pavio");
+  const bite = e.touchCd > prev.touchCd + 0.3;
+  if (fired || bite) {
+    prev.attackAt = t;
+    prev.bite = bite && !fired;
+  }
+  prev.shootT = e.shootT;
+  prev.abilityT = e.abilityT;
+  prev.chargeT = e.chargeT;
+  prev.touchCd = e.touchCd;
+  prev.telegraph = e.telegraphT > 0;
+  return { p: Math.min(1, Math.max(0, (t - prev.attackAt) / 0.36)), bite: prev.bite };
+}
+
+// Bicho/chefão com sprite: ciclo de andar de verdade (passo-a/base/
+// passo-b) no ritmo da velocidade e no jeito da espécie, pose de
+// ataque com clarão na arma, mira telegrafada, flash e recuo ao
+// apanhar, veneno/fogo/lentidão tingindo, chefão com aura por estágio
+// e rugido ao mudar de fase.
 function drawEnemySprite(
   ctx: CanvasRenderingContext2D, e: Enemy, t: number,
   targetAngle: number, distToTarget: number,
 ): boolean {
-  const key = e.kind === "boss"
+  const boss = e.kind === "boss";
+  const nome = boss
+    ? (BOSS_NAMES[Math.min(3, Math.max(0, e.gen))] ?? "mafioso")
+    : e.kind;
+  const baseKey = boss
     ? (BOSS_SPRITES[Math.min(3, Math.max(0, e.gen))] ?? BOSS_SPRITES[0]!)
     : ENEMY_SPRITES[e.kind];
-  if (!key || !hasSprite(key)) return false;
-  const boss = e.kind === "boss";
+  if (!baseKey || !hasSprite(baseKey)) return false;
   const { stage, roar } = boss ? bossRoar(e, t) : { stage: 0, roar: 0 };
-  const speedF = Math.min(1, Math.hypot(e.vx, e.vy) / 130);
+  const loco = boss ? "marcha" : (ENEMY_LOCO[e.kind] ?? "marcha");
+  const speed = Math.hypot(e.vx, e.vy);
+  const speedF = Math.min(1, speed / 140);
   const flip = Math.cos(targetAngle) < -0.05;
-  const walk = Math.sin(t * (8 + speedF * 5) + e.wob * 3);
-  const bob = Math.abs(walk) * e.r * 0.1 * (0.35 + speedF)
-    + (boss && stage === 2 ? Math.abs(Math.sin(t * 9)) * e.r * 0.05 : 0);
+  const dirSign = flip ? -1 : 1;
+  const attack = enemyAttack(e, t);
+  const attacking = attack.p < 1;
+  const shooter = SHOOTERS.has(e.kind) || (boss && nome === "mafioso") || e.affix === "atirador";
+  // Frequência do passo por locomoção: chefão marcha pesado e lento,
+  // pulo e nado são mais rápidos, flutuar/pulsar nunca para de vez.
+  const freqBase = boss ? 3.4 : loco === "pulo" ? 7.5 : loco === "nada" ? 6.8
+    : loco === "desliza" ? 3.2 : loco === "parado" ? 2.2 : 5.6;
+  const alwaysAlive = loco === "flutua" || loco === "pulsa" || loco === "gira" || loco === "parado";
+  const moving = e.stunT > 0.05 ? 0
+    : alwaysAlive ? Math.max(0.45, speedF)
+    : speedF;
+  const phase = t * (freqBase + speedF * 3.4) + e.wob * 7;
+  const stepSin = Math.sin(phase * Math.PI * 0.5);
+  const hop = loco === "pulo" ? Math.abs(Math.sin(phase * Math.PI * 0.5)) : 0;
+  const bob = loco === "flutua" || loco === "pulsa"
+    ? (Math.sin(t * 3.1 + e.wob * 4) * 0.5 + 0.5) * e.r * 0.14
+    : hop * e.r * 0.22 * moving
+      + Math.abs(stepSin) * e.r * (boss ? 0.07 : 0.1) * moving
+      + (boss && stage === 2 ? Math.abs(Math.sin(t * 9)) * e.r * 0.05 : 0);
   const hurtSquash = e.flashT > 0 ? Math.min(1, e.flashT * 7) : 0;
   const telegraph = e.telegraphT > 0;
   const scalePulse = 1 + (telegraph ? Math.sin(t * 24) * 0.045 : 0)
     + (roar > 0 ? Math.sin(roar * Math.PI) * 0.17 : 0)
-    + (boss && stage === 2 ? Math.sin(t * 7.5) * 0.03 : 0);
-  const height = e.r * (boss ? 2.62 : e.kind === "kraken" ? 2.7 : 2.5) * scalePulse;
-  const cy = e.y - e.r * 0.28 - bob;
+    + (boss && stage === 2 ? Math.sin(t * 7.5) * 0.03 : 0)
+    + (loco === "pulsa" ? Math.sin(phase * Math.PI * 0.5) * 0.05 : 0);
+  const height = spriteHeightFor(baseKey, e.r, boss ? 2.62 : e.kind === "kraken" ? 2.7 : 2.5)
+    * scalePulse;
+  // Avanço do bote / recuo do tiro / encolhida da mira, na direção do alvo.
+  const atkCurve = attacking ? Math.sin(attack.p * Math.PI) : 0;
+  const lunge = atkCurve * e.r * (shooter ? -0.17 : attack.bite ? 0.2 : 0.26);
+  const windup = telegraph ? -e.r * 0.13 : 0;
+  const offX = Math.cos(targetAngle) * (lunge + windup);
+  const offY = Math.sin(targetAngle) * (lunge + windup) * 0.55;
+  const cx = e.x + offX + (loco === "nada" ? Math.sin(phase * Math.PI * 0.5) * e.r * 0.06 * moving : 0);
+  const cy = e.y - e.r * 0.28 - bob + offY;
+  const key = attacking && attack.p < 0.78
+    ? animSpriteKey(nome, "ataque")
+    : walkFrameKey(nome, baseKey, phase, moving);
+  const drawH = height * (key.includes("animacao/") ? 1.06 : 1);
 
   ctx.save();
   if (e.kind === "espectro") {
@@ -2768,7 +2999,30 @@ function drawEnemySprite(
       ? 1
       : Math.max(0.16, Math.min(1, 1.35 - distToTarget / 300));
   }
+  // Mira do atirador enquanto telegrafa: linha tracejada e retículo
+  // na direção do alvo, pra leitura do disparo ficar clara.
+  if (telegraph && shooter && e.stunT <= 0) {
+    const wx = cx + dirSign * (ENEMY_WEAPON[e.kind]?.x ?? 0.9) * e.r;
+    const wy = cy + (ENEMY_WEAPON[e.kind]?.y ?? 0) * e.r;
+    const aimLen = e.r * 4.2;
+    ctx.save();
+    ctx.strokeStyle = `rgba(255,90,90,${0.5 + Math.sin(t * 22) * 0.3})`;
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([7, 7]);
+    ctx.beginPath();
+    ctx.moveTo(wx, wy);
+    ctx.lineTo(wx + Math.cos(targetAngle) * aimLen, wy + Math.sin(targetAngle) * aimLen);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const tx = wx + Math.cos(targetAngle) * aimLen;
+    const ty = wy + Math.sin(targetAngle) * aimLen;
+    ctx.beginPath();
+    ctx.arc(tx, ty, 9 + Math.sin(t * 22) * 2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
   if (telegraph) {
+    ctx.save();
     ctx.translate((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 5);
     ctx.strokeStyle = `rgba(255,70,70,${0.65 + Math.sin(t * 26) * 0.3})`;
     ctx.lineWidth = 3.6;
@@ -2784,12 +3038,27 @@ function drawEnemySprite(
     ctx.textAlign = "center";
     ctx.strokeText("!", e.x, e.y - e.r * 1.72);
     ctx.fillText("!", e.x, e.y - e.r * 1.72);
+    ctx.restore();
   }
   // Sombra dura + aura de estágio/elite.
   ctx.fillStyle = "rgba(4,12,16,0.38)";
   ctx.beginPath();
-  ctx.ellipse(e.x, e.y + e.r * 0.95, e.r * 0.98, e.r * 0.28, 0, 0, Math.PI * 2);
+  ctx.ellipse(e.x, e.y + e.r * 0.95, e.r * (0.98 - bob / (e.r * 6)), e.r * 0.28, 0, 0, Math.PI * 2);
   ctx.fill();
+  // Poeira do passo de quem marcha (chefão levanta mais).
+  if (moving > 0.5 && (loco === "marcha" || loco === "quadrupede") && e.stunT <= 0) {
+    const frac = phase % 1;
+    if (frac < 0.4) {
+      const side = Math.floor(phase) % 2 === 0 ? -1 : 1;
+      ctx.fillStyle = `rgba(210,240,225,${0.3 * (1 - frac / 0.4)})`;
+      ctx.beginPath();
+      ctx.ellipse(
+        e.x + side * e.r * 0.55, e.y + e.r * 0.94 - frac * e.r * 0.2,
+        e.r * (0.16 + frac * 0.26), e.r * (0.08 + frac * 0.11), 0, 0, Math.PI * 2,
+      );
+      ctx.fill();
+    }
+  }
   if (boss && stage > 0) {
     const auraColor = stage === 2 ? "255,60,40" : "255,170,60";
     const grad = ctx.createRadialGradient(e.x, cy, e.r * 0.5, e.x, cy, e.r * 2.15);
@@ -2856,12 +3125,21 @@ function drawEnemySprite(
   const flashAlpha = e.flashT > 0
     ? Math.min(0.92, hurtSquash)
     : flashColor ? 0.34 : 0;
-  const ok = drawSprite(ctx, key, e.x, cy, height, {
+  const rotation = loco === "gira"
+    ? Math.sin(t * 2.6 + e.wob) * 0.16
+    : loco === "nada"
+      ? Math.sin(phase * Math.PI * 0.5) * 0.09 * moving + Math.sin(targetAngle) * 0.05 * speedF
+      : stepSin * 0.045 * moving + Math.sin(targetAngle) * 0.05 * speedF
+        + (roar > 0 ? Math.sin(roar * Math.PI * 5) * 0.05 : 0)
+        + (attacking && !shooter ? dirSign * atkCurve * 0.07 : 0);
+  const ok = drawSprite(ctx, key, cx, cy, drawH, {
     flip,
-    rotation: Math.sin(targetAngle) * 0.055 * speedF + walk * 0.028 * speedF
-      + (roar > 0 ? Math.sin(roar * Math.PI * 5) * 0.05 : 0),
-    scaleX: 1 - walk * 0.032 * speedF + hurtSquash * 0.13,
-    scaleY: 1 + walk * 0.04 * speedF - hurtSquash * 0.11,
+    rotation,
+    scaleX: 1 - Math.abs(stepSin) * 0.04 * moving + hurtSquash * 0.13
+      + (attacking ? atkCurve * (shooter ? -0.05 : 0.08) : 0),
+    scaleY: 1 + Math.abs(stepSin) * 0.05 * moving - hurtSquash * 0.11
+      + (loco === "pulsa" ? Math.sin(phase * Math.PI * 0.5) * 0.06 : 0)
+      + (telegraph ? -0.05 : 0),
     flashColor,
     flashAlpha,
   });
@@ -2869,26 +3147,63 @@ function drawEnemySprite(
     ctx.restore();
     return false;
   }
-  // Rotífero: olhos bravos por cima da boia (a arte é o redemoinho).
+  // Clarão do disparo saindo da arminha + fumacinha do cano.
+  if (attacking && shooter && attack.p < 0.55) {
+    const weapon = ENEMY_WEAPON[boss ? nome : e.kind] ?? { x: 0.95, y: 0, color: "#ffb84d" };
+    const wx = cx + dirSign * weapon.x * e.r;
+    const wy = cy + weapon.y * e.r;
+    const fp = 1 - attack.p / 0.55;
+    ctx.save();
+    ctx.translate(wx, wy);
+    ctx.rotate(targetAngle);
+    ctx.globalAlpha = fp;
+    ctx.fillStyle = weapon.color;
+    ctx.strokeStyle = "#fff3d6";
+    ctx.lineWidth = 2;
+    const fl = e.r * (0.55 + fp * 0.5);
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const rr = i % 2 === 0 ? fl : fl * 0.38;
+      const px = Math.cos(a) * rr + fl * 0.4;
+      const py = Math.sin(a) * rr * 0.7;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "rgba(230,240,245,0.55)";
+    ctx.beginPath();
+    ctx.arc(fl * 0.9, -e.r * 0.16 * (1 - fp), e.r * (0.14 + (1 - fp) * 0.22), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  // Rotífero: olhos bravos por cima da boia (a arte é o redemoinho),
+  // girando junto com o corpo.
   if (e.kind === "rotifero") {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rotation);
     for (const side of [-1, 1]) {
       ctx.fillStyle = "#ffffff";
       outlineStroke(ctx, e.r);
       ctx.beginPath();
-      ctx.ellipse(e.x + side * e.r * 0.34, cy - e.r * 0.52, e.r * 0.2, e.r * 0.24, 0, 0, Math.PI * 2);
+      ctx.ellipse(side * e.r * 0.34, -e.r * 0.52, e.r * 0.2, e.r * 0.24, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = "#12262e";
       ctx.beginPath();
-      ctx.arc(e.x + side * e.r * 0.34 + (flip ? -1 : 1) * e.r * 0.06, cy - e.r * 0.5, e.r * 0.09, 0, Math.PI * 2);
+      ctx.arc(side * e.r * 0.34 + dirSign * e.r * 0.06, -e.r * 0.5, e.r * 0.09, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = "#0a1410";
       ctx.lineWidth = Math.max(3, e.r * 0.12);
       ctx.beginPath();
-      ctx.moveTo(e.x + side * e.r * 0.12, cy - e.r * 0.78);
-      ctx.lineTo(e.x + side * e.r * 0.54, cy - e.r * 0.66);
+      ctx.moveTo(side * e.r * 0.12, -e.r * 0.78);
+      ctx.lineTo(side * e.r * 0.54, -e.r * 0.66);
       ctx.stroke();
     }
+    ctx.restore();
   }
   if (e.poisonT > 0) {
     for (let i = 0; i < 4; i++) {
@@ -2976,7 +3291,7 @@ function drawDeathGhosts(ctx: CanvasRenderingContext2D, wallT: number) {
       ctx.fill();
     }
     drawSprite(ctx, g.key, g.x, g.y - g.r * 0.28 - ease * g.r * 0.55,
-      g.r * 2.5 * (1 + ease * (g.boss ? 0.65 : 0.45)), {
+      spriteHeightFor(g.key, g.r, g.boss ? 2.62 : 2.5) * (1 + ease * (g.boss ? 0.65 : 0.45)), {
         flip: g.flip,
         alpha: (1 - p) * 0.95,
         rotation: (g.flip ? -1 : 1) * ease * (g.boss ? 0.5 : 0.85),

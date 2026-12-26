@@ -15,12 +15,14 @@ import atlasPersonagens from "./assets/atlas-personagens.webp";
 import atlasBichos from "./assets/atlas-bichos.webp";
 import atlasAcessorios from "./assets/atlas-acessorios.webp";
 import atlasPoderes from "./assets/atlas-poderes.webp";
+import atlasAnimacao from "./assets/atlas-animacao.webp";
 
 export const ATLAS_URLS: Record<string, string> = {
   personagens: atlasPersonagens,
   bichos: atlasBichos,
   acessorios: atlasAcessorios,
   poderes: atlasPoderes,
+  animacao: atlasAnimacao,
 };
 // Largura fixa do empacotador (artes/montar-atlas.py); altura sai dos retângulos.
 export const ATLAS_W = 2048;
@@ -81,6 +83,16 @@ export const ENEMY_SPRITES: Record<string, string> = {
   fujao: "bichos/fujao",
   pavio: "bichos/pavio",
 };
+
+// Quadros de animação (artes/animacao/, gerados por
+// artes/gerar-animacoes.py a partir do sprite base aprovado):
+// passo-a/passo-b = ciclo de andar, ataque = pose de atacar do bicho.
+// Convenção pelo nome do arquivo base, sem registro manual.
+export const CHARACTER_NAMES = ["gronk", "brutus", "vex", "murk", "noctis", "astra"] as const;
+export const BOSS_NAMES = ["mafioso", "pirata", "rainha", "caos"] as const;
+export type AnimFrame = "passo-a" | "passo-b" | "ataque";
+export const animSpriteKey = (nome: string, frame: AnimFrame) =>
+  `animacao/${nome}-${frame}`;
 
 export const accessorySpriteKey = (id: string) => `acessorios/${id}`;
 export const powerSpriteKey = (id: string) => `poderes/${id}`;

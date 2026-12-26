@@ -473,6 +473,7 @@ function HeroAmeba({
             accessory={accessory}
             character={character}
             zoom={0.3}
+            march
             className="h-full w-full drop-shadow-[0_24px_36px_rgba(0,10,30,0.55)]"
           />
         </div>
@@ -522,7 +523,7 @@ function PlayerAmebaBubble({
           <span className="menu-bubble absolute bottom-[8%] left-[48%] block h-1 w-1 rounded-full border border-white/60 bg-white/20" style={{ "--bubble-time": "6s", "--bubble-delay": "-1s", "--bubble-drift": "0.3rem", "--bubble-opacity": 0.9 } as CSSProperties} />
           {/* A ameba do jogador, viva, igual à do jogo */}
           <span className="absolute inset-[4%] block">
-            <AmebaPreview muts={{}} colorIdx={0} size={260} accessory={accessory} character={character} zoom={0.31} className="h-full w-full" />
+            <AmebaPreview muts={{}} colorIdx={0} size={260} accessory={accessory} character={character} zoom={0.31} march className="h-full w-full" />
           </span>
           {/* Brilho do vidro */}
           <span className="pointer-events-none absolute top-[7%] left-[14%] block h-[22%] w-[38%] -rotate-[24deg] rounded-full bg-white/45 blur-[6px]" />
@@ -944,7 +945,7 @@ function BuildPanel({
     >
       <div className="mx-auto w-full max-w-lg px-4 pt-safe pb-safe">
         <div className="flex items-center gap-3 pt-4">
-          <AmebaPreview muts={hud.muts} colorIdx={hud.skin} size={62} />
+          <AmebaPreview muts={hud.muts} colorIdx={hud.skin} size={62} character={hud.strain} />
           <div className="min-w-0 flex-1">
             <h2 className="text-2xl font-black">{guest ? tr("Sua build") : tr("Pausado")}</h2>
             <p className="text-sm font-bold text-white/70">
@@ -4874,6 +4875,7 @@ export function App() {
                     colorIdx={player ? player.skin : slot}
                     size={roster.length > 2 ? 92 : 112}
                     accessory={player?.accessory ?? null}
+                    character={player ? player.skin : slot}
                     animate={Boolean(player)}
                   />
                 </div>
@@ -5763,6 +5765,7 @@ export function App() {
                           colorIdx={pl.skin}
                           size={48}
                           accessory={pl.accessory}
+                          character={pl.skin}
                         />
                       ))}
                     </div>
