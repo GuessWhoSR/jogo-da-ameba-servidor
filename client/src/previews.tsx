@@ -9,12 +9,16 @@ export function AmebaPreview({
   size,
   animate = true,
   accessory = null,
+  className,
+  zoom = 0.215,
 }: {
   muts: Record<string, number>;
   colorIdx: number;
   size: number;
   animate?: boolean;
   accessory?: string | null;
+  className?: string;
+  zoom?: number;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const mutsRef = useRef(muts);
@@ -32,15 +36,15 @@ export function AmebaPreview({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, size, size);
       const t = animate ? now / 1000 : 1.4;
-      drawAmeba(ctx, size / 2, size / 2, size * 0.215, Math.sin(t * 0.7) * 0.5, mutsRef.current, colorIdx, t, {
+      drawAmeba(ctx, size / 2, size / 2, size * zoom, Math.sin(t * 0.7) * 0.5, mutsRef.current, colorIdx, t, {
         accessory,
       });
       if (animate) raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [size, colorIdx, animate, accessory]);
-  return <canvas ref={ref} style={{ width: size, height: size }} aria-hidden="true" />;
+  }, [size, colorIdx, animate, accessory, zoom]);
+  return <canvas ref={ref} className={className} style={className ? undefined : { width: size, height: size }} aria-hidden="true" />;
 }
 
 function fakeEnemy(kind: EnemyKind, gen = 0, elite = false, size = 104): Enemy {

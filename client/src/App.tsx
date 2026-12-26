@@ -290,6 +290,69 @@ function HeroAmeba() {
 // começar): a partida é simulada no servidor do jogo, não no celular
 // de ninguém, e todo mundo — líder ou não — joga do mesmo jeito,
 // mandando input e renderizando os snapshots do servidor.
+// Sua ameba atual na tela inicial: a ameba do jogador (skin e
+// acessório equipados, desenhada igualzinho ao jogo) flutuando numa
+// bolha de vidro ao lado do menu, com plaquinha de nome/skin.
+// Tocar nela abre a aba de Skins. Atualiza na hora ao trocar de
+// skin ou acessório, porque lê o mesmo estado do progresso.
+function PlayerAmebaBubble({
+  skinIdx,
+  skinName,
+  glow,
+  accessory,
+  accessoryName,
+  playerName,
+  onOpen,
+}: {
+  skinIdx: number;
+  skinName: string;
+  glow: string;
+  accessory: string | null;
+  accessoryName: string | null;
+  playerName: string;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`Sua ameba atual: ${playerName}, skin ${skinName}${accessoryName ? `, vestindo ${accessoryName}` : ""}. Abrir skins`}
+      className="group block w-full text-center transition active:scale-95"
+    >
+      <span className="hero-float relative block aspect-square w-full">
+        {/* Bolha de vidro / placa de Petri flutuante */}
+        <span
+          className="absolute inset-0 block overflow-hidden rounded-full border-2 border-white/40 bg-[radial-gradient(circle_at_32%_24%,rgba(255,255,255,0.34),rgba(120,220,255,0.14)_42%,rgba(4,40,80,0.34)_100%)] backdrop-blur-[2px] transition group-hover:border-white/70"
+          style={{ boxShadow: `0 18px 44px rgba(0,10,36,0.55), 0 0 34px ${glow}, inset 0 0 0 6px rgba(255,255,255,0.08), inset -14px -18px 34px rgba(0,30,70,0.35)` }}
+        >
+          {/* Bolhinhas subindo dentro da bolha */}
+          <span className="menu-bubble absolute bottom-[6%] left-[24%] block h-2 w-2 rounded-full border border-white/60 bg-white/20" style={{ "--bubble-time": "7s", "--bubble-delay": "-2s", "--bubble-drift": "0.4rem", "--bubble-opacity": 0.8 } as CSSProperties} />
+          <span className="menu-bubble absolute bottom-[4%] left-[68%] block h-1.5 w-1.5 rounded-full border border-white/60 bg-white/20" style={{ "--bubble-time": "9s", "--bubble-delay": "-5s", "--bubble-drift": "-0.4rem", "--bubble-opacity": 0.7 } as CSSProperties} />
+          <span className="menu-bubble absolute bottom-[8%] left-[48%] block h-1 w-1 rounded-full border border-white/60 bg-white/20" style={{ "--bubble-time": "6s", "--bubble-delay": "-1s", "--bubble-drift": "0.3rem", "--bubble-opacity": 0.9 } as CSSProperties} />
+          {/* A ameba do jogador, viva, igual à do jogo */}
+          <span className="absolute inset-[4%] block">
+            <AmebaPreview muts={{}} colorIdx={skinIdx} size={260} accessory={accessory} zoom={0.31} className="h-full w-full" />
+          </span>
+          {/* Brilho do vidro */}
+          <span className="pointer-events-none absolute top-[7%] left-[14%] block h-[22%] w-[38%] -rotate-[24deg] rounded-full bg-white/45 blur-[6px]" />
+        </span>
+        {/* Sombra suave embaixo da bolha */}
+        <span className="hero-shadow absolute -bottom-[7%] left-1/2 block h-[7%] w-[64%] -translate-x-1/2 rounded-full bg-[#010a1e] blur-md" />
+      </span>
+      {/* Plaquinha: nome, skin e acessório atuais */}
+      <span className="relative left-1/2 z-10 -mt-3 block w-max max-w-[52vw] -translate-x-1/2 rounded-2xl border border-white/25 bg-[#03182e]/70 px-3 py-1.5 shadow-[0_10px_26px_rgba(0,8,26,0.5)] backdrop-blur-sm min-[900px]:-mt-5 min-[900px]:max-w-[320px] min-[900px]:px-4 min-[900px]:py-2">
+        <span className="block text-[13px] leading-tight font-black tracking-wide text-white uppercase italic min-[900px]:text-base">
+          {playerName}
+        </span>
+        <span className="block text-[11px] leading-tight font-bold text-[#9fe8ff] min-[900px]:text-sm">
+          {skinName}
+          {accessoryName ? <span className="block">{accessoryName}</span> : null}
+        </span>
+      </span>
+    </button>
+  );
+}
+
 type Mode = "solo" | "host" | "guest" | "arena";
 
 // Transporte do coop: "relay" é a conexão com o servidor autoritativo
@@ -3750,7 +3813,7 @@ export function App() {
       >
         ✨ {essence} essência · 🌳 {myTalentPoints} talentos
       </button>
-      {equippedAccessory && (
+      {menuTab !== null && equippedAccessory && (
         <span className="rounded-full border border-white/20 bg-black/45 px-3 py-1.5 text-sm font-bold text-white/85 backdrop-blur-sm">
           Vestindo: {ACCESSORIES.find((a) => a.id === equippedAccessory)?.name}
         </span>
@@ -3765,6 +3828,19 @@ export function App() {
       {menuTab === null && (
         <div className="absolute top-[8.5%] right-0 z-[5] w-32 sm:w-44 lg:top-[15%] lg:right-[5%] lg:w-[400px]">
           <HeroAmeba />
+        </div>
+      )}
+      {menuTab === null && (
+        <div className="absolute top-[30%] right-2 z-[6] w-[104px] sm:w-[128px] min-[900px]:top-auto min-[900px]:right-[6.5%] min-[900px]:bottom-[6%] min-[900px]:w-[216px]">
+          <PlayerAmebaBubble
+            skinIdx={selSkin}
+            skinName={(SKINS[selSkin] ?? selSkinDef).name}
+            glow={(SKINS[selSkin] ?? selSkinDef).glow}
+            accessory={equippedAccessory}
+            accessoryName={ACCESSORIES.find((a) => a.id === equippedAccessory)?.name ?? null}
+            playerName={myName}
+            onOpen={() => setMenuTab("skins")}
+          />
         </div>
       )}
       <main
