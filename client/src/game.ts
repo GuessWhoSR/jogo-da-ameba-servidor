@@ -137,7 +137,7 @@ export const MUTATIONS: MutationDef[] = [
     name: "Cloroplastos",
     icon: "☀️",
     tagline: "Fotossíntese que cura",
-    desc: (l) => `Regenera ${(l * 0.45).toFixed(1).replace(".", ",")} de vida por segundo; parte disso cura seu parceiro perto.`,
+    desc: (l) => `Regenera ${(l * 0.52).toFixed(1).replace(".", ",")} de vida por segundo; parte disso cura seu parceiro perto.`,
     color: "#3ce88a",
     max: 5,
   },
@@ -217,7 +217,7 @@ export const MUTATIONS: MutationDef[] = [
     name: "Presas Vampíricas",
     icon: "🦷",
     tagline: "Bebe a vida de quem absorve",
-    desc: (l) => `Cada inimigo absorvido cura ${(0.25 + l * 0.28).toFixed(1).replace(".", ",")} de vida; críticos curam ${(0.5 + l * 0.55).toFixed(1).replace(".", ",")}. O roubo de vida tem um teto baixo por segundo.`,
+    desc: (l) => `Cada inimigo absorvido cura ${(0.3 + l * 0.34).toFixed(1).replace(".", ",")} de vida; críticos curam ${(0.6 + l * 0.65).toFixed(1).replace(".", ",")}. O roubo de vida tem um teto baixo por segundo.`,
     color: "#ff4d6d",
     max: 5,
   },
@@ -370,7 +370,7 @@ export const MUTATIONS: MutationDef[] = [
     name: "Flor da Vida",
     icon: "🌸",
     tagline: "Borboletas trabalhando pra você",
-    desc: (l) => `Borboletas trazem DNA de ${l * 28}% mais longe e a flor regenera ${(l * 0.35).toFixed(1).replace(".", ",")} de vida/s.`,
+    desc: (l) => `Borboletas trazem DNA de ${l * 28}% mais longe e a flor regenera ${(l * 0.42).toFixed(1).replace(".", ",")} de vida/s.`,
     color: "#ff8ad8",
     max: 5,
   },
@@ -447,7 +447,7 @@ export const ACTIVES: ActiveDef[] = [
     rarity: "raro",
     name: "Cura Celular",
     tagline: "Fecha as feridas na hora",
-    desc: (l) => `Recupera ${10 + l * 3.5}% da vida máxima na hora.`,
+    desc: (l) => `Recupera ${11 + l * 4}% da vida máxima na hora.`,
     color: "#3ce88a",
     max: 4,
     icon: "💚",
@@ -578,7 +578,7 @@ export const PASSIVES: PassiveDef[] = [
   { id: "forca", rarity: "epico", name: "Força Bruta", icon: "💪", desc: "+9% de dano em tudo", basePrice: 125, max: 5, color: "#ff8a5c" },
   { id: "velocidade", rarity: "comum", name: "Nado Rápido", icon: "👟", desc: "+6% de velocidade", basePrice: 70, max: 5, color: "#38c8ff" },
   { id: "armadura", rarity: "raro", name: "Casca Grossa", icon: "🛡️", desc: "+2 de armadura", basePrice: 90, max: 5, color: "#d8b48a" },
-  { id: "regeneracao", rarity: "epico", name: "Regeneração", icon: "🌿", desc: "+0,35 de vida por segundo", basePrice: 120, max: 4, color: "#3ce88a" },
+  { id: "regeneracao", rarity: "epico", name: "Regeneração", icon: "🌿", desc: "+0,4 de vida por segundo", basePrice: 120, max: 4, color: "#3ce88a" },
   { id: "ima", rarity: "comum", name: "Ímã de DNA", icon: "🧲", desc: "+28% de alcance do ímã", basePrice: 60, max: 5, color: "#ffc24d" },
   { id: "critico", rarity: "epico", name: "Olho Clínico", icon: "🎯", desc: "+6% de chance de crítico", basePrice: 100, max: 5, color: "#ffe14d" },
   { id: "impulso", rarity: "raro", name: "Impulso Ágil", icon: "💨", desc: "Impulso recarrega 12% mais rápido", basePrice: 70, max: 5, color: "#a8e2ff" },
@@ -586,12 +586,13 @@ export const PASSIVES: PassiveDef[] = [
   { id: "ganancia", rarity: "raro", name: "Ganância", icon: "🪙", desc: "+8% de moedas dos inimigos", basePrice: 90, max: 5, color: "#ffc24d" },
   { id: "alcance", rarity: "raro", name: "Tentáculos Longos", icon: "🔭", desc: "+10% de alcance dos poderes", basePrice: 90, max: 5, color: "#8ad8ff" },
   { id: "esquiva", rarity: "lendario", name: "Corpo Escorregadio", icon: "🍃", desc: "+5% de chance de esquiva", basePrice: 120, max: 5, color: "#9fe870" },
-  // ---- expansão do catálogo: 30 passivas no total. A lojinha sorteia
+  // ---- expansão do catálogo: 31 passivas no total. A lojinha sorteia
   // 3 por jogador a cada horda (peso pela raridade) e dá pra roletar.
   { id: "pele-elastica", rarity: "comum", name: "Pele Elástica", icon: "🫧", desc: "+12% de resistência a empurrão e +3% de velocidade", basePrice: 60, max: 5, color: "#a8e2ff" },
   { id: "cilios", rarity: "comum", name: "Cílios Acelerados", icon: "🌀", desc: "+4% de velocidade e impulso 6% mais rápido", basePrice: 65, max: 5, color: "#7ae0ff" },
   { id: "faro", rarity: "comum", name: "Faro de Nutrientes", icon: "👃", desc: "+18% de ímã e +4% de DNA absorvido", basePrice: 65, max: 5, color: "#ffb84d" },
   { id: "digestao", rarity: "raro", name: "Digestão Eficiente", icon: "🍽️", desc: "+0,22 de vida/s e gotas de cura curam +8%", basePrice: 95, max: 5, color: "#3ce88a" },
+  { id: "nascente-vital", rarity: "raro", name: "Nascente Vital", icon: "💧", desc: "+1,1% de chance de cair gota de cura dos inimigos que você absorve", basePrice: 85, max: 5, color: "#3ce88a" },
   { id: "membrana-densa", rarity: "comum", name: "Membrana Densa", icon: "🧱", desc: "+1 de armadura e +8 de vida máxima", basePrice: 75, max: 5, color: "#d8b48a" },
   { id: "sensores", rarity: "comum", name: "Sensores de Ponto Fraco", icon: "🔍", desc: "+3% de chance de crítico", basePrice: 70, max: 5, color: "#ffe14d" },
   { id: "bolsa", rarity: "comum", name: "Bolsa de Moedas", icon: "👛", desc: "+5% de moedas dos inimigos e +10 de vida máxima", basePrice: 60, max: 5, color: "#ffc24d" },
@@ -640,7 +641,7 @@ export function rerollPrice(rerollsDone: number, wave: number): number {
   return Math.round(30 * Math.pow(2.2, rerollsDone - 1) * (1 + wave * 0.05));
 }
 
-// Sorteia `count` passivas distintas do catálogo de 30, pesando pela
+// Sorteia `count` passivas distintas do catálogo de 31, pesando pela
 // raridade (comum aparece direto; lendária e mítica são raras de verdade).
 // Passivas no nível máximo ficam fora; `exclude` evita repetir as ofertas
 // atuais numa roleta quando o catálogo ainda tem folga.
@@ -1256,6 +1257,14 @@ export interface Player {
   // stop repeating the same build over and over.
   avoid: string[];
   seenCd: Record<string, number>;
+  // Escolhas de evolução ganhas e ainda não mostradas (level-ups
+  // acumulados ou entrada no meio da partida): viram uma tela de
+  // escolha por vez, sorteada na hora de mostrar — assim a opção
+  // seguinte já enxerga o poder que você acabou de pegar.
+  queuedChoices: number;
+  // Jogador desconectado/saiu (só o servidor standalone marca): a ameba
+  // continua no level do grupo, mas não divide o XP de quem ficou.
+  away: boolean;
 }
 
 export type EnemyKind =
@@ -1617,6 +1626,8 @@ function makePlayer(
     buffT: 0,
     avoid,
     seenCd: {},
+    queuedChoices: 0,
+    away: false,
   };
 }
 
@@ -1805,8 +1816,8 @@ export function statsFor(p: Player): Stats {
     // dano da horda — sustento segura a barra, não enche ela sozinho.
     regen: (() => {
       const raw =
-        (m("foto") * 0.45 + m("flor") * 0.35) * (has("jardim") ? 1.3 : 1) +
-        pas("regeneracao") * 0.35 + pas("digestao") * 0.22 +
+        (m("foto") * 0.52 + m("flor") * 0.42) * (has("jardim") ? 1.3 : 1) +
+        pas("regeneracao") * 0.4 + pas("digestao") * 0.22 +
         pas("coracao-duplo") * 0.18 + tal("regeneracao-primordial") * 0.18 +
         (has("tardigrado") ? 0.3 : 0);
       const soft = 0.5 + p.maxHp * 0.006;
@@ -1908,7 +1919,7 @@ function damageEnemy(
     const presas = owner.muts["presas"] ?? 0;
     if (presas > 0 && !owner.down) {
       const heal =
-        (0.5 + presas * 0.55) *
+        (0.6 + presas * 0.65) *
         (stats.synergies.some((s) => s.id === "vampiro") ? 1.35 : 1) *
         (stats.synergies.some((s) => s.id === "sortevampira") ? 1.3 : 1);
       healLifesteal(owner, heal);
@@ -1956,19 +1967,22 @@ const COIN_VALUE: Record<EnemyKind, number> = {
 };
 
 // Chance an absorbed enemy leaves a healing droplet behind. Tough enemies
-// are a reliable pharmacy; the boss always drops a few.
+// are a reliable pharmacy; the boss always drops a few. (v26: chances
+// subiram ~50-80% nos bichos comuns — a cura tinha ficado rara demais
+// depois do nerf do roubo de vida. O teto de gotas no chão e a cura de
+// 10% da vida máxima por gota seguram o exagero.)
 const HEAL_DROP_CHANCE: Record<EnemyKind, number> = {
-  bacteria: 0.012, virus: 0.012, paramecio: 0.02, fungo: 0.12, nk: 0.04, esporo: 0.008, boss: 1,
-  caracol: 0.1, aguaviva: 0.035, sanguessuga: 0.03, hidra: 0.08,
-  artilheiro: 0.045, protetor: 0.09, fantasma: 0.035,
-  rotifero: 0.1, bacteriofago: 0.04,
-  ourico: 0.08, lampreia: 0.035, medusa: 0.06, escaravelho: 0.1,
-  salamandra: 0.06, espectro: 0.045, kraken: 0.2, serafim: 0.11,
-  incubadora: 0.1, fujao: 0.04, pavio: 0.03,
+  bacteria: 0.022, virus: 0.022, paramecio: 0.032, fungo: 0.14, nk: 0.055, esporo: 0.014, boss: 1,
+  caracol: 0.12, aguaviva: 0.05, sanguessuga: 0.045, hidra: 0.1,
+  artilheiro: 0.06, protetor: 0.11, fantasma: 0.05,
+  rotifero: 0.12, bacteriofago: 0.055,
+  ourico: 0.1, lampreia: 0.05, medusa: 0.075, escaravelho: 0.12,
+  salamandra: 0.075, espectro: 0.06, kraken: 0.24, serafim: 0.13,
+  incubadora: 0.12, fujao: 0.055, pavio: 0.045,
 };
 
 function dropHeal(state: GameState, x: number, y: number) {
-  if (state.heals.length >= 3) return;
+  if (state.heals.length >= 4) return;
   const a = Math.random() * Math.PI * 2;
   const s = 30 + Math.random() * 80;
   state.heals.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 35 });
@@ -2008,8 +2022,11 @@ function killEnemy(state: GameState, e: Enemy, owner: Player) {
   }
   if (
     !filhote &&
-    ((e.elite && Math.random() < 0.4) ||
-    Math.random() < HEAL_DROP_CHANCE[e.kind] + (owner.talents["sorte-primordial"] ?? 0) * 0.01)
+    ((e.elite && Math.random() < 0.5) ||
+    Math.random() <
+      HEAL_DROP_CHANCE[e.kind] +
+        (owner.talents["sorte-primordial"] ?? 0) * 0.01 +
+        (owner.passives["nascente-vital"] ?? 0) * 0.011)
   ) dropHeal(state, e.x, e.y);
   if (e.kind === "boss") {
     dropHeal(state, e.x + 60, e.y + 30);
@@ -2017,7 +2034,7 @@ function killEnemy(state: GameState, e: Enemy, owner: Player) {
   const presas = owner.muts["presas"] ?? 0;
   if (presas > 0 && !owner.down) {
     const heal =
-      (0.25 + presas * 0.28) *
+      (0.3 + presas * 0.34) *
       (statsFor(owner).synergies.some((s) => s.id === "vampiro") ? 1.35 : 1) *
       (e.kind === "boss" ? 4 : 1);
     healLifesteal(owner, heal);
@@ -2719,7 +2736,7 @@ function fireActive(state: GameState, p: Player, id: string) {
   const has = (s: string) => stats.synergies.some((x) => x.id === s);
   p.activeCds[id] = def.cooldown(lvl) * (id === "cura" && has("coracao") ? 0.85 : 1);
   if (id === "cura") {
-    const heal = p.maxHp * (0.1 + lvl * 0.035);
+    const heal = p.maxHp * (0.11 + lvl * 0.04);
     p.hp = Math.min(p.maxHp, p.hp + heal);
     floatText(state, p.x, p.y - stats.radius - 18, `+${Math.round(heal)}`, "#3ce88a", true);
     burst(state, p.x, p.y, "#3ce88a", 24, 130);
@@ -3019,32 +3036,89 @@ export function applyChoice(state: GameState, playerIdx: number, mutationId: str
       floatText(state, p.x, p.y - 60, `COMBO: ${s.name}!`, "#ffc24d", true);
     }
   }
+  // Level-ups acumulados (ou entrada no meio da partida): a próxima
+  // escolha da fila abre na sequência, já sorteada com a build nova.
+  materializeChoices(state);
   return true;
 }
 
+// Mostra a próxima escolha de evolução de cada jogador que tem escolha
+// na fila e ainda não está com a tela aberta. No level compartilhado
+// todo mundo ganha a escolha no mesmo instante, então as telas abrem
+// juntas pra todo mundo — o jogo desacelera uma vez só por level.
+export function materializeChoices(state: GameState) {
+  for (const p of state.players) {
+    // Quem está fora (desconectado/saiu) acumula as escolhas na fila,
+    // mas a tela não abre pra ele: senão a partida ficaria em câmera
+    // lenta esperando alguém que não está lá. Ao voltar, as escolhas
+    // aparecem uma por vez.
+    if (p.away || p.queuedChoices <= 0) continue;
+    if (state.pending.some((c) => c.player === p.idx)) continue;
+    const options = rollOptions(p);
+    if (options.length === 0) {
+      p.queuedChoices = 0; // build no máximo: nada mais pra escolher
+      continue;
+    }
+    p.queuedChoices -= 1;
+    state.pending.push({ player: p.idx, options });
+  }
+}
+
+// Quem entra no meio da partida coop nasce no level do grupo e recebe
+// as escolhas de evolução que o grupo já teve, uma por vez, pra montar
+// a própria build e alcançar todo mundo.
+export function syncPlayerToGroupLevel(state: GameState, p: Player) {
+  const ref = state.players.find((q) => q !== p);
+  if (!ref) return;
+  p.level = ref.level;
+  p.xp = ref.xp;
+  p.xpNext = ref.xpNext;
+  p.queuedChoices += Math.max(0, ref.level - 1);
+  materializeChoices(state);
+}
+
+// XP e level são do GRUPO: todo DNA que qualquer jogador absorve vai
+// pra barra comum (espelhada em level/xp/xpNext de cada jogador, pra
+// HUD e snapshot continuarem simples) e, quando o grupo sobe de nível,
+// todo mundo sobe junto e escolhe evolução ao mesmo tempo — nada de o
+// jogo desacelerar uma vez pra cada jogador em momentos diferentes.
+// O ganho é dividido pelo tamanho do grupo pra manter o ritmo de
+// evolução de antes: sem dividir, cada jogador uparia N vezes mais
+// rápido e a partida viraria passeio. Quem está desconectado (away)
+// não entra na divisão, mas continua acompanhando o level do grupo.
+// Solo: grupo de 1, exatamente como sempre foi.
 function gainXp(state: GameState, p: Player, amount: number) {
   const diff = DIFFICULTIES[state.difficulty] ?? DIFFICULTIES[0]!;
-  p.xp +=
-    amount * statsFor(p).xpMul * diff.xpMul * coopRewardMul(state.players.length);
-  while (p.xp >= p.xpNext) {
-    p.xp -= p.xpNext;
-    p.level += 1;
+  const active = Math.max(1, state.players.filter((q) => !q.away).length);
+  const gain =
+    (amount * statsFor(p).xpMul * diff.xpMul * coopRewardMul(active)) / active;
+  for (const q of state.players) q.xp += gain;
+  const ref = state.players[0] ?? p;
+  while (ref.xp >= ref.xpNext) {
+    for (const q of state.players) {
+      q.xp -= q.xpNext;
+      q.level += 1;
+    }
     // Gentle early curve so the first mutations arrive quickly, then it
     // steepens hard: a 20-wave run should end around level 24-28, not
     // with every power in the game maxed.
-    p.xpNext = Math.round(
-      4 + p.level * 3.6 + Math.pow(p.level, 1.6) +
-        Math.pow(Math.max(0, p.level - 11), 2) * 3.6,
+    const xpNext = Math.round(
+      4 + ref.level * 3.6 + Math.pow(ref.level, 1.6) +
+        Math.pow(Math.max(0, ref.level - 11), 2) * 3.6,
     );
-    p.hp = Math.min(p.maxHp, p.hp + 6);
-    for (const id of Object.keys(p.seenCd)) {
-      p.seenCd[id] = Math.max(0, (p.seenCd[id] ?? 0) - 1);
+    for (const q of state.players) {
+      q.xpNext = xpNext;
+      // Caído também sobe junto (e escolhe evolução caído mesmo).
+      q.hp = Math.min(q.maxHp, q.hp + 6);
+      for (const id of Object.keys(q.seenCd)) {
+        q.seenCd[id] = Math.max(0, (q.seenCd[id] ?? 0) - 1);
+      }
+      q.queuedChoices += 1;
+      burst(state, q.x, q.y, "#ffc24d", 30, 200);
+      state.events.push({ type: "levelup", player: q.idx });
     }
-    const options = rollOptions(p);
-    if (options.length > 0) state.pending.push({ player: p.idx, options });
-    burst(state, p.x, p.y, "#ffc24d", 30, 200);
-    state.events.push({ type: "levelup", player: p.idx });
   }
+  materializeChoices(state);
 }
 
 export function step(state: GameState, inputs: Input[], rawDt: number) {
@@ -3104,8 +3178,8 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
   if (state.wavePhase === "fighting") state.healT -= dt;
   if (state.wavePhase === "fighting" && state.healT <= 0) {
     const someoneHurt = state.players.some((p) => !p.down && p.hp < p.maxHp * 0.75);
-    if (someoneHurt && state.heals.length < 2) {
-      state.healT = 55;
+    if (someoneHurt && state.heals.length < 3) {
+      state.healT = 42;
       const hurt = state.players.filter((p) => !p.down && p.hp < p.maxHp * 0.75);
       const anchor = hurt[Math.floor(Math.random() * hurt.length)] ?? state.players[0];
       if (anchor) {
@@ -4889,7 +4963,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
     }
     if (d < stats.radius + 14) {
       const heal =
-        Math.max(8, nearest.maxHp * 0.09) *
+        Math.max(9, nearest.maxHp * 0.1) *
         (1 + (nearest.passives["digestao"] ?? 0) * 0.08);
       nearest.hp = Math.min(nearest.maxHp, nearest.hp + heal);
       hd.life = 0;
