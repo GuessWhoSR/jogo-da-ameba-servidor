@@ -28,7 +28,8 @@ import { eq } from "drizzle-orm";
 import { isOffensiveName } from "../../client/src/nameFilter";
 import * as schema from "./schema";
 import {
-  ACCESSORY_BY_ID,
+  encodeEquipped,
+  parseEquipped,
   DIFFICULTIES,
   MODIFIERS,
   STRAINS,
@@ -240,7 +241,8 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
 }
 
 function sanitizeAccessory(value: unknown): string | null {
-  return typeof value === "string" && ACCESSORY_BY_ID.has(value) ? value : null;
+  // Três encaixes ("cabeca|rosto|costas") ou id único antigo.
+  return typeof value === "string" ? encodeEquipped(parseEquipped(value)) : null;
 }
 
 function validClientId(value: unknown): value is string {

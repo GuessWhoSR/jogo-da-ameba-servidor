@@ -117,7 +117,66 @@ const ACCESSORY_PRICES: Record<string, number> = {
   "manto-real": 3100, "coroa-diamante": 3400, "terceiro-olho": 3600,
   "asas-fenix": 4800, "anel-neon": 5400, "coroa-tempestade": 6000,
   "aureola-eclipse": 6800, "manto-galaxia": 7600, "cristais-eternos": 8500,
+  "oculos-corrida": 110, "mochila-explorador": 130, "mascara-gas": 360,
+  "capa-rasgada": 450, "fedora-mafioso": 900, "mascara-oni": 950,
 };
+
+// Encaixe de cada acessório (espelha ACCESSORIES em game.ts): cabeça,
+// rosto e costas equipados ao mesmo tempo. O equipado mora na mesma
+// coluna de sempre como "cabeca|rosto|costas"; id único antigo é lido
+// no encaixe certo, sem migração e sem ninguém perder o que comprou.
+const ACCESSORY_SLOTS: Record<string, "cabeca" | "rosto" | "costas"> = {
+  florzinha: "cabeca", "chapeu-palha": "cabeca", lacinho: "cabeca",
+  "oculos-escuros": "rosto", bigode: "rosto", gravata: "rosto",
+  bone: "cabeca", cachecol: "rosto", "faixa-karate": "cabeca",
+  "orelhas-gato": "cabeca", "oculos-coracao": "rosto", asinhas: "costas",
+  "coroa-flores": "cabeca", aureola: "cabeca", anteninhas: "cabeca",
+  "chapeu-pirata": "cabeca", fones: "cabeca", "capa-heroi": "costas",
+  "bone-treinador": "cabeca", "bandana-ninja": "cabeca",
+  "orelhas-raposa": "cabeca", "chapeu-capitao": "cabeca",
+  moicano: "cabeca", chifres: "cabeca", "asas-anjo": "costas",
+  "rabo-sereia": "costas", "capa-vampiro": "costas", capacete: "cabeca",
+  "oculos-vr": "rosto", "coroa-ouro": "cabeca", "mascara-ninja": "rosto",
+  "espada-pirata": "costas", "esfera-estrelada": "costas",
+  "cabelo-dourado": "cabeca", "chapeu-mago": "cabeca",
+  "asas-dragao": "costas", "aureola-celestial": "cabeca",
+  "manto-real": "costas", "coroa-diamante": "cabeca",
+  "terceiro-olho": "rosto", "asas-fenix": "costas", "anel-neon": "costas",
+  "coroa-tempestade": "cabeca", "aureola-eclipse": "cabeca",
+  "manto-galaxia": "costas", "cristais-eternos": "costas",
+  "oculos-corrida": "rosto", "mochila-explorador": "costas",
+  "mascara-gas": "rosto", "capa-rasgada": "costas",
+  "fedora-mafioso": "cabeca", "mascara-oni": "rosto",
+};
+type EquippedSlots = { cabeca: string | null; rosto: string | null; costas: string | null };
+function parseEquippedSlots(value: string | null | undefined): EquippedSlots {
+  const out: EquippedSlots = { cabeca: null, rosto: null, costas: null };
+  if (!value) return out;
+  for (const part of value.split("|")) {
+    const id = part.trim();
+    const slot = ACCESSORY_SLOTS[id];
+    if (slot) out[slot] = id;
+  }
+  return out;
+}
+function encodeEquippedSlots(eq: EquippedSlots): string | null {
+  if (!eq.cabeca && !eq.rosto && !eq.costas) return null;
+  return `${eq.cabeca ?? ""}|${eq.rosto ?? ""}|${eq.costas ?? ""}`;
+}
+function withEquippedSlot(
+  value: string | null | undefined,
+  slot: "cabeca" | "rosto" | "costas",
+  id: string | null,
+): string | null {
+  const eq = parseEquippedSlots(value);
+  eq[slot] = id;
+  return encodeEquippedSlots(eq);
+}
+// Valida um equipado vindo do cliente (sala/arena): só ids que existem,
+// um por encaixe, devolvido na forma canônica.
+function sanitizeEquipped(value: string | null | undefined): string | null {
+  return encodeEquippedSlots(parseEquippedSlots(value));
+}
 
 function parseOwned(json: string | null | undefined): string[] {
   try {
@@ -526,7 +585,8 @@ function buildSaveCode(snap: ProgressSnapshot): string {
       .map(([id, rank]) => [TALENT_IDS.indexOf(id), rank])
       .filter(([idx]) => (idx ?? -1) >= 0),
     o: snap.owned.map((id) => ACCESSORY_IDS.indexOf(id)).filter((i) => i >= 0),
-    eq: snap.equipped ? ACCESSORY_IDS.indexOf(snap.equipped) : -1,
+    eq: (() => { const first = Object.values(parseEquippedSlots(snap.equipped)).find(Boolean); return first ? ACCESSORY_IDS.indexOf(first) : -1; })(),
+    eqs: Object.values(parseEquippedSlots(snap.equipped)).map((id) => (id ? ACCESSORY_IDS.indexOf(id) : -1)),
     n: snap.displayName ?? "",
     m: snap.muted,
     d: snap.preferredDifficulty,
@@ -583,7 +643,16 @@ function parseSaveCode(compact: string): ProgressSnapshot | null {
       )
     : [];
   const eqIdx = clampInt(p.eq, -1, ACCESSORY_IDS.length - 1);
-  const equipped = eqIdx >= 0 ? (ACCESSORY_IDS[eqIdx] ?? null) : null;
+  let equipped: string | null = eqIdx >= 0 ? (ACCESSORY_IDS[eqIdx] ?? null) : null;
+  if (Array.isArray(p.eqs)) {
+    const slots: EquippedSlots = { cabeca: null, rosto: null, costas: null };
+    for (const rawIdx of p.eqs.slice(0, 3)) {
+      const id = ACCESSORY_IDS[clampInt(rawIdx, -1, ACCESSORY_IDS.length - 1)];
+      const slot = id ? ACCESSORY_SLOTS[id] : undefined;
+      if (id && slot) slots[slot] = id;
+    }
+    equipped = encodeEquippedSlots(slots) ?? equipped;
+  }
   const records: number[][] = [];
   if (Array.isArray(p.rec)) {
     for (const rec of p.rec.slice(0, 5)) {
@@ -617,7 +686,7 @@ function parseSaveCode(compact: string): ProgressSnapshot | null {
     equippedTitle: typeof p.ti === "string" && p.ti ? p.ti.slice(0, 40) : null,
     talents,
     owned,
-    equipped: equipped && owned.includes(equipped) ? equipped : null,
+    equipped: (() => { const eq = parseEquippedSlots(equipped); for (const k of ["cabeca", "rosto", "costas"] as const) { if (eq[k] && !owned.includes(eq[k]!)) eq[k] = null; } return encodeEquippedSlots(eq); })(),
     displayName:
       typeof p.n === "string" && p.n.trim() ? p.n.trim().slice(0, 24) : null,
     muted: clampInt(p.m, 0, 1),
@@ -682,7 +751,7 @@ async function applySnapshot(
     equippedTitle: current?.equippedTitle ?? snap.equippedTitle,
     talents: JSON.stringify(mergedTalents),
     ownedAccessories: JSON.stringify(owned),
-    equippedAccessory: equipped && owned.includes(equipped) ? equipped : null,
+    equippedAccessory: (() => { const eq = parseEquippedSlots(equipped); for (const k of ["cabeca", "rosto", "costas"] as const) { if (eq[k] && !owned.includes(eq[k]!)) eq[k] = null; } return encodeEquippedSlots(eq); })(),
     displayName: current?.displayName || snap.displayName,
     muted: snap.muted,
     preferredDifficulty: snap.preferredDifficulty,
@@ -1173,7 +1242,7 @@ export const Actions = {
       name: z.string().trim().min(1).max(24),
       difficulty: z.number().int().min(0).max(6).default(0),
       skin: z.number().int().min(0).max(30).default(0),
-      accessory: z.string().max(40).nullable().default(null),
+      accessory: z.string().max(120).nullable().default(null),
       isPublic: z.boolean().default(false),
       serverName: z.string().trim().max(32).default(""),
       // Code already created on the fast relay: the room here (roster,
@@ -1213,9 +1282,7 @@ export const Actions = {
         difficulty: args.difficulty,
         hostSkin: args.skin,
         hostAccessory:
-          args.accessory && ACCESSORY_PRICES[args.accessory] !== undefined
-            ? args.accessory
-            : null,
+          sanitizeEquipped(args.accessory),
         hostTalents: JSON.stringify(parseTalents(prog?.talents)),
         isPublic: args.isPublic ? 1 : 0,
         serverName,
@@ -1356,7 +1423,7 @@ export const Actions = {
       clientId: z.string().min(4).max(64),
       name: z.string().trim().min(1).max(24),
       skin: z.number().int().min(0).max(30).default(1),
-      accessory: z.string().max(40).nullable().default(null),
+      accessory: z.string().max(120).nullable().default(null),
       avoid: z.array(z.string().max(40)).max(24).default([]),
     }),
     response: z.object({
@@ -1394,9 +1461,7 @@ export const Actions = {
         name: args.name,
         skin: args.skin,
         accessory:
-          args.accessory && ACCESSORY_PRICES[args.accessory] !== undefined
-            ? args.accessory
-            : null,
+          sanitizeEquipped(args.accessory),
         // Marcadores de carga de Fragmento viajam junto dos poderes:
         // o anfitrião aplica o bônus ao montar a partida.
         unlocks: JSON.stringify([
@@ -2401,7 +2466,7 @@ export const Actions = {
   }),
 
   buyFragmentItem: defineAction({
-    description: "Buys an item from the exclusive Fragmento Primordial shop (daily-mission currency): rotating weekly skin, rare strain, ranking title, double-essence boost or start-of-run charges.",
+    description: "Buys an item from the exclusive Fragmento Primordial shop (daily-mission currency): rotating weekly skin, rare character, ranking title, double-essence boost or start-of-run charges.",
     request: z.object({
       clientId: z.string().min(4).max(64),
       itemId: z.string().min(1).max(40),
@@ -2431,7 +2496,7 @@ export const Actions = {
         if (view.items.includes(skinId)) return fail("Você já tem a skin exclusiva desta semana.");
         patch.fragmentItems = JSON.stringify([...view.items, skinId]);
       } else if (args.itemId === "cepa-primordial") {
-        if (view.items.includes("cepa-primordial")) return fail("Você já desbloqueou a Cepa Primordial.");
+        if (view.items.includes("cepa-primordial")) return fail("Você já desbloqueou a Astra, a Primordial.");
         patch.fragmentItems = JSON.stringify([...view.items, "cepa-primordial"]);
       } else if (args.itemId === "titulo-lenda") {
         if (view.items.includes("titulo-lenda")) return fail("Você já tem o título Lenda da Placa.");
@@ -2542,7 +2607,7 @@ export const Actions = {
       const next = {
         coins: wallet.coins - price,
         owned: [...wallet.owned, args.accessoryId],
-        equipped: args.accessoryId,
+        equipped: withEquippedSlot(wallet.equipped, ACCESSORY_SLOTS[args.accessoryId] ?? "cabeca", args.accessoryId),
       };
       if (existing) {
         await db
@@ -2568,10 +2633,11 @@ export const Actions = {
   }),
 
   equipAccessory: defineAction({
-    description: "Equips an owned accessory, or removes the current one with null.",
+    description: "Equips an owned accessory into its slot (head, face or back, all at once), or removes one slot with null plus slot.",
     request: z.object({
       clientId: z.string().min(4).max(64),
       accessoryId: z.string().min(1).max(40).nullable(),
+      slot: z.enum(["cabeca", "rosto", "costas"]).optional(),
     }),
     response: z.object({
       ok: z.boolean(),
@@ -2590,7 +2656,15 @@ export const Actions = {
       if (args.accessoryId !== null && !wallet.owned.includes(args.accessoryId)) {
         return { ok: false, error: "Você ainda não comprou esse acessório.", wallet };
       }
-      const next = { ...wallet, equipped: args.accessoryId };
+      const next = {
+        ...wallet,
+        equipped:
+          args.accessoryId !== null
+            ? withEquippedSlot(wallet.equipped, ACCESSORY_SLOTS[args.accessoryId] ?? "cabeca", args.accessoryId)
+            : args.slot
+              ? withEquippedSlot(wallet.equipped, args.slot, null)
+              : null,
+      };
       if (existing) {
         await db
           .update(schema.progress)
@@ -2638,7 +2712,7 @@ export const Actions = {
       clientId: z.string().min(4).max(64),
       name: z.string().trim().min(1).max(24),
       skin: z.number().int().min(0).max(30).default(0),
-      accessory: z.string().max(40).nullable().default(null),
+      accessory: z.string().max(120).nullable().default(null),
     }),
     response: z.object({
       ok: z.boolean(),
@@ -2662,10 +2736,7 @@ export const Actions = {
           snapshot: null,
         };
       }
-      const accessory =
-        args.accessory && ACCESSORY_PRICES[args.accessory] !== undefined
-          ? args.accessory
-          : null;
+      const accessory = sanitizeEquipped(args.accessory);
       const prog = await getProgressRow(ctx, key);
       const talents = JSON.stringify(parseTalents(prog?.talents));
       if (alreadyIn) {
