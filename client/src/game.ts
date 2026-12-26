@@ -2740,6 +2740,13 @@ function startWave(state: GameState, wave: number) {
   state.spawnT = 0.7;
   for (const p of state.players) {
     p.ready = false;
+    // Ninguém começa a horda caído (ex.: entrou no meio da lojinha ou
+    // caiu bem no fim da horda anterior): levanta com 35% de vida.
+    if (p.down && !state.over) {
+      p.down = false;
+      p.reviveP = 0;
+      p.hp = Math.max(p.hp, p.maxHp * 0.35);
+    }
     // Escudo de Muco (passiva lendária): escudo fresquinho a cada horda.
     const muco = p.passives["escudo-muco"] ?? 0;
     if (muco > 0 && !p.down) {
@@ -2844,6 +2851,16 @@ function waveCleared(state: GameState) {
   for (const p of state.players) {
     const pBonus = Math.round(bonus * (1 + (p.talents["ganancia-primordial"] ?? 0) * 0.05));
     p.coinsRun += pBonus;
+    // Quem caiu na horda levanta pra lojinha: sem isso o jogador caído
+    // não conseguia comprar nem roletar (buyPassive/rerollShop recusam
+    // quem está down) e só restava pular pra próxima horda — bug
+    // relatado no celular em 2026-12-26.
+    if (p.down) {
+      p.down = false;
+      p.reviveP = 0;
+      p.hp = Math.max(p.hp, p.maxHp * 0.35);
+      state.events.push({ type: "revive", player: p.idx, text: `${p.name} levantou pra lojinha!` });
+    }
     p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.08);
     p.ready = false;
     burst(state, p.x, p.y, "#2ee6a8", 26, 180);

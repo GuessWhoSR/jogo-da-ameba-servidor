@@ -1113,6 +1113,7 @@ export function App() {
   const [roster, setRoster] = useState<RosterPlayer[]>([]);
   const [mySlot, setMySlot] = useState(0);
   const [shopMinimized, setShopMinimized] = useState(false);
+  const [shopFeedback, setShopFeedback] = useState("");
   const [roomCodeCopied, setRoomCodeCopied] = useState(false);
   // Multijogador: hosting a public server (listed for anyone) vs a
   // private room (join code only), plus the server's display name.
@@ -3184,6 +3185,7 @@ export function App() {
     if (hud.wavePhase === "shop" && lastShopWaveRef.current !== hud.wave) {
       lastShopWaveRef.current = hud.wave;
       setShopMinimized(false);
+      setShopFeedback("");
       readySeqRef.current = { ready: false, seq: readySeqRef.current.seq };
     }
     if (hud.wavePhase === "fighting") lastShopWaveRef.current = 0;
@@ -3268,9 +3270,17 @@ export function App() {
   const buyPassiveUi = (id: string) => {
     soundRef.current.ensure();
     if (mode !== "solo") {
+      setShopFeedback("");
       buySeqRef.current = { id, seq: buySeqRef.current.seq + 1 };
     } else if (stateRef.current) {
-      buyPassive(stateRef.current, 0, id);
+      const ok = buyPassive(stateRef.current, 0, id);
+      setShopFeedback(
+        ok
+          ? ""
+          : id === "pocao"
+            ? "🧪 Não deu pra usar a poção agora: confere as moedas e se a vida já está cheia."
+            : "🛍️ Não deu pra comprar essa passiva agora: confere as moedas e tenta de novo.",
+      );
     }
   };
 
@@ -3286,9 +3296,11 @@ export function App() {
   const rerollUi = () => {
     soundRef.current.ensure();
     if (mode !== "solo") {
+      setShopFeedback("");
       rerollSeqRef.current += 1;
     } else if (stateRef.current) {
-      rerollShop(stateRef.current, 0);
+      const ok = rerollShop(stateRef.current, 0);
+      setShopFeedback(ok ? "" : "🎲 Não deu pra roletar agora: confere as moedas e tenta de novo.");
     }
   };
 
@@ -3621,33 +3633,54 @@ export function App() {
           </>
         )}
 
-        {/* HUD */}
+        {/* HUD: vida grande em cima, XP + level logo embaixo dela */}
         <div className="pointer-events-none absolute inset-x-0 top-0 pt-safe">
-          <div className="h-2.5 w-full bg-black/50">
-            <div
-              className="h-full bg-gradient-to-r from-[#ffc24d] to-[#ffdf8a] shadow-[0_0_12px_rgba(255,194,77,0.8)] transition-[width] duration-200"
-              style={{ width: `${Math.min(100, (hud.xp / hud.xpNext) * 100)}%` }}
-            />
-          </div>
           <div className="flex items-start justify-between gap-2 px-3 pt-2">
-            <div className="min-w-36">
-              <div className="flex items-center gap-2">
-                <span className="rounded-full bg-[#2ee6a8] px-2 py-0.5 text-xs font-black text-[#03251b]">
-                  Nv {hud.level}
-                </span>
-                <span className="text-sm font-bold drop-shadow">{myName}</span>
-              </div>
-              <div className="mt-1.5 h-4 w-40 overflow-hidden rounded-full border border-white/25 bg-black/55">
+            <div className="w-[8.75rem] shrink-0 sm:w-60">
+              <div className="rounded-2xl border border-white/20 bg-black/55 px-2.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate text-[13px] font-black drop-shadow">{myName}</span>
+                  <span className="shrink-0 text-xs font-black text-[#ffc24d]">🪙 {hud.coins}</span>
+                </div>
                 <div
-                  className={`h-full rounded-full transition-[width] duration-200 ${hud.hp / hud.maxHp < 0.28 ? "bg-[#ff5c5c]" : "bg-gradient-to-r from-[#1db87f] to-[#2ee6a8]"}`}
-                  style={{ width: `${Math.max(0, (hud.hp / hud.maxHp) * 100)}%` }}
-                />
-              </div>
-              <div className="mt-0.5 text-xs font-bold text-white/90 drop-shadow">
-                {hud.hp} / {hud.maxHp} de vida
-              </div>
-              <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-0.5 text-sm font-black text-[#ffc24d] backdrop-blur">
-                🪙 {hud.coins}
+                  className="relative mt-1.5 h-6 overflow-hidden rounded-lg border border-white/35 bg-black/75 shadow-[inset_0_2px_6px_rgba(0,0,0,0.8)]"
+                  role="progressbar"
+                  aria-label={`Vida: ${Math.ceil(hud.hp)} de ${hud.maxHp}`}
+                  aria-valuenow={Math.ceil(hud.hp)}
+                  aria-valuemin={0}
+                  aria-valuemax={hud.maxHp}
+                >
+                  <div
+                    className={`h-full transition-[width] duration-200 ${hud.hp / hud.maxHp < 0.28 ? "animate-pulse bg-gradient-to-r from-[#c81e3a] to-[#ff5c5c]" : "bg-gradient-to-r from-[#0f9d63] via-[#2ee6a8] to-[#8dffc7]"}`}
+                    style={{ width: `${Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100))}%` }}
+                  />
+                  <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-white/20" aria-hidden="true" />
+                  <span className="absolute inset-0 flex items-center justify-between px-1.5 text-[11px] font-black text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.9)]">
+                    <span>❤️ VIDA</span>
+                    <span className="tabular-nums">{Math.ceil(hud.hp)}/{hud.maxHp}</span>
+                  </span>
+                </div>
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  <span className="shrink-0 rounded-md bg-[#ffc24d] px-1.5 py-0.5 text-[11px] leading-none font-black text-[#3a2703] shadow-[0_0_10px_rgba(255,194,77,0.55)]">
+                    Nv {hud.level}
+                  </span>
+                  <div
+                    className="relative h-4 min-w-0 flex-1 overflow-hidden rounded-md border border-[#ffc24d]/60 bg-black/75 shadow-[inset_0_2px_5px_rgba(0,0,0,0.8)]"
+                    role="progressbar"
+                    aria-label={`XP do nível ${hud.level}: ${Math.floor(hud.xp)} de ${hud.xpNext}`}
+                    aria-valuenow={Math.floor(hud.xp)}
+                    aria-valuemin={0}
+                    aria-valuemax={hud.xpNext}
+                  >
+                    <div
+                      className="h-full bg-gradient-to-r from-[#f59e0b] via-[#ffc24d] to-[#ffdf8a] shadow-[0_0_10px_rgba(255,194,77,0.8)] transition-[width] duration-200"
+                      style={{ width: `${Math.min(100, (hud.xp / Math.max(1, hud.xpNext)) * 100)}%` }}
+                    />
+                    <span className="absolute inset-0 flex items-center justify-center text-[10px] leading-none font-black text-white tabular-nums [text-shadow:0_1px_3px_rgba(0,0,0,0.95)]">
+                      XP {Math.floor(hud.xp)}/{hud.xpNext}
+                    </span>
+                  </div>
+                </div>
               </div>
               {mode !== "solo" && netStatusBadge("mt-1.5 backdrop-blur", true)}
               {hud.partners.map((partner) => (
@@ -3666,12 +3699,12 @@ export function App() {
                 </div>
               ))}
             </div>
-            <div className="text-center">
+            <div className="min-w-0 flex-1 px-1 text-center">
               <div className="text-[11px] font-black tracking-[0.2em] text-[#38c8ff] drop-shadow">
                 {hud.wave > hud.totalWaves ? "MODO INFINITO" : diffDef.name.toUpperCase()}
               </div>
-              <div className="text-[26px] leading-7 font-black tabular-nums drop-shadow-[0_2px_8px_rgba(0,0,0,0.7)]">
-                🌊 Horda {hud.wave}
+              <div className="text-[19px] leading-6 font-black whitespace-nowrap tabular-nums drop-shadow-[0_2px_8px_rgba(0,0,0,0.7)] sm:text-[26px] sm:leading-7">
+                <span className="hidden sm:inline">🌊 </span>Horda {hud.wave}
                 <span className="text-base text-white/70">
                   {hud.wave > hud.totalWaves ? " ∞" : `/${hud.totalWaves}`}
                 </span>
@@ -3703,7 +3736,7 @@ export function App() {
                 {" · "}{(MAPS[hud.map] ?? MAPS[0]!).name}
               </div>
             </div>
-            <div className="pointer-events-auto flex gap-2">
+            <div className="pointer-events-auto flex shrink-0 gap-2">
               <button
                 type="button"
                 aria-label={muted ? "Ativar som" : "Silenciar"}
@@ -3833,7 +3866,7 @@ export function App() {
             type="button"
             onClick={cycleSpeed}
             aria-label={`Velocidade do jogo: ${gameSpeed} vezes. Toque pra mudar.`}
-            className="absolute right-4 top-[calc(env(safe-area-inset-top)+4.5rem)] z-30 rounded-full border border-white/25 bg-black/45 px-3.5 py-2 text-sm font-black text-white backdrop-blur-sm active:scale-95"
+            className="absolute bottom-10 left-4 z-30 rounded-full border border-white/25 bg-black/45 px-3.5 py-2 text-sm font-black text-white backdrop-blur-sm active:scale-95 pb-safe"
           >
             ⏩ {String(gameSpeed).replace(".", ",")}x
           </button>
@@ -3855,14 +3888,14 @@ export function App() {
 
         {/* Between-wave shop: coins buy passives; powers come from DNA */}
         {hud.wavePhase === "shop" && !hud.over && !shopMinimized && (
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#02090e] via-[#02090e]/95 to-transparent px-3 pt-12 pb-safe">
-            <div className="rise-in mx-auto max-w-2xl">
+          <div className="absolute inset-0 z-40 overflow-y-auto overscroll-contain bg-gradient-to-t from-[#02090e] via-[#02090e]/96 to-[#02090e]/60 px-3 pb-safe">
+            <div className="rise-in mx-auto flex min-h-full w-full max-w-2xl flex-col justify-end pt-16 pb-3">
               <div className="flex items-end justify-between gap-2">
                 <div>
                   <div className="text-sm font-black tracking-widest text-[#2ee6a8]">
                     ✅ HORDA {hud.wave} VENCIDA!
                   </div>
-                  <h2 className="text-2xl font-black">🛍️ Lojinha de passivas</h2>
+                  <h2 className="text-xl font-black sm:text-2xl">🛍️ Lojinha de passivas</h2>
                   <p className="text-xs font-bold text-white/65">
                     3 passivas sorteadas de {PASSIVES.length} — não curtiu? Roleta!
                     {isBossWave(hud.wave + 1)
@@ -3874,8 +3907,13 @@ export function App() {
                   🪙 {hud.coins}
                 </div>
               </div>
+              {shopFeedback && (
+                <p role="status" className="mt-2.5 rounded-2xl border border-[#ff5c5c]/60 bg-[#5c1220]/90 px-3 py-2 text-center text-sm font-black text-[#ffb3b3]">
+                  {shopFeedback}
+                </p>
+              )}
               {hud.pendingEvent && (
-                <div className="mt-3 rounded-3xl border border-[#38c8ff]/50 bg-[#06222e]/95 px-3.5 py-3">
+                <div className="mt-3 rounded-3xl border border-[#38c8ff]/50 bg-[#06222e]/95 px-3 py-2.5 sm:px-3.5 sm:py-3">
                   <p className="text-center font-black text-[#a8e2ff]">
                     {hud.pendingEvent.kind === "rumo"
                       ? "🧭 ESCOLHA DE RUMO — muda seu estilo daqui pra frente"
@@ -3939,12 +3977,12 @@ export function App() {
                         disabled={!afford}
                         onClick={() => buyPassiveUi(def.id)}
                         aria-label={`Comprar ${def.name} (${powerRarityDef(def.rarity).name}) nível ${lvl + 1} por ${price} moedas: ${def.desc}`}
-                        className={`flex flex-col items-center rounded-[1.6rem] border bg-[#0a2a33]/95 px-2 py-3 text-center shadow-xl transition-transform active:scale-95 disabled:opacity-45 ${frame.className}`}
+                        className={`flex min-w-0 flex-col items-center rounded-[1.6rem] border bg-[#0a2a33]/95 px-1.5 py-2.5 text-center shadow-xl transition-transform active:scale-95 disabled:opacity-45 sm:px-2 sm:py-3 ${frame.className}`}
                         style={frame.style}
                       >
                         <RarityBadge rarity={def.rarity} small />
-                        <span className="mt-1.5 text-[34px] leading-none" aria-hidden="true">{def.icon}</span>
-                        <span className="mt-1.5 text-sm leading-tight font-black" style={{ color: def.color }}>
+                        <span className="mt-1.5 text-[30px] leading-none sm:text-[34px]" aria-hidden="true">{def.icon}</span>
+                        <span className="mt-1.5 text-[13px] leading-tight font-black break-words sm:text-sm" style={{ color: def.color }}>
                           {def.name}
                         </span>
                         <span className="mt-1 flex gap-1" aria-hidden="true">
@@ -4023,7 +4061,7 @@ export function App() {
                             ? `${def?.name ?? id} já é sua, não dá pra banir`
                             : `Banir ${def?.name ?? id} pelo resto desta run`
                         }
-                        className="rounded-full border border-[#ff5c5c]/55 bg-[#ff5c5c]/10 px-2 py-1.5 text-xs font-black text-[#ffb3b3] active:scale-95 disabled:opacity-35"
+                        className="min-h-10 rounded-full border border-[#ff5c5c]/55 bg-[#ff5c5c]/10 px-2 py-2 text-xs font-black text-[#ffb3b3] active:scale-95 disabled:opacity-35"
                       >
                         🚫 Banir{owned ? " (já é sua)" : ""}
                       </button>
@@ -4041,7 +4079,7 @@ export function App() {
                   </>
                 )}
               </p>
-              <div className="mt-2.5 flex gap-2.5 pb-2">
+              <div className="sticky bottom-0 z-10 mt-2.5 flex gap-2.5 bg-[#02090e]/95 py-2 backdrop-blur">
                 <button
                   type="button"
                   onClick={() => setShopMinimized(true)}
@@ -4096,11 +4134,11 @@ export function App() {
 
         {/* Mutation choice */}
         {hud.pendingMine && !hud.over && (
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#02090e] via-[#02090e]/92 to-transparent px-3 pt-14 pb-safe">
-            <div className="rise-in mx-auto max-w-2xl">
+          <div className="absolute inset-0 z-40 overflow-y-auto overscroll-contain bg-gradient-to-t from-[#02090e] via-[#02090e]/96 to-[#02090e]/60 px-3 pb-safe">
+            <div className="rise-in mx-auto flex min-h-full w-full max-w-2xl flex-col justify-end pt-16 pb-3">
               <div className="text-center">
                 <div className="text-sm font-black tracking-widest text-[#ffc24d]">DNA ABSORVIDO!</div>
-                <h2 className="text-2xl font-black">Escolha sua evolução</h2>
+                <h2 className="text-xl font-black sm:text-2xl">Escolha sua evolução</h2>
                 <p className="mt-0.5 text-xs font-bold text-white/60">
                   ★ comum · ★★ raro · ★★★ épico · ★★★★ lendário ·{" "}
                   <span className="font-black text-[#ff4dd8]">★★★★★ mítico</span> — mais
@@ -4127,7 +4165,7 @@ export function App() {
                       type="button"
                       onClick={() => chooseMutation(id)}
                       aria-label={`Evoluir: ${def.name}, poder ${rarityDef.name} de ${rarityDef.stars} estrela${rarityDef.stars > 1 ? "s" : ""}, nível ${lvl}${activeDef ? ", habilidade ativa" : ""}${combo ? `, completa o combo ${combo.name}` : ""}`}
-                      className={`group flex flex-col items-center rounded-[1.6rem] border bg-[#0a2a33]/95 px-2 py-3 text-center shadow-xl transition-transform active:scale-95 ${frame.className}`}
+                      className={`group flex min-w-0 flex-col items-center rounded-[1.6rem] border bg-[#0a2a33]/95 px-1.5 py-2.5 text-center shadow-xl transition-transform active:scale-95 sm:px-2 sm:py-3 ${frame.className}`}
                       style={frame.style}
                     >
                       <RarityBadge rarity={def.rarity} small />
@@ -4148,7 +4186,7 @@ export function App() {
                           </span>
                         )}
                       </span>
-                      <AmebaPreview muts={previewMuts} colorIdx={hud.skin} size={92} />
+                      <AmebaPreview muts={previewMuts} colorIdx={hud.skin} size={78} />
                       <div className="mt-1 text-sm leading-tight font-black sm:text-base" style={{ color: def.color }}>
                         {activeDef ? `${activeDef.icon} ` : ""}{def.name}
                       </div>
@@ -4200,7 +4238,7 @@ export function App() {
                             ? `${def?.name ?? id} já é seu, não dá pra banir`
                             : `Banir ${def?.name ?? id} pelo resto desta run`
                         }
-                        className="rounded-full border border-[#ff5c5c]/55 bg-[#ff5c5c]/10 px-2 py-1.5 text-xs font-black text-[#ffb3b3] active:scale-95 disabled:opacity-35"
+                        className="min-h-10 rounded-full border border-[#ff5c5c]/55 bg-[#ff5c5c]/10 px-2 py-2 text-xs font-black text-[#ffb3b3] active:scale-95 disabled:opacity-35"
                       >
                         🚫 Banir{owned ? " (já é seu)" : ""}
                       </button>
@@ -4208,7 +4246,7 @@ export function App() {
                   })}
                 </div>
               )}
-              <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2.5">
+              <div className="sticky bottom-0 z-10 mt-2.5 flex flex-wrap items-center justify-center gap-2.5 bg-[#02090e]/95 py-2 backdrop-blur">
                 <button
                   type="button"
                   onClick={rerollChoiceUi}

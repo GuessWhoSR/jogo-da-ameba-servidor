@@ -33,14 +33,14 @@ export function Talents({ essence, talents, msg, buying, onBuy, onReset, onClose
 
   return (
     <div
-      className="lab fixed inset-0 z-50 overflow-y-auto text-[#e6fff5]"
+      className="lab fixed inset-0 z-50 overflow-y-auto overscroll-contain text-[#e6fff5]"
       role="dialog"
       aria-label="Árvore de talentos permanentes"
     >
-      <div className="mx-auto w-full max-w-md px-5 pt-6 pb-12">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-3xl font-black tracking-tight">
+      <div className="mx-auto w-full max-w-md px-3.5 pt-4 pb-12 sm:px-5 sm:pt-6">
+        <div className="sticky top-0 z-10 -mx-1 flex items-start justify-between gap-3 bg-[#070b0e]/95 px-1 pt-2 pb-3 backdrop-blur">
+          <div className="min-w-0">
+            <h2 className="text-2xl font-black tracking-tight break-words sm:text-3xl">
               🌳 Árvore de <span className="text-[#c792ff]">Talentos</span>
             </h2>
             <p className="mt-1 text-sm font-bold text-white/70">
@@ -51,7 +51,7 @@ export function Talents({ essence, talents, msg, buying, onBuy, onReset, onClose
             type="button"
             onClick={onClose}
             aria-label="Fechar a árvore de talentos"
-            className="shrink-0 rounded-full border border-white/30 bg-black/35 px-4 py-2.5 font-black active:scale-95"
+            className="min-h-11 shrink-0 rounded-full border border-white/30 bg-black/35 px-4 py-2.5 font-black active:scale-95"
           >
             ✕ Fechar
           </button>
@@ -221,7 +221,7 @@ function TalentCard({
   const legendary = def.tier === 4;
   return (
     <div
-      className={`flex flex-col rounded-[1.4rem] border-2 px-3 py-3 ${legendary ? "rarity-glow rarity-shine" : ""} ${
+      className={`flex min-w-0 flex-col rounded-[1.4rem] border-2 px-2.5 py-3 sm:px-3 ${legendary ? "rarity-glow rarity-shine" : ""} ${
         locked ? "opacity-55 saturate-50" : ""
       }`}
       style={
@@ -237,11 +237,11 @@ function TalentCard({
     >
       <div className="flex items-center gap-2">
         <span className="text-2xl" aria-hidden="true">{def.icon}</span>
-        <span className="leading-tight font-black text-white/95">
+        <span className="min-w-0 leading-tight font-black break-words text-white/95">
           {legendary ? "★ " : ""}{def.name}
         </span>
       </div>
-      <p className="mt-1.5 flex-1 text-[12.5px] leading-snug font-bold text-white/70">
+      <p className="mt-1.5 flex-1 text-[12.5px] leading-snug font-bold break-words text-white/70">
         {def.maxRank > 1 ? "Por nível: " : ""}{def.desc}
         {rank > 1 && def.maxRank > 1 ? (
           <span style={{ color }}> (agora: nível {rank})</span>
@@ -270,7 +270,7 @@ function TalentCard({
           disabled={buying}
           aria-label={`Comprar ${def.name} nível ${rank + 1} por ${cost} de essência${afford ? "" : `, faltam ${cost - essence}`}`}
           onClick={() => onBuy(def.id)}
-          className={`mt-2.5 rounded-full px-3 py-2 text-sm font-black transition active:scale-95 disabled:opacity-50 ${
+          className={`mt-2.5 min-h-11 w-full rounded-full px-2 py-2 text-[13px] leading-tight font-black break-words transition active:scale-95 disabled:opacity-50 sm:px-3 sm:text-sm ${
             afford ? "text-[#1c0b33]" : "bg-white/12 text-white/55"
           }`}
           style={afford ? { background: color } : undefined}
