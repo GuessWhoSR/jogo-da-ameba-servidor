@@ -20,20 +20,25 @@
 //
 // Uso: node scripts/sincronizar-do-space.mjs [caminho-do-space]
 
-// ⚠️ AVISO (servidor autoritativo): o App.tsx desta versão diverge do
+// ⚠️ AVISO (servidor autoritativo + contas): esta versão diverge do
 // Space no coop inteiro — aqui a partida é simulada no servidor
 // (server/src/match.ts) e todos os clientes só mandam input e
 // renderizam snapshot; no Space quem cria a sala simula no celular.
-// Sincronizar do jeito antigo REVERTERIA o coop autoritativo. Por isso
-// este script para aqui e só continua com --force, pra ninguém apagar
-// a arquitetura nova sem querer. Antes de sincronizar de verdade,
-// atualize este script pra reaplicar as mudanças do coop autoritativo
-// por cima do código novo do Space.
+// E diverge nas contas: usuário/senha com Postgres externo (Neon)
+// mora em server/src/auth.ts + db.ts, com ajustes em actions.ts
+// (ctx.accountKey), schema.ts (accounts/sessions), App.tsx e api.ts
+// (tela da conta) — o Space não pode ter conexão externa, então lá
+// não há login por senha. Sincronizar do jeito antigo REVERTERIA o
+// coop autoritativo E as contas. Por isso este script para aqui e só
+// continua com --force, pra ninguém apagar a arquitetura nova sem
+// querer. Antes de sincronizar de verdade, atualize este script pra
+// reaplicar as mudanças do coop autoritativo e das contas por cima
+// do código novo do Space.
 if (!process.argv.includes("--force")) {
   console.error(
     "Parando: sincronizar agora reverteria o coop autoritativo " +
-      "(servidor simulando a partida) pro modelo antigo do Space " +
-      "(criador simulando no celular). Veja o aviso no topo deste " +
+      "(servidor simulando a partida) e as contas com usuário/senha " +
+      "pro modelo antigo do Space. Veja o aviso no topo deste " +
       "script e no README. Se for isso mesmo que você quer, rode com --force.",
   );
   process.exit(1);
