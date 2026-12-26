@@ -1161,6 +1161,10 @@ export function App() {
   const [shopMsg, setShopMsg] = useState("");
   const [rankSort, setRankSort] = useState<"wave" | "seconds" | "kills" | "level" | "bosses">("wave");
   const [rankMode, setRankMode] = useState<"all" | "solo" | "coop" | "daily">("all");
+  // Ranking separado por dificuldade: cada uma tem sua lista. Abre na
+  // dificuldade que o jogador está jogando; tocou numa aba, ela manda.
+  const [rankDifficulty, setRankDifficulty] = useState(0);
+  const rankDiffTouchedRef = useRef(false);
   const [arenaHud, setArenaHud] = useState<ArenaHud>(EMPTY_ARENA_HUD);
   const [showCompendium, setShowCompendium] = useState(false);
   // Mega atualização: opções de clareza, cepa, run curta, desafios,
@@ -1326,13 +1330,17 @@ export function App() {
   const myName = name.trim() || "Ameba";
 
   const records = useQuery({
-    queryKey: ["records", rankSort, rankMode, clientId],
+    queryKey: ["records", rankSort, rankMode, rankDifficulty, clientId],
     queryFn: () =>
       api.listRecords({
         limit: 10,
         sort: rankSort,
         mode: rankMode === "daily" ? "all" : rankMode,
-        ...(rankMode === "daily" ? { daily: todayKey() } : {}),
+        // Desafio diário é lista única do dia; fora dele, só a
+        // dificuldade escolhida na aba entra na lista.
+        ...(rankMode === "daily"
+          ? { daily: todayKey() }
+          : { difficulty: rankDifficulty }),
         clientId,
       }),
     enabled: screen === "menu",
@@ -1362,6 +1370,9 @@ export function App() {
   const equippedAccessory = progress.data?.equipped ?? null;
   const maxDifficulty = Math.min(DIFFICULTIES.length - 1, cleared);
   const selDifficulty = Math.min(difficulty, maxDifficulty);
+  useEffect(() => {
+    if (!rankDiffTouchedRef.current) setRankDifficulty(selDifficulty);
+  }, [selDifficulty]);
   const selSkinDef = SKINS[skin] ?? SKINS[0]!;
   const selSkin = skinUnlocked(selSkinDef, cleared, bossesTotal) ? skin : 0;
 
@@ -5916,9 +5927,43 @@ export function App() {
           <p className="text-sm text-[#8fc7b8]">
             {rankMode === "daily"
               ? "Só as runs do desafio de hoje, todo mundo na mesma placa e com o mesmo mutador. Amanhã zera!"
-              : "A comunidade inteira disputando: quem chega na horda mais alta? Passou da 20, é modo infinito. Bate aí, se conseguir."}
+              : `Cada dificuldade tem seu próprio ranking: aqui só entram runs do ${(DIFFICULTIES[rankDifficulty] ?? DIFFICULTIES[0]!).name}. Horda gigante no Normal não rouba o topo do Pesadelo! Passou da 20, é modo infinito.`}
           </p>
-          <div className="mt-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Filtrar ranking por modo">
+          {rankMode !== "daily" && (
+            <>
+              <p className="mt-3 text-xs font-black text-white/50">Dificuldade</p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Filtrar ranking por dificuldade">
+                {DIFFICULTIES.map((d, i) => {
+                  const selected = rankDifficulty === i;
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      aria-label={`Ranking da dificuldade ${d.name}`}
+                      onClick={() => {
+                        rankDiffTouchedRef.current = true;
+                        setRankDifficulty(i);
+                      }}
+                      className={`rounded-full border-2 px-3.5 py-1.5 text-sm font-black transition active:scale-95 ${
+                        selected ? "text-white" : "border-white/16 bg-black/28 text-white/75"
+                      }`}
+                      style={
+                        selected
+                          ? { borderColor: d.color, background: `${d.color}33`, boxShadow: `0 0 14px -2px ${d.color}` }
+                          : undefined
+                      }
+                    >
+                      <span style={{ color: d.color }}>☣</span> {d.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          <p className="mt-3 text-xs font-black text-white/50">Modo</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Filtrar ranking por modo">
             {(
               [
                 { id: "all", name: "🌎 Todo mundo" },
@@ -5946,7 +5991,8 @@ export function App() {
               );
             })}
           </div>
-          <div className="mt-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Ordenar ranking por">
+          <p className="mt-3 text-xs font-black text-white/50">Ordenar por</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Ordenar ranking por">
             {(
               [
                 { id: "wave", name: "🌊 Horda" },
@@ -6024,7 +6070,12 @@ export function App() {
             <p className="mt-3 rounded-2xl bg-black/28 px-4 py-3.5 text-center font-bold text-[#8fc7b8]">
               {rankMode === "daily"
                 ? "Ninguém jogou o desafio de hoje ainda. Seja o primeiro! 📅"
-                : "Nenhum recorde ainda. Joga uma partida e inaugura o ranking! 🏆"}
+                : `Nenhum recorde no ${(DIFFICULTIES[rankDifficulty] ?? DIFFICULTIES[0]!).name} ainda. Joga uma partida e inaugura esse ranking! 🏆`}
+            </p>
+          )}
+          {rankMode !== "daily" && rankDifficulty === 0 && (
+            <p className="mt-2 text-xs text-white/45">
+              Recordes de antes da separação por dificuldade ficaram nesta lista do Normal.
             </p>
           )}
         </section>
@@ -6543,7 +6594,7 @@ export function App() {
             <li>🏆 <strong>Feche a dificuldade</strong> vencendo as 20 hordas e o chefão final: libera a próxima dificuldade, skins novas e poderes bloqueados — com recompensa de DNA maior. Skins também destravam absorvendo chefões ao longo das partidas.</li>
             <li>⚠ Cuidado: os bichos também têm habilidades. Se um <strong className="text-[#ff8a8a]">tremer com um !</strong>, ele vai investir ou explodir — desvie!</li>
             <li>🌳 <strong>Árvore de talentos (permanente!):</strong> no fim de cada partida você ganha <strong className="text-[#e3ccff]">✨ Essência Primordial</strong> — hordas, absorvidos, chefões e vitória contam, e dificuldade maior multiplica. Gaste na árvore do menu: <strong>24 talentos em 4 ramos</strong> (Corpo, Predação, Mobilidade e Evolução), cada um fechando com um talento lendário tipo <strong>Segunda Chance</strong>, <strong>Matador de Chefões</strong> e <strong>Mente Primordial</strong>. Eles valem pra sempre, em toda partida — e as dificuldades acima do Normal foram feitas contando com eles, então invista antes de encarar as hordas finais do Pesadelo pra cima. Mudou de ideia? O reset devolve toda a essência.</li>
-            <li>👥 <strong>Com amigos é melhor:</strong> na aba <strong>Multijogador</strong> você hospeda um <strong>servidor público</strong> (aparece na lista pra qualquer jogador entrar) ou uma <strong>sala privada</strong> (só com o código, que você copia na sala e manda pros amigos) — até <strong>4 jogadores</strong>, cada um no seu celular ou computador, de qualquer lugar. Também dá pra entrar direto num servidor da <strong>lista de servidores abertos</strong> ou colar o código de um amigo. Se um cair, um parceiro revive ficando perto. O <strong>XP e o nível são compartilhados</strong>: todo DNA que qualquer um absorve vai pra barra do grupo, todo mundo sobe de nível junto e escolhe a evolução ao mesmo tempo (cada um monta a própria build). Quantidade de bichos, DNA e moedas se ajustam ao tamanho do grupo, e o <strong>ranking da placa</strong> mostra quem chegou mais longe, solo ou em equipe.</li>
+            <li>👥 <strong>Com amigos é melhor:</strong> na aba <strong>Multijogador</strong> você hospeda um <strong>servidor público</strong> (aparece na lista pra qualquer jogador entrar) ou uma <strong>sala privada</strong> (só com o código, que você copia na sala e manda pros amigos) — até <strong>4 jogadores</strong>, cada um no seu celular ou computador, de qualquer lugar. Também dá pra entrar direto num servidor da <strong>lista de servidores abertos</strong> ou colar o código de um amigo. Se um cair, um parceiro revive ficando perto. O <strong>XP e o nível são compartilhados</strong>: todo DNA que qualquer um absorve vai pra barra do grupo, todo mundo sobe de nível junto e escolhe a evolução ao mesmo tempo (cada um monta a própria build). Quantidade de bichos, DNA e moedas se ajustam ao tamanho do grupo, e o <strong>ranking</strong> é separado por dificuldade (Normal, Pesadelo, Inferno…), cada uma com sua lista, solo ou em equipe.</li>
           </ul>
         </section>
           </>
