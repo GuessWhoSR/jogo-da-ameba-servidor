@@ -119,6 +119,10 @@ const ACCESSORY_PRICES: Record<string, number> = {
   "aureola-eclipse": 6800, "manto-galaxia": 7600, "cristais-eternos": 8500,
   "oculos-corrida": 110, "mochila-explorador": 130, "mascara-gas": 360,
   "capa-rasgada": 450, "fedora-mafioso": 900, "mascara-oni": 950,
+  // Exclusivos da reformulação visual (no fim: a ordem vira índice no
+  // código de sincronização, então acessório novo sempre entra no fim).
+  "corrente-ouro": 1500, "bandana-vermelha": 2400, "monoculo": 1100,
+  "mochila-jato": 2800,
 };
 
 // Encaixe de cada acessório (espelha ACCESSORIES em game.ts): cabeça,
@@ -147,6 +151,8 @@ const ACCESSORY_SLOTS: Record<string, "cabeca" | "rosto" | "costas"> = {
   "oculos-corrida": "rosto", "mochila-explorador": "costas",
   "mascara-gas": "rosto", "capa-rasgada": "costas",
   "fedora-mafioso": "cabeca", "mascara-oni": "rosto",
+  "corrente-ouro": "rosto", "bandana-vermelha": "cabeca",
+  monoculo: "rosto", "mochila-jato": "costas",
 };
 type EquippedSlots = { cabeca: string | null; rosto: string | null; costas: string | null };
 function parseEquippedSlots(value: string | null | undefined): EquippedSlots {
@@ -190,23 +196,123 @@ function parseOwned(json: string | null | undefined): string[] {
 // 🔮 Lojinha de Fragmentos: preços espelham FRAGMENT_ITEMS em game.ts.
 // O servidor é a autoridade em preço, saldo e rotação semanal da skin.
 const FRAGMENT_PRICES: Record<string, number> = {
-  "skin-rotativa": 120,
+  "acessorio-semana": 120,
   "cepa-primordial": 90,
   "titulo-lenda": 70,
   "essencia-dobrada": 25,
   "passiva-inicial": 15,
   "reroll-ban-extra": 10,
 };
-const FRAGMENT_SKIN_IDS = [
+// Acessório em destaque da semana (espelha FRAGMENT_ACCESSORY_IDS em
+// game.ts). Skin agora é só acessório; as skins de corpo antigas foram
+// convertidas (ver ensureSkinConversion abaixo).
+const FRAGMENT_ACCESSORY_IDS = [
+  "corrente-ouro",
+  "mochila-jato",
+  "monoculo",
+  "bandana-vermelha",
+];
+function fragmentAccessoryIdForDate(date: Date): string {
+  const start = new Date(date.getFullYear(), 0, 1);
+  const week = Math.floor((date.getTime() - start.getTime()) / (7 * 24 * 3600 * 1000));
+  return FRAGMENT_ACCESSORY_IDS[week % FRAGMENT_ACCESSORY_IDS.length] ?? FRAGMENT_ACCESSORY_IDS[0]!;
+}
+// Skins exclusivas de Fragmentos do sistema antigo: quem comprou recebe
+// os 120 🔮 de volta na conversão e o id sai dos itens permanentes.
+const LEGACY_FRAGMENT_SKIN_IDS = [
   "fragmento-violeta",
   "coracao-de-petri",
   "eclipse-dourado",
   "aurora-fragmentada",
 ];
-function fragmentSkinIdForDate(date: Date): string {
-  const start = new Date(date.getFullYear(), 0, 1);
-  const week = Math.floor((date.getTime() - start.getTime()) / (7 * 24 * 3600 * 1000));
-  return FRAGMENT_SKIN_IDS[week % FRAGMENT_SKIN_IDS.length] ?? FRAGMENT_SKIN_IDS[0]!;
+// Conversão das skins de corpo removidas: cada skin que o jogador já
+// tinha desbloqueado (por dificuldade fechada ou chefões absorvidos)
+// vira moedas da loja, uma única vez por skin. Valor: 150 base +
+// 150 por dificuldade exigida + 30 por chefão exigido + 500 nas
+// míticas. As duas iniciais valem 0 (todo mundo tinha). Quem alcançar
+// o marco depois recebe o mesmo valor uma vez — ninguém perde o que
+// conquistou e ninguém ganha duas vezes (ids pagos ficam gravados).
+const LEGACY_SKIN_VALUES: { id: string; clearedReq: number; bossesReq: number; coins: number }[] = [
+  { id: "verde", clearedReq: 0, bossesReq: 0, coins: 0 },
+  { id: "azul", clearedReq: 0, bossesReq: 0, coins: 0 },
+  { id: "rosa", clearedReq: 0, bossesReq: 1, coins: 180 },
+  { id: "dourada", clearedReq: 1, bossesReq: 0, coins: 300 },
+  { id: "cosmica", clearedReq: 2, bossesReq: 0, coins: 450 },
+  { id: "lava", clearedReq: 3, bossesReq: 0, coins: 600 },
+  { id: "prisma", clearedReq: 4, bossesReq: 0, coins: 750 },
+  { id: "fantasma", clearedReq: 5, bossesReq: 0, coins: 900 },
+  { id: "sakura", clearedReq: 0, bossesReq: 2, coins: 210 },
+  { id: "mel", clearedReq: 0, bossesReq: 3, coins: 240 },
+  { id: "trovao", clearedReq: 0, bossesReq: 4, coins: 270 },
+  { id: "oceano", clearedReq: 0, bossesReq: 6, coins: 330 },
+  { id: "veneno", clearedReq: 0, bossesReq: 8, coins: 390 },
+  { id: "gelo", clearedReq: 3, bossesReq: 0, coins: 600 },
+  { id: "pordosol", clearedReq: 0, bossesReq: 10, coins: 450 },
+  { id: "galaxia", clearedReq: 0, bossesReq: 12, coins: 510 },
+  { id: "sombra", clearedReq: 0, bossesReq: 15, coins: 600 },
+  { id: "menta", clearedReq: 0, bossesReq: 5, coins: 300 },
+  { id: "cafe", clearedReq: 0, bossesReq: 7, coins: 360 },
+  { id: "fenix", clearedReq: 0, bossesReq: 18, coins: 1190 },
+  { id: "neon", clearedReq: 0, bossesReq: 22, coins: 1310 },
+  { id: "tempestade-viva", clearedReq: 0, bossesReq: 26, coins: 1430 },
+  { id: "cosmos-infinito", clearedReq: 0, bossesReq: 30, coins: 1550 },
+  { id: "aurora-celestial", clearedReq: 0, bossesReq: 34, coins: 1670 },
+  { id: "gelo-fogo", clearedReq: 5, bossesReq: 0, coins: 1400 },
+  { id: "extincao-carmesim", clearedReq: 6, bossesReq: 0, coins: 1550 },
+  { id: "vazio-primordial", clearedReq: 7, bossesReq: 0, coins: 1700 },
+];
+interface SkinConversion { coins: number; fragments: number; skins: string[] }
+function parseSkinConversion(json: string | null | undefined): SkinConversion {
+  try {
+    const raw = JSON.parse(json ?? "null") as Partial<SkinConversion> | null;
+    if (!raw || typeof raw !== "object") return { coins: 0, fragments: 0, skins: [] };
+    return {
+      coins: typeof raw.coins === "number" ? raw.coins : 0,
+      fragments: typeof raw.fragments === "number" ? raw.fragments : 0,
+      skins: Array.isArray(raw.skins) ? raw.skins.filter((x): x is string => typeof x === "string") : [],
+    };
+  } catch {
+    return { coins: 0, fragments: 0, skins: [] };
+  }
+}
+// Roda na leitura do progresso: converte o que ainda não foi convertido
+// e devolve a linha atualizada. Conta/progresso nunca é apagado.
+async function ensureSkinConversion(ctx: Ctx, key: string): Promise<ProgressRow | undefined> {
+  const row = await getProgressRow(ctx, key);
+  if (!row) return row;
+  const done = parseSkinConversion(row.skinConversion);
+  const items = parseOwned(row.fragmentItems);
+  const legacyOwned = items.filter((id) => LEGACY_FRAGMENT_SKIN_IDS.includes(id));
+  const newlyUnlocked = LEGACY_SKIN_VALUES.filter(
+    (skin) =>
+      skin.coins > 0 &&
+      row.cleared >= skin.clearedReq &&
+      row.bossesTotal >= skin.bossesReq &&
+      !done.skins.includes(skin.id),
+  );
+  if (newlyUnlocked.length === 0 && legacyOwned.length === 0 && row.preferredSkin === 0) {
+    return row;
+  }
+  const coinsGain = newlyUnlocked.reduce((sum, skin) => sum + skin.coins, 0);
+  const fragmentsGain = legacyOwned.length * 120;
+  const next: SkinConversion = {
+    coins: done.coins + coinsGain,
+    fragments: done.fragments + fragmentsGain,
+    skins: [...done.skins, ...newlyUnlocked.map((skin) => skin.id), ...legacyOwned],
+  };
+  const db = ctx.db<typeof schema>();
+  await db
+    .update(schema.progress)
+    .set({
+      coins: row.coins + coinsGain,
+      fragments: row.fragments + fragmentsGain,
+      fragmentItems: JSON.stringify(items.filter((id) => !LEGACY_FRAGMENT_SKIN_IDS.includes(id))),
+      preferredSkin: 0,
+      skinConversion: JSON.stringify(next),
+      updatedAt: new Date(),
+    })
+    .where(eq(schema.progress.id, row.id));
+  return getProgressRow(ctx, key);
 }
 const FRAGMENT_PER_MISSION = 6;
 const FRAGMENT_ALL_MISSIONS_BONUS = 10;
@@ -530,6 +636,9 @@ interface ProgressSnapshot {
   accessCode: string | null;
   // Dano acumulado por poder (perfil), pra conquista viajar junto.
   lifetimeDamage: Record<string, number>;
+  // Conversão das skins de corpo já paga (ids), pra sincronizar entre
+  // cópias sem pagar a mesma skin duas vezes.
+  skinConversion: SkinConversion;
   // Best finished runs, so the ranking follows the player too:
   // [mode 0=solo 1=coop, seconds, kills, level, bosses, difficulty, victory, wave]
   records: number[][];
@@ -562,6 +671,7 @@ function snapshotFromRow(
     lastPicks: parseLastPicks(row?.lastPicks),
     accessCode: row?.code ?? null,
     lifetimeDamage: parseLifetimeDamage(row?.lifetimeDamage),
+    skinConversion: parseSkinConversion(row?.skinConversion),
     records,
   };
 }
@@ -597,6 +707,7 @@ function buildSaveCode(snap: ProgressSnapshot): string {
       .map(([id, dmg]) => [DAMAGE_SOURCE_IDS.indexOf(id), Math.round(dmg)])
       .filter(([idx]) => (idx ?? -1) >= 0),
     rec: snap.records,
+    sc: [snap.skinConversion.coins, snap.skinConversion.fragments, snap.skinConversion.skins],
   };
   const bytes = new TextEncoder().encode(JSON.stringify(payload));
   const body = base32Encode(bytes) + checksumText(bytes);
@@ -712,6 +823,16 @@ function parseSaveCode(compact: string): ProgressSnapshot | null {
       return out;
     })(),
     records,
+    skinConversion: (() => {
+      const raw = Array.isArray(p.sc) ? p.sc : [];
+      return {
+        coins: clampInt(raw[0], 0, 10000000),
+        fragments: clampInt(raw[1], 0, 1000000),
+        skins: Array.isArray(raw[2])
+          ? raw[2].filter((x): x is string => typeof x === "string").slice(0, 40)
+          : [],
+      };
+    })(),
   };
 }
 
@@ -765,6 +886,14 @@ async function applySnapshot(
         return mergedDmg;
       })(),
     ),
+    skinConversion: JSON.stringify((() => {
+      const cur = parseSkinConversion(current?.skinConversion);
+      return {
+        coins: Math.max(cur.coins, snap.skinConversion.coins),
+        fragments: Math.max(cur.fragments, snap.skinConversion.fragments),
+        skins: Array.from(new Set([...cur.skins, ...snap.skinConversion.skins])),
+      };
+    })()),
     lastPicks: JSON.stringify(
       Array.from(
         new Set([...snap.lastPicks, ...parseLastPicks(current?.lastPicks)]),
@@ -865,7 +994,9 @@ async function bumpProgress(
 // (que autoriza progresso/moedas) nunca sai do servidor.
 const profileView = z.object({
   name: z.string(),
+  // Legado (skin de corpo removida); o visual é o personagem abaixo.
   skin: z.number(),
+  strain: z.number(),
   accessory: z.string().nullable(),
   title: z.string().nullable(),
   cleared: z.number(),
@@ -979,7 +1110,8 @@ async function buildProfile(
     .slice(0, 8);
   return {
     name: row?.displayName || recs[0]?.name || "Ameba",
-    skin: Math.min(40, Math.max(0, row?.preferredSkin ?? 0)),
+    skin: 0,
+    strain: Math.min(5, Math.max(0, row?.preferredStrain ?? 0)),
     accessory: row?.equippedAccessory ?? null,
     title: row?.equippedTitle ?? null,
     cleared: row?.cleared ?? 0,
@@ -1839,7 +1971,7 @@ export const Actions = {
   }),
 
   getProgress: defineAction({
-    description: "Reads the player's meta-progression and saved preferences: difficulties cleared, victories, bosses absorbed, coin balance, accessories, name, sound, difficulty, skin, recent power picks, the fixed access code and the sync code.",
+    description: "Reads the player's meta-progression and saved preferences: difficulties cleared, victories, bosses absorbed, coin balance, accessories, name, sound, difficulty, recent power picks, the fixed access code and the sync code.",
     request: z.object({ clientId: z.string().min(4).max(64) }),
     response: z.object({
       cleared: z.number(),
@@ -1869,12 +2001,19 @@ export const Actions = {
       weeklyClaimed: z.number(),
       hasSavedRun: z.boolean(),
       fragment: fragmentView,
+      // Resumo da conversão das skins de corpo removidas (moedas e
+      // Fragmentos recebidos, quantas skins), pra tela explicar.
+      skinConversion: z.object({
+        coins: z.number(),
+        fragments: z.number(),
+        skins: z.number(),
+      }),
     }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
       const key = await resolvePlayerKey(ctx, args.clientId);
       const code = await ensurePlayerCode(ctx, key);
-      const row = await getProgressRow(ctx, key);
+      const row = await ensureSkinConversion(ctx, key);
       const cleared = row?.cleared ?? 0;
       const bestRuns = await db
         .select()
@@ -1919,12 +2058,16 @@ export const Actions = {
         weeklyClaimed: row?.weeklyClaimed ?? 0,
         hasSavedRun: Boolean(row?.runSnapshot),
         fragment: toFragmentView(row),
+        skinConversion: (() => {
+          const conv = parseSkinConversion(row?.skinConversion);
+          return { coins: conv.coins, fragments: conv.fragments, skins: conv.skins.length };
+        })(),
       };
     },
   }),
 
   savePreferences: defineAction({
-    description: "Saves the player's preferences (name, sound, difficulty, skin) and/or records a power picked in a run, all in the space's own database.",
+    description: "Saves the player's preferences (name, sound, difficulty) and/or records a power picked in a run, all in the space's own database.",
     request: z.object({
       clientId: z.string().min(4).max(64),
       name: z.string().trim().max(24).optional(),
@@ -2466,7 +2609,7 @@ export const Actions = {
   }),
 
   buyFragmentItem: defineAction({
-    description: "Buys an item from the exclusive Fragmento Primordial shop (daily-mission currency): rotating weekly skin, rare character, ranking title, double-essence boost or start-of-run charges.",
+    description: "Buys an item from the exclusive Fragmento Primordial shop (daily-mission currency): rotating weekly accessory, rare character, ranking title, double-essence boost or start-of-run charges.",
     request: z.object({
       clientId: z.string().min(4).max(64),
       itemId: z.string().min(1).max(40),
@@ -2479,7 +2622,7 @@ export const Actions = {
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
       const key = await resolvePlayerKey(ctx, args.clientId);
-      const existing = await getProgressRow(ctx, key);
+      const existing = await ensureSkinConversion(ctx, key);
       const view = toFragmentView(existing);
       const fail = (error: string) => ({ ok: false, error, fragment: view });
       const price = FRAGMENT_PRICES[args.itemId];
@@ -2491,10 +2634,11 @@ export const Actions = {
         fragments: view.fragments - price,
         updatedAt: new Date(),
       };
-      if (args.itemId === "skin-rotativa") {
-        const skinId = fragmentSkinIdForDate(new Date());
-        if (view.items.includes(skinId)) return fail("Você já tem a skin exclusiva desta semana.");
-        patch.fragmentItems = JSON.stringify([...view.items, skinId]);
+      if (args.itemId === "acessorio-semana") {
+        const accessoryId = fragmentAccessoryIdForDate(new Date());
+        const owned = parseOwned(existing?.ownedAccessories);
+        if (owned.includes(accessoryId)) return fail("Você já tem o acessório em destaque desta semana.");
+        patch.ownedAccessories = JSON.stringify([...owned, accessoryId]);
       } else if (args.itemId === "cepa-primordial") {
         if (view.items.includes("cepa-primordial")) return fail("Você já desbloqueou a Astra, a Primordial.");
         patch.fragmentItems = JSON.stringify([...view.items, "cepa-primordial"]);

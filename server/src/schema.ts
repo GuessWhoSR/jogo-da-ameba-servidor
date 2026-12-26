@@ -101,6 +101,10 @@ export const progress = sqliteTable("progress", {
   fragmentRerollCharges: integer("fragment_reroll_charges").notNull().default(0),
   essenceBoostRuns: integer("essence_boost_runs").notNull().default(0),
   equippedTitle: text("equipped_title"),
+  // Conversão das skins de corpo removidas: JSON {coins, fragments,
+  // skins} do que foi convertido em moedas/Fragmentos, uma única vez.
+  // Null = ainda não converteu (ou conta nova, sem nada a converter).
+  skinConversion: text("skin_conversion"),
   // Essência Primordial: o XP permanente que compra talentos na árvore.
   essence: integer("essence").notNull().default(0),
   // Árvore de talentos: JSON { talentoId: nível }.
