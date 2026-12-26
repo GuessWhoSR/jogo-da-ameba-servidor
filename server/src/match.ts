@@ -51,8 +51,9 @@ import {
   startNextWave,
   step,
   syncPlayerToGroupLevel,
+  seedForDay,
+  shopCoinCapForRun,
   unlockedPowerIds,
-  walletCoinCap,
   type GameState,
   type Input,
 } from "../../client/src/game";
@@ -124,6 +125,10 @@ interface MatchPlayer {
   avoid: string[];
   talents: Record<string, number>;
   strain: number;
+  // Cargas/boost da lojinha de Fragmentos lidos do progresso.
+  fragmentPassiveCharges: number;
+  fragmentRerollCharges: number;
+  essenceBoostRuns: number;
 }
 
 type RoomPhase = "lobby" | "playing" | "over";
@@ -180,6 +185,41 @@ export interface MatchActions {
   addEssence: { handler: ActionHandler };
   saveRecord: { handler: ActionHandler };
   saveVictory: { handler: ActionHandler };
+  claimMissions: { handler: ActionHandler };
+  consumeFragmentCharges: { handler: ActionHandler };
+  consumeEssenceBoost: { handler: ActionHandler };
+}
+
+// Missões do dia (espelho de MISSION_POOL/missionsForDay no cliente):
+// no coop autoritativo quem confere e reivindica é o servidor.
+const MISSION_CHECKS: ((r: { wave: number; kills: number; bosses: number; level: number; victory: boolean }) => boolean)[] = [
+  (r) => r.wave >= 8,
+  (r) => r.wave >= 12,
+  (r) => r.bosses >= 1,
+  (r) => r.bosses >= 2,
+  (r) => r.kills >= 300,
+  (r) => r.kills >= 600,
+  (r) => r.level >= 10,
+  (r) => r.level >= 16,
+  (r) => r.victory,
+];
+function missionMaskForRun(day: string, result: { wave: number; kills: number; bosses: number; level: number; victory: boolean }): number {
+  let state = seedForDay(`missoes-${day}`);
+  const bag = MISSION_CHECKS.map((_, i) => i);
+  let mask = 0;
+  for (let slot = 0; slot < 3 && bag.length > 0; slot++) {
+    state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+    const idx = state % bag.length;
+    const [pick] = bag.splice(idx, 1);
+    if (pick !== undefined && MISSION_CHECKS[pick]?.(result)) mask |= 1 << slot;
+  }
+  return mask;
+}
+function todayKey(): string {
+  const now = new Date();
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const dd = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${mm}-${dd}`;
 }
 
 // ---------- utilidades ----------
@@ -308,6 +348,13 @@ export class MatchServer {
       player.unlocks = unlockedPowerIds(cleared);
       player.talents = parseTalents(row?.talents);
       player.avoid = parseStringList(row?.lastPicks);
+      player.fragmentPassiveCharges = typeof row?.fragmentPassiveCharges === "number" ? row.fragmentPassiveCharges : 0;
+      player.fragmentRerollCharges = typeof row?.fragmentRerollCharges === "number" ? row.fragmentRerollCharges : 0;
+      player.essenceBoostRuns = typeof row?.essenceBoostRuns === "number" ? row.essenceBoostRuns : 0;
+      // Cepa Primordial só com o desbloqueio dos Fragmentos.
+      if (STRAINS[player.strain]?.id === "primordial" && !parseStringList(row?.fragmentItems).includes("cepa-primordial")) {
+        player.strain = 0;
+      }
     } catch (err) {
       console.error("match: não consegui ler o progresso", err);
       if (player.unlocks.length === 0) player.unlocks = unlockedPowerIds(0);
@@ -394,6 +441,9 @@ export class MatchServer {
       avoid: [],
       talents: {},
       strain: clampInt(opts.strain, 0, STRAINS.length - 1, 0),
+      fragmentPassiveCharges: 0,
+      fragmentRerollCharges: 0,
+      essenceBoostRuns: 0,
     };
   }
 
@@ -887,10 +937,21 @@ export class MatchServer {
         avoids: participants.map((p) => p.avoid),
         talents: participants.map((p) => p.talents),
         strains: participants.map((p) => p.strain),
+        startBonuses: participants.map((p) => ({
+          passive: p.fragmentPassiveCharges > 0,
+          rerollBan: p.fragmentRerollCharges > 0,
+        })),
         modifiers: room.modifiers,
         totalWaves: room.totalWaves,
       },
     );
+    for (const p of participants) {
+      if (p.fragmentPassiveCharges > 0 || p.fragmentRerollCharges > 0) {
+        p.fragmentPassiveCharges = Math.max(0, p.fragmentPassiveCharges - 1);
+        p.fragmentRerollCharges = Math.max(0, p.fragmentRerollCharges - 1);
+        void this.callAction("consumeFragmentCharges", { clientId: p.clientId }, p);
+      }
+    }
     room.phase = "playing";
     room.runId += 1;
     for (const p of participants) {
@@ -1121,9 +1182,11 @@ export class MatchServer {
     if (!me) return;
     let coins = 0;
     let essence = 0;
-    const delta = Math.max(0, me.coinsRun - player.creditedCoins);
+    // 💰 Só moedas da loja (por horda vencida) vão pra carteira; as
+    // 🪙 da run morrem com a partida.
+    const delta = Math.max(0, me.shopCoinsRun - player.creditedCoins);
     if (delta > 0) {
-      const cap = walletCoinCap(state.difficulty, state.totalWaves);
+      const cap = shopCoinCapForRun(state.difficulty, state.totalWaves);
       coins = Math.max(0, Math.min(delta, cap - player.walletCreditedCoins));
       player.creditedCoins += delta;
       player.walletCreditedCoins += coins;
@@ -1148,6 +1211,26 @@ export class MatchServer {
           modifiers: state.modifiers,
           totalWaves: state.totalWaves,
         });
+        if (STRAINS[me.strain]?.id === "primordial") essence = Math.round(essence * 1.1);
+        if (essence > 0 && player.essenceBoostRuns > 0) {
+          essence *= 2;
+          player.essenceBoostRuns -= 1;
+          await this.callAction("consumeEssenceBoost", { clientId: player.clientId }, player);
+        }
+        const mask = missionMaskForRun(todayKey(), {
+          wave: state.wave,
+          kills: state.kills,
+          bosses: state.bosses,
+          level: me.level,
+          victory: state.victory,
+        });
+        if (mask > 0) {
+          await this.callAction(
+            "claimMissions",
+            { clientId: player.clientId, day: todayKey(), doneMask: mask },
+            player,
+          );
+        }
         if (essence > 0) {
           await this.callAction(
             "addEssence",

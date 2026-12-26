@@ -68,6 +68,8 @@ export const records = sqliteTable("records", {
   wave: integer("wave").notNull().default(0),
   // Desafio diário: dia (AAAA-MM-DD) da run, pra ranking do dia.
   daily: text("daily"),
+  // Título de vaidade da lojinha de Fragmentos, congelado no recorde.
+  title: text("title"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -83,7 +85,19 @@ export const progress = sqliteTable("progress", {
   victories: integer("victories").notNull().default(0),
   bossesTotal: integer("bosses_total").notNull().default(0),
   runs: integer("runs").notNull().default(0),
+  // 💰 Moedas da loja (permanentes): ganhas por horda vencida, só
+  // compram acessório. Saldo antigo continua valendo 1 pra 1 aqui;
+  // moeda da run (🪙) não mora no banco, só na partida.
   coins: integer("coins").notNull().default(0),
+  // 🔮 Fragmento Primordial: moeda das missões diárias + lojinha
+  // exclusiva. fragment_items: JSON com permanentes comprados (skins
+  // exclusivas, cepa primordial, título); cargas e boost à parte.
+  fragments: integer("fragments").notNull().default(0),
+  fragmentItems: text("fragment_items").notNull().default("[]"),
+  fragmentPassiveCharges: integer("fragment_passive_charges").notNull().default(0),
+  fragmentRerollCharges: integer("fragment_reroll_charges").notNull().default(0),
+  essenceBoostRuns: integer("essence_boost_runs").notNull().default(0),
+  equippedTitle: text("equipped_title"),
   // Essência Primordial: o XP permanente que compra talentos na árvore.
   essence: integer("essence").notNull().default(0),
   // Árvore de talentos: JSON { talentoId: nível }.

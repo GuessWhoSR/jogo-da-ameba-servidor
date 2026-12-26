@@ -128,6 +128,49 @@ function parseOwned(json: string | null | undefined): string[] {
   }
 }
 
+// 🔮 Lojinha de Fragmentos: preços espelham FRAGMENT_ITEMS em game.ts.
+// O servidor é a autoridade em preço, saldo e rotação semanal da skin.
+const FRAGMENT_PRICES: Record<string, number> = {
+  "skin-rotativa": 120,
+  "cepa-primordial": 90,
+  "titulo-lenda": 70,
+  "essencia-dobrada": 25,
+  "passiva-inicial": 15,
+  "reroll-ban-extra": 10,
+};
+const FRAGMENT_SKIN_IDS = [
+  "fragmento-violeta",
+  "coracao-de-petri",
+  "eclipse-dourado",
+  "aurora-fragmentada",
+];
+function fragmentSkinIdForDate(date: Date): string {
+  const start = new Date(date.getFullYear(), 0, 1);
+  const week = Math.floor((date.getTime() - start.getTime()) / (7 * 24 * 3600 * 1000));
+  return FRAGMENT_SKIN_IDS[week % FRAGMENT_SKIN_IDS.length] ?? FRAGMENT_SKIN_IDS[0]!;
+}
+const FRAGMENT_PER_MISSION = 6;
+const FRAGMENT_ALL_MISSIONS_BONUS = 10;
+
+const fragmentView = z.object({
+  fragments: z.number(),
+  items: z.array(z.string()),
+  passiveCharges: z.number(),
+  rerollCharges: z.number(),
+  essenceBoostRuns: z.number(),
+  title: z.string().nullable(),
+});
+function toFragmentView(row: ProgressRow | undefined): z.infer<typeof fragmentView> {
+  return {
+    fragments: row?.fragments ?? 0,
+    items: parseOwned(row?.fragmentItems),
+    passiveCharges: row?.fragmentPassiveCharges ?? 0,
+    rerollCharges: row?.fragmentRerollCharges ?? 0,
+    essenceBoostRuns: row?.essenceBoostRuns ?? 0,
+    title: row?.equippedTitle ?? null,
+  };
+}
+
 // Powers picked in recent runs, newest first; they rest in the next runs.
 function parseLastPicks(json: string | null | undefined): string[] {
   return parseOwned(json).filter((id) => ALL_POWERS.includes(id)).slice(0, 16);
@@ -155,14 +198,14 @@ function toPreferences(row: ProgressRow | undefined): z.infer<typeof preferences
     name: row?.displayName ?? "",
     muted: (row?.muted ?? 0) === 1,
     difficulty: Math.min(6, Math.max(0, row?.preferredDifficulty ?? 0)),
-    skin: Math.min(30, Math.max(0, row?.preferredSkin ?? 0)),
+    skin: Math.min(40, Math.max(0, row?.preferredSkin ?? 0)),
     lastPicks: parseLastPicks(row?.lastPicks),
     fxOpacity: Math.min(100, Math.max(25, row?.fxOpacity ?? 85)),
     damageNumbers: (row?.damageNumbers ?? 1) === 1,
     damageSize: Math.min(160, Math.max(70, row?.damageSize ?? 100)),
     reduceFlash: (row?.reduceFlash ?? 0) === 1,
     qualityMode: Math.min(3, Math.max(0, row?.qualityMode ?? 0)),
-    strain: Math.min(4, Math.max(0, row?.preferredStrain ?? 0)),
+    strain: Math.min(5, Math.max(0, row?.preferredStrain ?? 0)),
     discovered: parseOwned(row?.discovered).slice(0, 80),
   };
 }
@@ -214,8 +257,13 @@ function parseTalents(json: string | null | undefined): Record<string, number> {
   }
 }
 
-function talentCost(def: { baseCost: number }, currentRank: number): number {
-  return Math.round(def.baseCost * Math.pow(1.55, currentRank));
+// Curva nova de custo (espelho de talentCost em game.ts): base do ramo
+// acessível, andares de cima e lendários bem mais caros.
+const TALENT_TIER_COST_MUL = [1, 1.7, 3.0, 3.6];
+function talentCost(def: { baseCost: number; tier: number }, currentRank: number): number {
+  const tierMul = TALENT_TIER_COST_MUL[def.tier - 1] ?? 1;
+  const growth = def.tier === 1 ? 1.55 : 1.8;
+  return Math.round(def.baseCost * tierMul * Math.pow(growth, currentRank));
 }
 
 function branchPoints(talents: Record<string, number>, branch: string): number {
@@ -378,6 +426,12 @@ interface ProgressSnapshot {
   runs: number;
   coins: number;
   essence: number;
+  fragments: number;
+  fragmentItems: string[];
+  fragmentPassiveCharges: number;
+  fragmentRerollCharges: number;
+  essenceBoostRuns: number;
+  equippedTitle: string | null;
   talents: Record<string, number>;
   owned: string[];
   equipped: string | null;
@@ -405,6 +459,12 @@ function snapshotFromRow(
     runs: row?.runs ?? 0,
     coins: row?.coins ?? 0,
     essence: row?.essence ?? 0,
+    fragments: row?.fragments ?? 0,
+    fragmentItems: parseOwned(row?.fragmentItems),
+    fragmentPassiveCharges: row?.fragmentPassiveCharges ?? 0,
+    fragmentRerollCharges: row?.fragmentRerollCharges ?? 0,
+    essenceBoostRuns: row?.essenceBoostRuns ?? 0,
+    equippedTitle: row?.equippedTitle ?? null,
     talents: parseTalents(row?.talents),
     owned: parseOwned(row?.ownedAccessories).filter((id) => ACCESSORY_IDS.includes(id)),
     equipped: row?.equippedAccessory ?? null,
@@ -427,6 +487,12 @@ function buildSaveCode(snap: ProgressSnapshot): string {
     r: snap.runs,
     c: snap.coins,
     e: snap.essence,
+    fr: snap.fragments,
+    fi: snap.fragmentItems,
+    fp: snap.fragmentPassiveCharges,
+    frr: snap.fragmentRerollCharges,
+    eb: snap.essenceBoostRuns,
+    ti: snap.equippedTitle ?? "",
     t: Object.entries(snap.talents)
       .map(([id, rank]) => [TALENT_IDS.indexOf(id), rank])
       .filter(([idx]) => (idx ?? -1) >= 0),
@@ -509,6 +575,14 @@ function parseSaveCode(compact: string): ProgressSnapshot | null {
     runs: clampInt(p.r, 0, 100000),
     coins: clampInt(p.c, 0, 10000000),
     essence: clampInt(p.e, 0, 1000000),
+    fragments: clampInt(p.fr, 0, 1000000),
+    fragmentItems: Array.isArray(p.fi)
+      ? p.fi.filter((x): x is string => typeof x === "string").slice(0, 40)
+      : [],
+    fragmentPassiveCharges: clampInt(p.fp, 0, 10000),
+    fragmentRerollCharges: clampInt(p.frr, 0, 10000),
+    essenceBoostRuns: clampInt(p.eb, 0, 10000),
+    equippedTitle: typeof p.ti === "string" && p.ti ? p.ti.slice(0, 40) : null,
     talents,
     owned,
     equipped: equipped && owned.includes(equipped) ? equipped : null,
@@ -516,7 +590,7 @@ function parseSaveCode(compact: string): ProgressSnapshot | null {
       typeof p.n === "string" && p.n.trim() ? p.n.trim().slice(0, 24) : null,
     muted: clampInt(p.m, 0, 1),
     preferredDifficulty: clampInt(p.d, 0, 6),
-    preferredSkin: clampInt(p.s, 0, 30),
+    preferredSkin: clampInt(p.s, 0, 40),
     lastPicks: Array.isArray(p.p)
       ? p.p
           .slice(0, 16)
@@ -555,6 +629,14 @@ async function applySnapshot(
     runs: Math.max(current?.runs ?? 0, snap.runs),
     coins: Math.max(current?.coins ?? 0, snap.coins),
     essence: Math.max(current?.essence ?? 0, snap.essence),
+    fragments: Math.max(current?.fragments ?? 0, snap.fragments),
+    fragmentItems: JSON.stringify(
+      Array.from(new Set([...parseOwned(current?.fragmentItems), ...snap.fragmentItems])),
+    ),
+    fragmentPassiveCharges: Math.max(current?.fragmentPassiveCharges ?? 0, snap.fragmentPassiveCharges),
+    fragmentRerollCharges: Math.max(current?.fragmentRerollCharges ?? 0, snap.fragmentRerollCharges),
+    essenceBoostRuns: Math.max(current?.essenceBoostRuns ?? 0, snap.essenceBoostRuns),
+    equippedTitle: current?.equippedTitle ?? snap.equippedTitle,
     talents: JSON.stringify(mergedTalents),
     ownedAccessories: JSON.stringify(owned),
     equippedAccessory: equipped && owned.includes(equipped) ? equipped : null,
@@ -662,7 +744,7 @@ async function mergeSessionInto(ctx: Ctx, fromKey: string, toKey: string) {
   const from = await getProgressRow(ctx, fromKey);
   if (!from) return;
   const hasProgress =
-    from.coins > 0 || from.essence > 0 || from.cleared > 0 || from.runs > 0 ||
+    from.coins > 0 || from.essence > 0 || from.fragments > 0 || from.cleared > 0 || from.runs > 0 ||
     from.bossesTotal > 0 || parseOwned(from.ownedAccessories).length > 0 ||
     Object.keys(parseTalents(from.talents)).length > 0;
   if (!hasProgress) return;
@@ -1121,7 +1203,13 @@ export const Actions = {
           args.accessory && ACCESSORY_PRICES[args.accessory] !== undefined
             ? args.accessory
             : null,
-        unlocks: JSON.stringify(unlockedIds(prog?.cleared ?? 0)),
+        // Marcadores de carga de Fragmento viajam junto dos poderes:
+        // o anfitrião aplica o bônus ao montar a partida.
+        unlocks: JSON.stringify([
+          ...unlockedIds(prog?.cleared ?? 0),
+          ...((prog?.fragmentPassiveCharges ?? 0) > 0 ? ["frag:passiva"] : []),
+          ...((prog?.fragmentRerollCharges ?? 0) > 0 ? ["frag:reroll"] : []),
+        ]),
         avoid: JSON.stringify(
           args.avoid.length > 0
             ? args.avoid.filter((id) => ALL_POWERS.includes(id))
@@ -1325,7 +1413,9 @@ export const Actions = {
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
       const key = await resolvePlayerKey(ctx, args.clientId);
+      const prog = await getProgressRow(ctx, key);
       await db.insert(schema.records).values({
+        title: prog?.equippedTitle ?? null,
         playerKey: key,
         name: args.name,
         mode: args.mode,
@@ -1369,6 +1459,7 @@ export const Actions = {
           difficulty: z.number(),
           victory: z.boolean(),
           wave: z.number(),
+          title: z.string().nullable(),
           isMine: z.boolean(),
           createdAt: z.string(),
         }),
@@ -1417,6 +1508,7 @@ export const Actions = {
           difficulty: row.difficulty,
           victory: row.victory === 1,
           wave: row.wave,
+          title: row.title ?? null,
           isMine: myKey !== null && row.playerKey === myKey,
           createdAt: row.createdAt.toISOString(),
         })),
@@ -1452,6 +1544,7 @@ export const Actions = {
       missionsDay: z.string().nullable(),
       missionsDone: z.number(),
       hasSavedRun: z.boolean(),
+      fragment: fragmentView,
     }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
@@ -1499,6 +1592,7 @@ export const Actions = {
         missionsDay: row?.missionsDay ?? null,
         missionsDone: row?.missionsDone ?? 0,
         hasSavedRun: Boolean(row?.runSnapshot),
+        fragment: toFragmentView(row),
       };
     },
   }),
@@ -1510,14 +1604,14 @@ export const Actions = {
       name: z.string().trim().max(24).optional(),
       muted: z.boolean().optional(),
       difficulty: z.number().int().min(0).max(6).optional(),
-      skin: z.number().int().min(0).max(30).optional(),
+      skin: z.number().int().min(0).max(40).optional(),
       pickedPowerId: z.string().min(1).max(40).optional(),
       fxOpacity: z.number().int().min(25).max(100).optional(),
       damageNumbers: z.boolean().optional(),
       damageSize: z.number().int().min(70).max(160).optional(),
       reduceFlash: z.boolean().optional(),
       qualityMode: z.number().int().min(0).max(3).optional(),
-      strain: z.number().int().min(0).max(4).optional(),
+      strain: z.number().int().min(0).max(5).optional(),
       discoveredCombo: z.string().min(1).max(40).optional(),
     }),
     response: z.object({ preferences: preferencesView }),
@@ -1602,7 +1696,7 @@ export const Actions = {
 
   // Missões do dia: 3 objetivos curtos, essência uma vez por missão/dia.
   claimMissions: defineAction({
-    description: "Claims today's completed daily missions (bitmask of up to 3), granting essence once per mission per day.",
+    description: "Claims today's completed daily missions (bitmask of up to 3), granting essence and Fragmentos Primordiais once per mission per day, plus a fragment bonus for completing all three.",
     request: z.object({
       clientId: z.string().min(4).max(64),
       day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -1611,6 +1705,7 @@ export const Actions = {
     response: z.object({
       ok: z.boolean(),
       granted: z.number(),
+      grantedFragments: z.number(),
       missionsDay: z.string(),
       missionsDone: z.number(),
     }),
@@ -1622,10 +1717,14 @@ export const Actions = {
       const fresh = args.doneMask & ~already & 0b111;
       const count = [1, 2, 4].filter((bit) => (fresh & bit) !== 0).length;
       const granted = count * 18;
+      const completedAll = (already | args.doneMask) === 0b111 && already !== 0b111;
+      const grantedFragments =
+        count * FRAGMENT_PER_MISSION + (completedAll ? FRAGMENT_ALL_MISSIONS_BONUS : 0);
       const patch = {
         missionsDay: args.day,
         missionsDone: already | args.doneMask,
         essence: (existing?.essence ?? 0) + granted,
+        fragments: (existing?.fragments ?? 0) + grantedFragments,
         updatedAt: new Date(),
       };
       if (existing) {
@@ -1637,6 +1736,7 @@ export const Actions = {
       return {
         ok: true,
         granted,
+        grantedFragments,
         missionsDay: args.day,
         missionsDone: patch.missionsDone,
       };
@@ -1835,10 +1935,10 @@ export const Actions = {
   }),
 
   addCoins: defineAction({
-    description: "Credits coins earned in a finished run to the player's wallet.",
+    description: "Credits shop coins (moedas da loja) earned per wave cleared in a finished run to the player's permanent wallet. Run coins never convert.",
     request: z.object({
       clientId: z.string().min(4).max(64),
-      amount: z.number().int().min(0).max(3000),
+      amount: z.number().int().min(0).max(4000),
     }),
     response: walletView,
     async handler(ctx, args) {
@@ -1968,6 +2068,111 @@ export const Actions = {
       }
       ctx.invalidateQueries();
       return { ok: true, refunded, essence, talents: {} };
+    },
+  }),
+
+  buyFragmentItem: defineAction({
+    description: "Buys an item from the exclusive Fragmento Primordial shop (daily-mission currency): rotating weekly skin, rare strain, ranking title, double-essence boost or start-of-run charges.",
+    request: z.object({
+      clientId: z.string().min(4).max(64),
+      itemId: z.string().min(1).max(40),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      fragment: fragmentView,
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const key = await resolvePlayerKey(ctx, args.clientId);
+      const existing = await getProgressRow(ctx, key);
+      const view = toFragmentView(existing);
+      const fail = (error: string) => ({ ok: false, error, fragment: view });
+      const price = FRAGMENT_PRICES[args.itemId];
+      if (price === undefined) return fail("Esse item não existe na lojinha de Fragmentos.");
+      if (view.fragments < price) {
+        return fail(`Faltam ${price - view.fragments} 🔮 Fragmentos. Faz as missões do dia!`);
+      }
+      const patch: Partial<ProgressRow> = {
+        fragments: view.fragments - price,
+        updatedAt: new Date(),
+      };
+      if (args.itemId === "skin-rotativa") {
+        const skinId = fragmentSkinIdForDate(new Date());
+        if (view.items.includes(skinId)) return fail("Você já tem a skin exclusiva desta semana.");
+        patch.fragmentItems = JSON.stringify([...view.items, skinId]);
+      } else if (args.itemId === "cepa-primordial") {
+        if (view.items.includes("cepa-primordial")) return fail("Você já desbloqueou a Cepa Primordial.");
+        patch.fragmentItems = JSON.stringify([...view.items, "cepa-primordial"]);
+      } else if (args.itemId === "titulo-lenda") {
+        if (view.items.includes("titulo-lenda")) return fail("Você já tem o título Lenda da Placa.");
+        patch.fragmentItems = JSON.stringify([...view.items, "titulo-lenda"]);
+        patch.equippedTitle = "titulo-lenda";
+      } else if (args.itemId === "essencia-dobrada") {
+        patch.essenceBoostRuns = view.essenceBoostRuns + 3;
+      } else if (args.itemId === "passiva-inicial") {
+        patch.fragmentPassiveCharges = view.passiveCharges + 1;
+      } else if (args.itemId === "reroll-ban-extra") {
+        patch.fragmentRerollCharges = view.rerollCharges + 1;
+      }
+      if (existing) {
+        await db.update(schema.progress).set(patch).where(eq(schema.progress.id, existing.id));
+      } else {
+        await db.insert(schema.progress).values({ playerKey: key, ...patch });
+      }
+      ctx.invalidateQueries();
+      return { ok: true, error: null, fragment: toFragmentView(await getProgressRow(ctx, key)) };
+    },
+  }),
+
+  consumeFragmentCharges: defineAction({
+    description: "Consumes start-of-run fragment charges (random starting passive and/or extra rerolls/ban) when a run begins, returning what was consumed.",
+    request: z.object({ clientId: z.string().min(4).max(64) }),
+    response: z.object({
+      passive: z.boolean(),
+      rerollBan: z.boolean(),
+      fragment: fragmentView,
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const key = await resolvePlayerKey(ctx, args.clientId);
+      const existing = await getProgressRow(ctx, key);
+      const view = toFragmentView(existing);
+      const passive = view.passiveCharges > 0;
+      const rerollBan = view.rerollCharges > 0;
+      if (existing && (passive || rerollBan)) {
+        await db
+          .update(schema.progress)
+          .set({
+            fragmentPassiveCharges: view.passiveCharges - (passive ? 1 : 0),
+            fragmentRerollCharges: view.rerollCharges - (rerollBan ? 1 : 0),
+            updatedAt: new Date(),
+          })
+          .where(eq(schema.progress.id, existing.id));
+        ctx.invalidateQueries();
+      }
+      return { passive, rerollBan, fragment: toFragmentView(await getProgressRow(ctx, key)) };
+    },
+  }),
+
+  consumeEssenceBoost: defineAction({
+    description: "Consumes one double-essence boost run at the end of a run, if any is active.",
+    request: z.object({ clientId: z.string().min(4).max(64) }),
+    response: z.object({ boosted: z.boolean(), essenceBoostRuns: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const key = await resolvePlayerKey(ctx, args.clientId);
+      const existing = await getProgressRow(ctx, key);
+      const left = existing?.essenceBoostRuns ?? 0;
+      if (existing && left > 0) {
+        await db
+          .update(schema.progress)
+          .set({ essenceBoostRuns: left - 1, updatedAt: new Date() })
+          .where(eq(schema.progress.id, existing.id));
+        ctx.invalidateQueries();
+        return { boosted: true, essenceBoostRuns: left - 1 };
+      }
+      return { boosted: false, essenceBoostRuns: 0 };
     },
   }),
 
