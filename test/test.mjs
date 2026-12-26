@@ -197,6 +197,45 @@ try {
   const weeklyProg = await action("getProgress", { clientId: weeklyTester });
   check("progresso guarda semana e metas", weeklyProg.weeklyKey === week && weeklyProg.weeklyClaimed === 7 && weeklyProg.fragment.fragments === 40);
 
+  console.log("== perfil, conquistas e medalhas ==");
+  const profileTester = "teste-perfil-01";
+  await action("saveRecord", {
+    clientId: profileTester, name: "PerfilTeste", mode: "coop", seconds: 900,
+    kills: 1500, level: 21, bosses: 4, difficulty: 2, victory: true, wave: 23,
+    damageByPower: { garra: 50000, laser: 120000 },
+  });
+  await action("saveRecord", {
+    clientId: profileTester, name: "PerfilTeste", mode: "solo", seconds: 600,
+    kills: 700, level: 18, bosses: 2, difficulty: 0, victory: true, wave: 20,
+    damageByPower: { garra: 30000 },
+  });
+  const myProfile = await action("getMyProfile", { clientId: profileTester });
+  check(
+    "perfil acumula dano da vida e horda por dificuldade",
+    myProfile.profile.bestWave === 23 &&
+      myProfile.profile.damageByPower[0].powerId === "laser" &&
+      myProfile.profile.damageByPower[1].damage === 80000 &&
+      myProfile.profile.bestByDifficulty[2].bestWave === 23 &&
+      myProfile.profile.bestByDifficulty[0].victories === 1 &&
+      myProfile.profile.coopRuns === 1 &&
+      myProfile.profile.totalKills === 2200,
+    JSON.stringify(myProfile.profile),
+  );
+  const profileRanking = await action("listRecords", {
+    limit: 10, sort: "wave", mode: "all", difficulty: 2, clientId: guest,
+  });
+  const profileEntry = profileRanking.records.find((r) => r.name === "PerfilTeste");
+  check("ranking traz id público do perfil", Boolean(profileEntry?.profileId));
+  const publicProfile = await action("getPublicProfile", { profileId: profileEntry.profileId });
+  check(
+    "perfil público pelo ranking (sem chave interna)",
+    publicProfile.profile?.name === "PerfilTeste" &&
+      publicProfile.profile?.bestWave === 23 &&
+      !("playerKey" in publicProfile.profile),
+  );
+  const missingProfile = await action("getPublicProfile", { profileId: "ZZZZZZZZZZ" });
+  check("perfil inexistente volta null", missingProfile.profile === null);
+
   const login = await action("loginWithCode", { clientId: guest, code: hostCode });
   check("entrar com código fixo carrega a conta", login.ok && login.coins === 460 && login.accountCode === hostCode);
 
