@@ -12,6 +12,11 @@ import {
 } from "./api";
 import {
   ACCESSORIES,
+  ACCESSORY_SLOTS,
+  equippedIds,
+  parseEquipped,
+  withAccessorySlot,
+  type AccessorySlot,
   ACTIVES,
   ACTIVE_BY_ID,
   BOSSES,
@@ -431,116 +436,53 @@ function MenuBackdrop({ dim }: { dim: boolean }) {
 // Amebinha herói da tela inicial (a de capa do exemplo escolhido):
 // flutua, respira, ondula os pseudópodes, pisca, acena o bracinho e
 // olha pro toque/cursor. Tocar nela dá um apertãozinho de gelatina.
-function HeroAmeba() {
-  const rootRef = useRef<HTMLDivElement>(null);
-  const tiltRef = useRef<HTMLDivElement>(null);
-  const pupilsRef = useRef<HTMLDivElement>(null);
+function HeroAmeba({
+  character = 0,
+  skinIdx = 0,
+  accessory = null,
+}: {
+  character?: number;
+  skinIdx?: number;
+  accessory?: string | null;
+}) {
   const squashRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const look = (clientX: number, clientY: number) => {
-      const root = rootRef.current;
-      if (!root) return;
-      const rect = root.getBoundingClientRect();
-      const dx = clientX - (rect.left + rect.width / 2);
-      const dy = clientY - (rect.top + rect.height / 2);
-      const dist = Math.hypot(dx, dy) || 1;
-      const reach = Math.min(1, dist / 260);
-      const px = (dx / dist) * reach;
-      const py = (dy / dist) * reach;
-      if (pupilsRef.current) {
-        pupilsRef.current.style.transform = `translate(${px * 7}%, ${py * 9}%)`;
-      }
-      if (tiltRef.current) {
-        tiltRef.current.style.transform = `rotate(${px * 4}deg) translate(${px * 3}%, ${py * 2}%)`;
-      }
-    };
-    const onMove = (e: PointerEvent) => look(e.clientX, e.clientY);
-    window.addEventListener("pointermove", onMove, { passive: true });
-    window.addEventListener("pointerdown", onMove, { passive: true });
-    return () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerdown", onMove);
-    };
-  }, []);
-
   const poke = () => {
     squashRef.current?.animate(
       [
         { transform: "scale(1, 1)" },
-        { transform: "scale(1.14, 0.82)", offset: 0.35 },
-        { transform: "scale(0.94, 1.1)", offset: 0.65 },
+        { transform: "scale(1.1, 0.86)", offset: 0.35 },
+        { transform: "scale(0.96, 1.08)", offset: 0.65 },
         { transform: "scale(1, 1)" },
       ],
       { duration: 520, easing: "ease-out" },
     );
   };
-
   return (
-    <div ref={rootRef} className="relative aspect-square w-full select-none" aria-hidden="true">
+    <div className="relative aspect-square w-full select-none" aria-hidden="true">
       <div className="hero-float absolute inset-0">
-        <div ref={tiltRef} className="absolute inset-0 transition-transform duration-300 ease-out">
-          <div ref={squashRef} className="absolute inset-0" style={{ transformOrigin: "50% 88%" }}>
-            {/* Capa vermelha voando atrás */}
-            <svg className="hero-cape absolute top-[24%] -left-[20%] h-[64%] w-[78%] drop-shadow-[0_18px_24px_rgba(120,0,30,0.45)]" viewBox="0 0 200 170" aria-hidden="true">
-              <defs>
-                <linearGradient id="hero-cape-grad" x1="1" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#ff7a5c" />
-                  <stop offset="45%" stopColor="#e83a4e" />
-                  <stop offset="100%" stopColor="#9c1230" />
-                </linearGradient>
-              </defs>
-              <path d="M196 18 C130 2 52 26 10 74 C34 70 40 92 20 116 C58 106 76 134 98 156 C132 130 178 112 194 78 C200 56 200 34 196 18 Z" fill="url(#hero-cape-grad)" />
-            </svg>
-            {/* Bracinho esquerdo */}
-            <div className="absolute top-[56%] left-[2%] h-[17%] w-[24%] -rotate-[24deg] bg-[linear-gradient(180deg,#63f2cf,#17b8a6)] [border-radius:60%_40%_55%_45%/70%_60%_40%_30%]" />
-            {/* Bracinho acenando */}
-            <div className="hero-arm absolute top-[30%] right-[-4%] h-[17%] w-[27%] -rotate-[32deg] bg-[linear-gradient(180deg,#7df7d8,#1cc4ae)] [border-radius:45%_60%_40%_55%/60%_70%_30%_40%]" />
-            {/* Corpo gelatinoso que respira e ondula */}
-            <div
-              onPointerDown={poke}
-              className="hero-body hero-breathe absolute top-[6%] left-[13%] h-[86%] w-[74%] cursor-pointer border-[5px] border-[#0a1410] bg-[radial-gradient(circle_at_34%_24%,#c9fff0_0%,#5ff2d0_34%,#1fd3b8_62%,#0a9db8_100%)] shadow-[inset_-14px_-20px_34px_rgba(0,90,110,0.35),inset_10px_14px_26px_rgba(255,255,255,0.45),0_24px_44px_rgba(0,20,50,0.5)]"
-            >
-              {/* Brilhos e bolhinhas dentro do corpo */}
-              <span className="absolute top-[7%] left-[16%] h-[20%] w-[34%] -rotate-[18deg] rounded-full bg-white/55 blur-[3px]" />
-              <span className="absolute right-[18%] bottom-[16%] h-[7%] w-[9%] rounded-full bg-white/35" />
-              <span className="absolute bottom-[26%] left-[14%] h-[5%] w-[7%] rounded-full bg-white/30" />
-              <span className="absolute top-[44%] right-[10%] h-[4.5%] w-[6%] rounded-full bg-white/30" />
-              {/* Rosto */}
-              <span ref={pupilsRef} className="absolute inset-0 block transition-transform duration-200 ease-out">
-                <span className="hero-eye absolute top-[30%] left-[24%] block h-[17%] w-[15%] rounded-full bg-[radial-gradient(circle_at_38%_30%,#3d5a80_0%,#0a1c33_55%)] shadow-[inset_0_-3px_6px_rgba(90,200,255,0.5)]">
-                  <span className="absolute top-[14%] left-[18%] h-[34%] w-[38%] rounded-full bg-white" />
-                  <span className="absolute right-[16%] bottom-[16%] h-[16%] w-[20%] rounded-full bg-white/85" />
-                </span>
-                <span className="hero-eye absolute top-[30%] right-[24%] block h-[17%] w-[15%] rounded-full bg-[radial-gradient(circle_at_38%_30%,#3d5a80_0%,#0a1c33_55%)] shadow-[inset_0_-3px_6px_rgba(90,200,255,0.5)]">
-                  <span className="absolute top-[14%] left-[18%] h-[34%] w-[38%] rounded-full bg-white" />
-                  <span className="absolute right-[16%] bottom-[16%] h-[16%] w-[20%] rounded-full bg-white/85" />
-                </span>
-                {/* Sobrancelhas */}
-                <span className="absolute top-[24%] left-[23%] block h-[4.5%] w-[17%] rotate-[14deg] rounded-full bg-[#0a1410]" />
-                <span className="absolute top-[24%] right-[23%] block h-[4.5%] w-[17%] -rotate-[14deg] rounded-full bg-[#0a1410]" />
-                {/* Boquinha aberta sorrindo */}
-                <span className="absolute top-[50%] left-1/2 block h-[13%] w-[22%] -translate-x-1/2 overflow-hidden bg-[#7a1f33] [border-radius:12%_12%_90%_90%/18%_18%_100%_100%]">
-                  <span className="absolute right-[12%] -bottom-[38%] left-[12%] h-[70%] rounded-full bg-[#ff8fa8]" />
-                </span>
-                {/* Bochechas */}
-              </span>
-            </div>
-            {/* Cordão da capa com medalhão dourado */}
-            <div className="pointer-events-none absolute top-[43%] left-[17%] h-[17%] w-[66%] rounded-b-full border-b-[6px] border-[#e83a4e]" />
-            <div className="pointer-events-none absolute top-[55%] left-1/2 h-[9%] w-[11%] -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_35%_30%,#ffe9a8,#ffc24d_55%,#c47f12)] shadow-[0_3px_10px_rgba(0,0,0,0.4)]" />
-          </div>
+        <div
+          ref={squashRef}
+          onPointerDown={poke}
+          className="absolute inset-0 cursor-pointer"
+          style={{ transformOrigin: "50% 88%" }}
+        >
+          {/* O personagem do jogador, desenhado igualzinho ao jogo:
+              corpo novo, skin e os três acessórios equipados. */}
+          <AmebaPreview
+            muts={{}}
+            colorIdx={skinIdx}
+            size={440}
+            accessory={accessory}
+            character={character}
+            zoom={0.3}
+            className="h-full w-full drop-shadow-[0_24px_36px_rgba(0,10,30,0.55)]"
+          />
         </div>
       </div>
-      {/* Sombra suave embaixo, acompanhando o flutuar */}
       <div className="hero-shadow absolute -bottom-[4%] left-1/2 h-[7%] w-[62%] -translate-x-1/2 rounded-full bg-[#010a1e] blur-md" />
     </div>
   );
 }
-// "host" aqui é só o líder do lobby (quem criou a sala e aperta
-// começar): a partida é simulada no servidor do jogo, não no celular
-// de ninguém, e todo mundo — líder ou não — joga do mesmo jeito,
-// mandando input e renderizando os snapshots do servidor.
 // Sua ameba atual na tela inicial: a ameba do jogador (skin e
 // acessório equipados, desenhada igualzinho ao jogo) flutuando numa
 // bolha de vidro ao lado do menu, com plaquinha de nome/skin.
@@ -551,6 +493,7 @@ function PlayerAmebaBubble({
   skinName,
   glow,
   accessory,
+  character = 0,
   accessoryName,
   playerName,
   onOpen,
@@ -559,6 +502,7 @@ function PlayerAmebaBubble({
   skinName: string;
   glow: string;
   accessory: string | null;
+  character?: number;
   accessoryName: string | null;
   playerName: string;
   onOpen: () => void;
@@ -582,7 +526,7 @@ function PlayerAmebaBubble({
           <span className="menu-bubble absolute bottom-[8%] left-[48%] block h-1 w-1 rounded-full border border-white/60 bg-white/20" style={{ "--bubble-time": "6s", "--bubble-delay": "-1s", "--bubble-drift": "0.3rem", "--bubble-opacity": 0.9 } as CSSProperties} />
           {/* A ameba do jogador, viva, igual à do jogo */}
           <span className="absolute inset-[4%] block">
-            <AmebaPreview muts={{}} colorIdx={skinIdx} size={260} accessory={accessory} zoom={0.31} className="h-full w-full" />
+            <AmebaPreview muts={{}} colorIdx={skinIdx} size={260} accessory={accessory} character={character} zoom={0.31} className="h-full w-full" />
           </span>
           {/* Brilho do vidro */}
           <span className="pointer-events-none absolute top-[7%] left-[14%] block h-[22%] w-[38%] -rotate-[24deg] rounded-full bg-white/45 blur-[6px]" />
@@ -1055,7 +999,7 @@ function BuildPanel({
             style={{ borderColor: selected.color }}
           >
             <div className="flex items-start gap-3">
-              <span className="text-5xl leading-none" aria-hidden="true">{selected.icon}</span>
+              <span className="power-badge text-4xl leading-none" style={{ "--power": selected.color } as CSSProperties} aria-hidden="true">{selected.icon}</span>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <RarityBadge rarity={selected.rarity} small />
@@ -1236,6 +1180,7 @@ export function App() {
   const saveCodeRef = useRef<HTMLDivElement>(null);
   const [showVictory, setShowVictory] = useState(false);
   const [shopFilter, setShopFilter] = useState<Rarity | "todos">("todos");
+  const [shopSlot, setShopSlot] = useState<AccessorySlot>("cabeca");
   // Acessório em pré-visualização na câmara da loja (null = o equipado).
   const [previewAccessory, setPreviewAccessory] = useState<string | null>(null);
   const [shopMsg, setShopMsg] = useState("");
@@ -1478,6 +1423,9 @@ export function App() {
   const myTalentPoints = totalTalentPoints(myTalents);
   const ownedAccessories = progress.data?.owned ?? [];
   const equippedAccessory = progress.data?.equipped ?? null;
+  const equippedNames = equippedIds(equippedAccessory)
+    .map((id) => ACCESSORIES.find((a) => a.id === id)?.name)
+    .filter((n): n is string => Boolean(n));
   const maxDifficulty = Math.min(DIFFICULTIES.length - 1, cleared);
   const selDifficulty = Math.min(difficulty, maxDifficulty);
   useEffect(() => {
@@ -3927,7 +3875,7 @@ export function App() {
                   : tf("Caiu na horda {0} de {1}", hud.wave, hud.totalWaves),
             difficultyName: tr(diffDef.name),
             difficultyColor: diffDef.color,
-            strainLabel: tf("{0} Cepa {1}", strainDef.icon, tr(strainDef.name)),
+            strainLabel: tf("{0} {1} · {2}", strainDef.icon, tr(strainDef.name), tr(strainDef.title)),
             muts: build,
             skin: hud.skin,
             accessory: equippedAccessory,
@@ -4365,7 +4313,7 @@ export function App() {
                           className="flex flex-1 flex-col items-center px-1.5 pt-2.5 pb-2.5 text-center transition-transform active:scale-95 disabled:opacity-45 sm:px-2 sm:pt-3"
                         >
                           <RarityBadge rarity={def.rarity} small />
-                          <span className="mt-1.5 text-[30px] leading-none sm:text-[34px]" aria-hidden="true">{def.icon}</span>
+                          <span className="power-badge mt-1.5 text-[30px] leading-none sm:text-[34px]" style={{ "--power": def.color } as CSSProperties} aria-hidden="true">{def.icon}</span>
                           <span className="mt-1.5 text-[13px] leading-tight font-black break-words sm:text-sm" style={{ color: def.color }}>
                             {tr(def.name)}
                           </span>
@@ -4599,7 +4547,10 @@ export function App() {
                             {tr("✨ NOVO!")}</span>
                         ) : null}
                       </span>
-                      <AmebaPreview muts={previewMuts} colorIdx={hud.skin} size={64} />
+                      <span className="relative inline-flex">
+                        <AmebaPreview muts={previewMuts} colorIdx={hud.skin} size={64} accessory={equippedAccessory} character={hud.strain} />
+                        <span className="power-badge power-badge-sm absolute -right-2 -bottom-1 text-[22px] leading-none" style={{ "--power": def.color } as CSSProperties} aria-hidden="true">{def.icon}</span>
+                      </span>
                       <span
                         className="mt-0.5 flex min-h-8 items-center text-[13px] leading-tight font-black break-words sm:text-base"
                         style={{ color: def.color }}
@@ -4799,7 +4750,7 @@ export function App() {
         {showOver && (
           <div className="absolute inset-0 flex overflow-y-auto bg-[#02090e]/78 px-4 py-4 backdrop-blur-sm">
             <div className="rise-in m-auto w-full max-w-md rounded-[2rem] border border-[#2ee6a8]/40 bg-[#0a2a33]/95 p-6 text-center shadow-2xl">
-              <AmebaPreview muts={build} colorIdx={hud.skin} size={130} accessory={equippedAccessory} />
+              <AmebaPreview muts={build} colorIdx={hud.skin} size={130} accessory={equippedAccessory} character={hud.strain} />
               <h2 className="mt-1 text-3xl font-black">
                 {hud.victory ? tr("🏆 Fechou e foi longe!") : mode === "solo" ? tr("Você foi absorvido") : tr("Vocês foram absorvidos")}
               </h2>
@@ -5106,7 +5057,7 @@ export function App() {
       </button>
       {menuTab !== null && equippedAccessory && (
         <span className="rounded-full border border-white/20 bg-black/45 px-3 py-1.5 text-sm font-bold text-white/85 backdrop-blur-sm">
-          {tr("Vestindo:")}{" "}{tr(ACCESSORIES.find((a) => a.id === equippedAccessory)?.name)}
+          {tr("Vestindo:")}{" "}{equippedNames.map((n) => tr(n)).join(" · ")}
         </span>
       )}
       <LanguageSelector onChange={changeLanguage} />
@@ -5119,7 +5070,7 @@ export function App() {
       <SafeAreaTopScrim backgroundColor="transparent" />
       {menuTab === null && (
         <div className="absolute top-[8.5%] right-0 z-[5] hidden w-32 sm:w-44 min-[900px]:block lg:top-[13%] lg:right-[4%] lg:w-[430px]">
-          <HeroAmeba />
+          <HeroAmeba character={selStrain} skinIdx={selSkin} accessory={equippedAccessory} />
         </div>
       )}
       {menuTab === null && (
@@ -5129,7 +5080,8 @@ export function App() {
             skinName={(SKINS[selSkin] ?? selSkinDef).name}
             glow={(SKINS[selSkin] ?? selSkinDef).glow}
             accessory={equippedAccessory}
-            accessoryName={ACCESSORIES.find((a) => a.id === equippedAccessory)?.name ?? null}
+            character={selStrain}
+            accessoryName={equippedNames.length ? equippedNames.join(" · ") : null}
             playerName={myName}
             onOpen={() => setMenuTab("skins")}
           />
@@ -5334,8 +5286,31 @@ export function App() {
           {tr("— um é sorteado a cada partida.")}</p>
 
         <h3 className="mt-5 text-sm font-black tracking-wide text-[#8fc7b8]">
-          {tr("2 · ESCOLHA SUA CEPA")}</h3>
-        <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label={tr("Cepa inicial")}>
+          {tr("2 · ESCOLHA SEU PERSONAGEM")}</h3>
+        {(() => {
+          const sel = STRAINS[selStrain] ?? STRAINS[0]!;
+          return (
+            <div className="lab-hero mt-2 rounded-[1.75rem] px-4 pt-7 pb-4 text-center" aria-label={tf("Personagem selecionado: {0}, {1}", tr(sel.name), tr(sel.title))}>
+              <p className="relative z-[2] flex items-center justify-center gap-2 text-[11px] font-black tracking-[0.22em] text-[#ffb3b3] uppercase">
+                <span className="lab-alert-dot inline-block h-2 w-2 rounded-full bg-[#ff2d2d]" aria-hidden="true" />
+                {tr("☣ Câmara de contenção · seu personagem equipado")}</p>
+              <div className="relative z-[2] flex justify-center">
+                <AmebaPreview muts={{}} colorIdx={selSkin} size={196} accessory={equippedAccessory} character={selStrain} />
+              </div>
+              <p className="relative z-[2] text-3xl font-black tracking-wide uppercase italic" style={{ color: sel.color }}>
+                {sel.icon} {tr(sel.name)}
+              </p>
+              <p className="relative z-[2] text-sm font-black tracking-wide text-white/85 uppercase">{tr(sel.title)}</p>
+              <p className="relative z-[2] mx-auto mt-1 max-w-md text-sm font-bold text-white/70">{tr(sel.personality)}</p>
+              <p className="relative z-[2] mx-auto mt-1 max-w-md text-[13px] font-bold text-[#a8ffd9]">{tr(sel.desc)}</p>
+              {equippedNames.length > 0 && (
+                <p className="relative z-[2] mt-1 text-[12px] font-black text-[#ffe9a8]">
+                  {tr("Vestindo:")}{" "}{equippedNames.map((n) => tr(n)).join(" · ")}</p>
+              )}
+            </div>
+          );
+        })()}
+        <div className="mt-2 grid grid-cols-3 gap-2" role="radiogroup" aria-label={tr("Personagem jogável")}>
           {STRAINS.map((st, i) => {
             const locked = !strainUnlocked(i);
             return (
@@ -5345,23 +5320,25 @@ export function App() {
               role="radio"
               aria-checked={selStrain === i}
               disabled={locked}
-              aria-label={locked ? tf("Cepa {0}, bloqueada: desbloqueie na lojinha de Fragmentos por 90 fragmentos", tr(st.name)) : tf("Cepa {0}: {1}", tr(st.name), tr(st.desc))}
+              aria-label={locked ? tf("{0}, {1}, bloqueado: desbloqueie na lojinha de Fragmentos por 90 fragmentos", tr(st.name), tr(st.title)) : tf("{0}, {1}: {2}", tr(st.name), tr(st.title), tr(st.desc))}
               onClick={() => {
                 setStrain(i);
                 prefsDirtyRef.current.add("strain");
                 persistPreferences({ strain: i });
               }}
-              className={`rounded-3xl border-2 px-3.5 py-3 text-left transition active:scale-95 ${i === 0 ? "col-span-2" : ""} ${locked ? "opacity-55" : ""}`}
+              className={`flex flex-col items-center rounded-3xl border-2 px-2 py-2.5 text-center transition active:scale-95 ${locked ? "opacity-55 saturate-50" : ""}`}
               style={{
                 borderColor: selStrain === i ? st.color : "rgba(255,255,255,0.16)",
                 background: selStrain === i ? `${st.color}22` : "rgba(0,0,0,0.28)",
               }}
             >
-              <span className="font-black" style={{ color: st.color }}>
-                {locked ? "🔒 " : ""}{st.icon} {tr(st.name)}
+              <AmebaPreview muts={{}} colorIdx={st.signatureSkin} size={76} accessory={null} character={i} animate={selStrain === i} />
+              <span className="mt-0.5 text-[15px] leading-tight font-black" style={{ color: st.color }}>
+                {locked ? "🔒 " : ""}{tr(st.name)}
               </span>
-              <span className="mt-0.5 block text-xs leading-snug text-white/75">
-                {locked ? tr("Cepa rara: desbloqueie na lojinha de Fragmentos 🔮 (90) na aba Loja.") : tr(st.desc)}
+              <span className="text-[11px] leading-tight font-black text-white/70">{tr(st.title)}</span>
+              <span className="mt-0.5 text-[11px] leading-snug font-bold text-white/60">
+                {locked ? tr("Personagem rara: lojinha de Fragmentos 🔮 (90).") : tr(st.personality)}
               </span>
             </button>
             );
@@ -5925,7 +5902,7 @@ export function App() {
             <span className="lab-alert-dot inline-block h-2 w-2 rounded-full bg-[#ff2d2d]" aria-hidden="true" />
             {tr("☣ Câmara de contenção · espécime selecionado")}</p>
           <div className="relative z-[2] flex justify-center">
-            <AmebaPreview muts={{ garra: 1, olho: 1 }} colorIdx={selSkin} size={196} accessory={equippedAccessory} />
+            <AmebaPreview muts={{ garra: 1, olho: 1 }} colorIdx={selSkin} size={196} accessory={equippedAccessory} character={selStrain} />
           </div>
           <p className="relative z-[2] text-2xl font-black tracking-wide uppercase italic" style={{ color: (SKINS[selSkin] ?? selSkinDef).body }}>
             {tr((SKINS[selSkin] ?? selSkinDef).name)}
@@ -5934,8 +5911,8 @@ export function App() {
             {(SKINS[selSkin] ?? selSkinDef).mythic
               ? tr("★★★★★ Mítica, com efeito vivo na placa")
               : tr("É assim que sua ameba entra na placa")}
-            {equippedAccessory
-              ? tf(" · vestindo {0}", tr(ACCESSORIES.find((a) => a.id === equippedAccessory)?.name))
+            {equippedNames.length
+              ? tf(" · vestindo {0}", equippedNames.map((n) => tr(n)).join(" · "))
               : ""}
           </p>
         </div>
@@ -5986,6 +5963,7 @@ export function App() {
                   colorIdx={i}
                   size={mythic ? 64 : 56}
                   animate={!locked || mythic}
+                  character={selStrain}
                 />
                 <span className="mt-0.5 text-center text-[10px] leading-tight font-black text-white/90">
                   {locked ? "🔒 " : ""}{tr(sk.name)}
@@ -6021,8 +5999,10 @@ export function App() {
             {tr("Vença hordas pra ganhar")}{" "}<strong className="text-[#ffc24d]">{tr("💰 moedas da loja")}</strong> {" "}{tr("(dificuldade maior paga mais por horda) e vista sua ameba: do básico ao")}{" "}
             <strong className="text-[#ff4dd8]">{tr("mítico ★★★★★")}</strong>{tr(". As 🪙 moedas da run são só pra passiva dentro da partida e não viram carteira.")}</p>
           {(() => {
-            const previewId = previewAccessory ?? equippedAccessory;
-            const previewItem = ACCESSORIES.find((a) => a.id === previewId) ?? null;
+            const previewItem = ACCESSORIES.find((a) => a.id === previewAccessory) ?? null;
+            const previewEquipped = previewItem
+              ? withAccessorySlot(equippedAccessory, previewItem.slot, previewItem.id)
+              : equippedAccessory;
             const previewRarity = previewItem
               ? (RARITIES.find((r) => r.id === previewItem.rarity) ?? RARITIES[0]!)
               : null;
@@ -6032,7 +6012,7 @@ export function App() {
                   <span className="lab-alert-dot inline-block h-2 w-2 rounded-full bg-[#ff2d2d]" aria-hidden="true" />
                   {tr("☣ Câmara de contenção · provador")}</p>
                 <div className="relative z-[2] flex justify-center">
-                  <AmebaPreview muts={{}} colorIdx={selSkin} size={196} accessory={previewId} />
+                  <AmebaPreview muts={{}} colorIdx={selSkin} size={196} accessory={previewEquipped} character={selStrain} />
                 </div>
                 {previewItem && previewRarity ? (
                   <>
@@ -6042,7 +6022,7 @@ export function App() {
                     <p className="relative z-[2] mt-0.5 text-sm font-bold text-white/70">
                       {"★".repeat(RARITIES.findIndex((r) => r.id === previewItem.rarity) + 1)} {tr(previewRarity.name)}
                       {" · "}
-                      {equippedAccessory === previewItem.id
+                      {parseEquipped(equippedAccessory)[previewItem.slot] === previewItem.id
                         ? tr("vestindo agora")
                         : ownedAccessories.includes(previewItem.id)
                           ? tr("já é seu, é só vestir na grade")
@@ -6052,12 +6032,38 @@ export function App() {
                   </>
                 ) : (
                   <p className="relative z-[2] text-sm font-bold text-white/70">
-                    {tr("Toque em “Pré-visualizar” num acessório pra ver ele no seu boneco antes de comprar.")}</p>
+                    {tr("Cabeça, rosto e costas ao mesmo tempo: toque em “Pré-visualizar” pra ver a peça no seu personagem, já com o resto do visual, antes de comprar.")}</p>
                 )}
               </div>
             );
           })()}
-          <div className="mt-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label={tr("Filtrar por raridade")}>
+          <div className="mt-3 grid grid-cols-3 gap-1.5" role="radiogroup" aria-label={tr("Encaixe do acessório")}>
+            {ACCESSORY_SLOTS.map((slotDef) => {
+              const selected = shopSlot === slotDef.id;
+              const wornId = parseEquipped(equippedAccessory)[slotDef.id];
+              const worn = ACCESSORIES.find((a) => a.id === wornId);
+              return (
+                <button
+                  key={slotDef.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  aria-label={worn ? tf("{0}: vestindo {1}", tr(slotDef.name), tr(worn.name)) : tf("{0}: nada equipado", tr(slotDef.name))}
+                  onClick={() => setShopSlot(slotDef.id)}
+                  className="rounded-2xl border-2 px-2 py-2 text-center transition active:scale-95"
+                  style={{
+                    borderColor: selected ? "#ffc24d" : "rgba(255,255,255,0.16)",
+                    background: selected ? "rgba(255,194,77,0.16)" : "rgba(0,0,0,0.28)",
+                  }}
+                >
+                  <span className="block text-[15px] font-black text-white/95">{slotDef.icon} {tr(slotDef.name)}</span>
+                  <span className="block truncate text-[11px] font-bold text-[#ffe9a8]">
+                    {worn ? tr(worn.name) : tr("— vazio —")}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label={tr("Filtrar por raridade")}>
             {[{ id: "todos" as const, name: "Todos", color: "#e6fff5" }, ...RARITIES].map((r) => {
               const selected = shopFilter === r.id;
               return (
@@ -6077,7 +6083,7 @@ export function App() {
                   {tr(r.name)}
                   {r.id !== "todos" && (
                     <span className="opacity-70">
-                      {" "}({ACCESSORIES.filter((a) => a.rarity === r.id).length})
+                      {" "}({ACCESSORIES.filter((a) => a.rarity === r.id && a.slot === shopSlot).length})
                     </span>
                   )}
                 </button>
@@ -6090,10 +6096,10 @@ export function App() {
             </p>
           )}
           <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-            {ACCESSORIES.filter((a) => shopFilter === "todos" || a.rarity === shopFilter).map((a) => {
+            {ACCESSORIES.filter((a) => a.slot === shopSlot && (shopFilter === "todos" || a.rarity === shopFilter)).map((a) => {
               const rarity = RARITIES.find((r) => r.id === a.rarity) ?? RARITIES[0]!;
               const owned = ownedAccessories.includes(a.id);
-              const equipped = equippedAccessory === a.id;
+              const equipped = parseEquipped(equippedAccessory)[a.slot] === a.id;
               const afford = coins >= a.price;
               const stars = RARITIES.findIndex((r) => r.id === a.rarity) + 1;
               const fancy = a.rarity === "lendario" || a.rarity === "mitico";
@@ -6129,7 +6135,8 @@ export function App() {
                     colorIdx={selSkin}
                     size={88}
                     animate={fancy}
-                    accessory={a.id}
+                    accessory={withAccessorySlot(equippedAccessory, a.slot, a.id)}
+                    character={selStrain}
                   />
                   <div className="mt-0.5 text-sm leading-tight font-black text-white/95">{tr(a.name)}</div>
                   <div className="mt-0.5 text-[11px] leading-tight font-bold text-white/55">
@@ -6143,7 +6150,7 @@ export function App() {
                   <button
                     type="button"
                     aria-label={tf("Pré-visualizar {0} no seu boneco", tr(a.name))}
-                    aria-pressed={(previewAccessory ?? equippedAccessory) === a.id}
+                    aria-pressed={previewAccessory === a.id}
                     onClick={() => { setPreviewAccessory(a.id); document.getElementById("loja-provador")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
                     className="mt-2 w-full rounded-full border border-white/35 px-2 py-1.5 text-[12px] font-black text-white/85 transition active:scale-95"
                   >
@@ -6153,7 +6160,7 @@ export function App() {
                       type="button"
                       aria-label={tf("Tirar {0}", tr(a.name))}
                       disabled={equipAccessory.isPending}
-                      onClick={() => equipAccessory.mutate({ clientId, accessoryId: null })}
+                      onClick={() => equipAccessory.mutate({ clientId, accessoryId: null, slot: a.slot })}
                       className="mt-2.5 w-full rounded-full px-2 py-2 text-[13px] font-black text-[#03251b] transition active:scale-95 disabled:opacity-50"
                       style={{ background: rarity.color }}
                     >
@@ -6982,13 +6989,13 @@ export function App() {
             <li>🎯 <strong>{tr("Nada de ficar rodando no centro:")}</strong> {" "}{tr("três bichos foram feitos pra quebrar esse ciclo — a")}{" "}<strong className="text-[#e8a8ff]">{tr("incubadora viva")}</strong> {" "}{tr("fica parada chocando filhotes (vá até ela matar a mãe, senão a placa enche), o")}{" "}<strong className="text-[#7ae0ff]">{tr("atirador fujão")}</strong> {" "}{tr("atira de longe e corre pros cantos da placa (persiga e encurrale: ele cansa) e o")}{" "}<strong className="text-[#ff9a3c]">{tr("pavio vivo")}</strong> {" "}{tr("corre atrás de você aceso e explode (mate antes ou saia do raio). No minimapa eles têm cor própria: roxo, ciano e laranja.")}</li>
             <li>🧫 <strong>{tr("Eventos da placa:")}</strong> {" "}{tr("entre hordas aparecem decisões rápidas de risco/recompensa (nutriente arriscado, antibiótico, divisão celular…) — cada um escolhe a sua, dá pra pular. Nas hordas 12 e 16 vem a")}{" "}<strong>{tr("escolha de rumo")}</strong>{tr(", que muda o estilo da build. E da horda 8 os")}{" "}<strong>{tr("elites coroados ganham afixo")}</strong> {" "}{tr("visível: veloz, blindado, explosivo, regenerador, divisor ou atirador — pagam mais e quase sempre largam cura. Tudo detalhado na aba")}{" "}<strong>{tr("🧫 Guia da placa")}</strong> {" "}{tr("do compêndio.")}</li>
             <li>🎲 <strong>{tr("Sem RNG sem piedade:")}</strong> {" "}{tr("nas evoluções você tem")}{" "}<strong>{tr("2 roletas grátis")}</strong> {" "}{tr("por run, até")}{" "}<strong>{tr("3 banimentos")}</strong> {" "}{tr("pra tirar poder indesejado da partida e")}{" "}<strong>{tr("épico+ garantido")}</strong> {" "}{tr("após 5 escolhas sem raridade alta (na lojinha, após 4 vitrines). Poder que você já pegou aparece mais pra upar — e absorver muito o mesmo bicho atrai a mutação dele.")}</li>
-            <li>🧬 <strong>{tr("Cepas, formatos e desafios:")}</strong> {" "}{tr("comece como Clássica, Tanque, Predadora, Enxame, Vampira ou a rara Primordial (🔮 Fragmentos); jogue")}{" "}<strong>{tr("run curta")}</strong> {" "}{tr("de 10 hordas quando o tempo apertar; ligue")}{" "}<strong>{tr("desafios opt-in")}</strong> {" "}{tr("(sem lojinha, chefão duplo, divisão geral, vidro) pra ganhar essência extra. Todo dia tem")}{" "}<strong>{tr("desafio diário")}</strong> {" "}{tr("com a mesma placa pra todo mundo,")}{" "}<strong>{tr("missões do dia")}</strong> {" "}{tr("pagando essência e 🔮 Fragmentos Primordiais (lojinha exclusiva na aba Loja: skin rotativa semanal, cepa rara, título de ranking, essência dobrada e cargas pra próxima run) e ranking do dia. No solo, o botão")}{" "}<strong>⏩</strong> {" "}{tr("acelera pra 1,5x/2x — e se fechar no meio, dá pra")}{" "}<strong>{tr("retomar a run")}</strong> {" "}{tr("da última lojinha.")}</li>
+            <li>🧬 <strong>{tr("Personagens, formatos e desafios:")}</strong> {" "}{tr("escolha seu personagem — Gronk, Brutus, Vex, Murk, Noctis ou a rara Astra (🔮 Fragmentos) — cada um com cara, corpo e passiva própria; jogue")}{" "}<strong>{tr("run curta")}</strong> {" "}{tr("de 10 hordas quando o tempo apertar; ligue")}{" "}<strong>{tr("desafios opt-in")}</strong> {" "}{tr("(sem lojinha, chefão duplo, divisão geral, vidro) pra ganhar essência extra. Todo dia tem")}{" "}<strong>{tr("desafio diário")}</strong> {" "}{tr("com a mesma placa pra todo mundo,")}{" "}<strong>{tr("missões do dia")}</strong> {" "}{tr("pagando essência e 🔮 Fragmentos Primordiais (lojinha exclusiva na aba Loja: skin rotativa semanal, personagem rara, título de ranking, essência dobrada e cargas pra próxima run) e ranking do dia. No solo, o botão")}{" "}<strong>⏩</strong> {" "}{tr("acelera pra 1,5x/2x — e se fechar no meio, dá pra")}{" "}<strong>{tr("retomar a run")}</strong> {" "}{tr("da última lojinha.")}</li>
             <li>⚙️ <strong>{tr("Tela clara no clímax:")}</strong> {" "}{tr("nas opções (menu ou pause) ajuste a")}{" "}<strong>{tr("opacidade dos efeitos")}</strong>{tr(", ligue/desligue os")}{" "}<strong>{tr("números de dano")}</strong> {" "}{tr("e o tamanho deles, ative")}{" "}<strong>{tr("reduzir flash")}</strong> {" "}{tr("e deixe a")}{" "}<strong>{tr("qualidade automática")}</strong> {" "}{tr("aliviar o aparelho se o FPS cair — sem mudar a dificuldade. Você e os perigos têm contorno pra não sumir no meio dos efeitos.")}</li>
             <li>🩸 <strong>{tr("Roubo de vida e regeneração têm teto:")}</strong> {" "}{tr("presas vampíricas, vampirismo e regen ajudam a segurar a barra, mas não enchem ela sozinhos — e nas dificuldades altas a cura rende menos ainda. Sustento é apoio, não imortalidade: desviar continua sendo a melhor defesa.")}</li>
             <li>{tr("👹 A cada 5 hordas, um")}{" "}<strong>{tr("chefão diferente")}</strong>{tr(": o Macrófago Brutamontes (5), o Leviatã, Terror da Placa (10), a Matriarca dos Esporos, a Semeadora (15) e o Devorador Primordial, o Fim da Placa (20) — que enfurece quando está quase caindo. Venceu a 20? Você pode continuar nas")}{" "}<strong>{tr("hordas infinitas")}</strong> {" "}{tr("21, 22, 23… até onde sua evolução aguentar.")}</li>
             <li>🛍️ <strong>{tr("Poder e passiva são coisas separadas:")}</strong> {" "}{tr("subiu de nível com DNA, escolhe")}{" "}<strong>{tr("poder")}</strong> {" "}{tr("(o que cresce no corpo e bate). Terminou a horda, abre a")}{" "}<strong>{tr("lojinha")}</strong>{tr(": ela sorteia")}{" "}<strong>{tr("3 passivas")}</strong> {" "}{tr("de um catálogo de")}{" "}<strong>31</strong> {" "}{tr("(comum, raro, épico, lendário e até mítico) pra você comprar com as moedas coletadas — vida, dano, velocidade, armadura, ímã, crítico, vampirismo… Não curtiu as 3?")}{" "}<strong>{tr("🎲 Roleta!")}</strong> {" "}{tr("A primeira roleta de cada horda é")}{" "}<strong>{tr("grátis")}</strong>{tr("; as seguintes custam moedas e o preço sobe a cada roleta. Comprar uma passiva repõe o espaço com outra sorteada. Atenção: as 🪙 moedas da run só valem dentro da partida — o que sobrar não vira carteira.")}</li>
             <li>{tr("💚 Machucou? Pegue as")}{" "}<strong className="text-[#3ce88a]">{tr("gotas verdes de cura")}</strong> {" "}{tr("que nascem no chão e caem dos bichos absorvidos — elas recuperam 10% da sua vida máxima na hora. A passiva")}{" "}<strong>{tr("Nascente Vital")}</strong> {" "}{tr("da lojinha faz gota cair com mais frequência dos bichos que você absorve.")}</li>
-            <li>💰 <strong>{tr("Moedas separadas!")}</strong> {" "}{tr("🪙 Moeda da run (dos inimigos) compra passiva, roleta e poção só dentro da partida. 💰 Moeda da loja você ganha")}{" "}<strong>{tr("ao vencer cada horda")}</strong> {" "}{tr("— horda mais alta e dificuldade maior pagam mais (run cheia: 344 no Normal, 1.270 no Fim da Evolução) — e é ela que compra acessório na")}{" "}<strong>{tr("loja")}</strong>{tr(": óculos escuros, auréola, asinhas, coroa de diamante… e a categoria")}{" "}<strong className="text-[#ff4dd8]">{tr("mítica ★★★★★")}</strong>{tr(": asas de fênix flamejantes, anel neon futurista, coroa da tempestade com raios, auréola do eclipse, manto da galáxia e cristais eternos orbitando — tudo animado!")}</li>
+            <li>💰 <strong>{tr("Moedas separadas!")}</strong> {" "}{tr("🪙 Moeda da run (dos inimigos) compra passiva, roleta e poção só dentro da partida. 💰 Moeda da loja você ganha")}{" "}<strong>{tr("ao vencer cada horda")}</strong> {" "}{tr("— horda mais alta e dificuldade maior pagam mais (run cheia: 344 no Normal, 1.270 no Fim da Evolução) — e é ela que compra acessório na")}{" "}<strong>{tr("loja")}</strong>{tr(": cabeça, rosto e costas ao mesmo tempo — fedora de mafioso, óculos de corrida, mochila de explorador, máscara oni, auréola, asinhas, coroa de diamante… e a categoria")}{" "}<strong className="text-[#ff4dd8]">{tr("mítica ★★★★★")}</strong>{tr(": asas de fênix flamejantes, anel neon futurista, coroa da tempestade com raios, auréola do eclipse, manto da galáxia e cristais eternos orbitando — tudo animado!")}</li>
             <li>⭐ <strong>{tr("Raridade dos poderes:")}</strong> {" "}{tr("cada carta de evolução e passiva da lojinha mostra a raridade —")}{" "}<strong>{tr("comum ★, raro ★★, épico ★★★, lendário ★★★★ e mítico ★★★★★")}</strong>{tr(". Mais estrelas = poder mais forte e mais raro de aparecer. Se vier um mítico, pega sem pensar!")}</li>
             <li>✨ <strong>{tr("Skins míticas")}</strong> {" "}{tr("têm efeito vivo: Fênix Primordial em chamas, Neon Futurista com anéis de luz, Tempestade Viva com raios, Cosmos Infinito, Aurora Celestial e Gelo & Fogo Eterno. Liberam absorvendo chefões ao longo das partidas.")}</li>
             <li>{tr("🗺️ Cada dificuldade tem")}{" "}<strong>{tr("4 mapas")}</strong> {" "}{tr("que alternam a cada partida — da Lagoa Azul ao Abismo Violeta.")}</li>

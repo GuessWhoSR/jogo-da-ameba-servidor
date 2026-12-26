@@ -987,40 +987,40 @@ export interface BossDef {
 
 export const BOSSES: BossDef[] = [
   {
-    name: "Macrófago Brutamontes, o Engolidor",
+    name: "Macrófago, o Mafioso",
     tagline: "Ele investe, cospe esporos em círculo e chama as bactérias.",
     behavior: "Investe com aviso, solta um anel de esporos e chama bactérias e vírus de reforço.",
     tip: "Guarde o impulso para sair da investida e limpe os reforços antes que cerquem você.",
     hp: 1320, speed: 60, r: 84, dmgMul: 1,
-    color: "#ff4d8d", deep: "#7a0f3a",
-    accessory: "óculos escuros e corrente dourada",
+    color: "#a855f7", deep: "#3b0764",
+    accessory: "fedora, terno risca de giz e corrente dourada",
   },
   {
-    name: "Leviatã, o Terror da Placa",
+    name: "Leviatã, o Pirata",
     tagline: "Espiral dupla de esporos e hidras de reforço. Não fique parado!",
     behavior: "Gira uma espiral dupla de esporos, investe e chama hidras e fantasmas.",
     tip: "Ande em círculo no mesmo sentido da espiral e priorize as hidras quando se dividirem.",
     hp: 3050, speed: 68, r: 92, dmgMul: 1.12,
-    color: "#3ce8c8", deep: "#0d5c6e",
-    accessory: "chapéu de capitão da placa",
+    color: "#2f9be8", deep: "#0b3a5c",
+    accessory: "chapéu de pirata, tapa-olho e gancho",
   },
   {
-    name: "Matriarca dos Esporos, a Semeadora",
+    name: "Matriarca, a Rainha dos Esporos",
     tagline: "Ela chove esporos-bomba, solta filhotes e chama fungos quando machuca.",
     behavior: "Quase não anda: chove bombas nos seus pés, solta esporos sem parar e chama fungos ao perder vida.",
     tip: "Nunca fique sobre as marcas vermelhas; dano em área limpa os filhotes e os fungos juntos.",
     hp: 7000, speed: 44, r: 104, dmgMul: 1.05,
     color: "#a8e83c", deep: "#3c5c14",
-    accessory: "coroa de cogumelos com véu",
+    accessory: "coroa dourada, manto real e cogumelos",
   },
   {
-    name: "Devorador Primordial, o Fim da Placa",
+    name: "Devorador, o Rei do Caos",
     tagline: "O chefão final. Quando ele enfurece, sai da frente!",
     behavior: "Investe, solta espirais, chama NKs e vírus — e abaixo de 1/3 de vida enfurece: mais rápido e mais bravo.",
     tip: "Guarde habilidades ativas para a fase enfurecida e não gaste o impulso à toa.",
     hp: 14200, speed: 72, r: 112, dmgMul: 1.18,
     color: "#ff3c3c", deep: "#4d0505",
-    accessory: "coroa negra rachada",
+    accessory: "coroa quebrada, chifres e capa rasgada",
   },
 ];
 
@@ -1135,7 +1135,7 @@ export interface FragmentItemDef {
 }
 export const FRAGMENT_ITEMS: FragmentItemDef[] = [
   { id: "skin-rotativa", name: "Skin Exclusiva da Semana", icon: "🎨", price: 120, kind: "permanente", desc: "Uma skin que só existe aqui, trocando toda semana. Comprou, é sua pra sempre — a da semana que vem é outra!" },
-  { id: "cepa-primordial", name: "Cepa Primordial", icon: "🔮", price: 90, kind: "permanente", desc: "Desbloqueia a cepa rara Primordial: nasce com Núcleo, +8% de dano, +8% de vida e +10% de essência no fim da partida, mas nada 5% mais devagar." },
+  { id: "cepa-primordial", name: "Personagem: Astra Primordial", icon: "🔮", price: 90, kind: "permanente", desc: "Desbloqueia a personagem rara Astra, a Primordial: nasce com Núcleo, +8% de dano, +8% de vida e +10% de essência no fim da partida, mas nada 5% mais devagar." },
   { id: "titulo-lenda", name: "Título: Lenda da Placa", icon: "👑", price: 70, kind: "permanente", desc: "Vaidade pura: seu nome no ranking ganha o título 👑 Lenda da Placa com moldura dourada brilhando." },
   { id: "essencia-dobrada", name: "Essência Dobrada ×3 runs", icon: "✨", price: 25, kind: "boost", desc: "As próximas 3 partidas pagam o dobro de Essência Primordial. Empilha se comprar de novo." },
   { id: "passiva-inicial", name: "Passiva Inicial Sorteada", icon: "🎁", price: 15, kind: "consumivel", desc: "Na próxima partida você já nasce com 1 passiva sorteada no corpo, de graça. A carga é gasta ao começar a run." },
@@ -1173,71 +1173,131 @@ export const RARITIES: { id: Rarity; name: string; color: string }[] = [
   { id: "mitico", name: "Mítico", color: "#ff4dd8" },
 ];
 
+// Três encaixes equipáveis ao mesmo tempo: cabeça, rosto e costas.
+// O equipado viaja como uma string só ("cabeca|rosto|costas", vazio =
+// nada naquele encaixe) pra caber nos campos que já existiam no banco,
+// nas salas coop e nos snapshots — acessório antigo (um id só) é lido
+// no encaixe certo, sem ninguém perder o que comprou.
+export type AccessorySlot = "cabeca" | "rosto" | "costas";
+export const ACCESSORY_SLOTS: { id: AccessorySlot; name: string; icon: string }[] = [
+  { id: "cabeca", name: "Cabeça", icon: "🎩" },
+  { id: "rosto", name: "Rosto", icon: "🕶️" },
+  { id: "costas", name: "Costas", icon: "🎒" },
+];
+
 export interface AccessoryDef {
   id: string;
   name: string;
   rarity: Rarity;
   price: number;
   tagline: string;
+  slot: AccessorySlot;
 }
 
 export const ACCESSORIES: AccessoryDef[] = [
   // Básicos — cabem no bolso depois da primeira partida
-  { id: "florzinha", name: "Florzinha", rarity: "basico", price: 40, tagline: "Um charme primitivo" },
-  { id: "chapeu-palha", name: "Chapéu de Palha", rarity: "basico", price: 50, tagline: "Pronto pra praia microscópica" },
-  { id: "lacinho", name: "Lacinho Rosa", rarity: "basico", price: 55, tagline: "Fofura em estado puro" },
-  { id: "oculos-escuros", name: "Óculos Escuros", rarity: "basico", price: 60, tagline: "Estilo de quem absorve sem olhar" },
-  { id: "bigode", name: "Bigodão", rarity: "basico", price: 65, tagline: "Respeito instantâneo na placa" },
-  { id: "gravata", name: "Gravata Borboleta", rarity: "basico", price: 70, tagline: "Elegância unicelular" },
-  { id: "bone", name: "Boné Virado", rarity: "basico", price: 80, tagline: "Atitude desde o núcleo" },
-  { id: "cachecol", name: "Cachecol Vermelho", rarity: "basico", price: 90, tagline: "Quentinho no inverno do laboratório" },
-  { id: "faixa-karate", name: "Faixa de Karatê", rarity: "basico", price: 95, tagline: "Disciplina de dojo microscópico" },
+  { id: "florzinha", name: "Florzinha", rarity: "basico", price: 40, tagline: "Um charme primitivo", slot: "cabeca" },
+  { id: "chapeu-palha", name: "Chapéu de Palha", rarity: "basico", price: 50, tagline: "Pronto pra praia microscópica", slot: "cabeca" },
+  { id: "lacinho", name: "Lacinho Rosa", rarity: "basico", price: 55, tagline: "Fofura em estado puro", slot: "cabeca" },
+  { id: "oculos-escuros", name: "Óculos Escuros", rarity: "basico", price: 60, tagline: "Estilo de quem absorve sem olhar", slot: "rosto" },
+  { id: "bigode", name: "Bigodão", rarity: "basico", price: 65, tagline: "Respeito instantâneo na placa", slot: "rosto" },
+  { id: "gravata", name: "Gravata Borboleta", rarity: "basico", price: 70, tagline: "Elegância unicelular", slot: "rosto" },
+  { id: "bone", name: "Boné Virado", rarity: "basico", price: 80, tagline: "Atitude desde o núcleo", slot: "cabeca" },
+  { id: "cachecol", name: "Cachecol Vermelho", rarity: "basico", price: 90, tagline: "Quentinho no inverno do laboratório", slot: "rosto" },
+  { id: "faixa-karate", name: "Faixa de Karatê", rarity: "basico", price: 95, tagline: "Disciplina de dojo microscópico", slot: "cabeca" },
   // Raros
-  { id: "orelhas-gato", name: "Orelhas de Gato", rarity: "raro", price: 220, tagline: "Miau, mas em ameba" },
-  { id: "oculos-coracao", name: "Óculos de Coração", rarity: "raro", price: 240, tagline: "Apaixonado por nutrientes" },
-  { id: "asinhas", name: "Asinhas", rarity: "raro", price: 260, tagline: "Quase voa. Quase." },
-  { id: "coroa-flores", name: "Coroa de Flores", rarity: "raro", price: 280, tagline: "Rainha do jardim de Petri" },
-  { id: "aureola", name: "Auréola de Anjo", rarity: "raro", price: 300, tagline: "Santinha, mas absorve todo mundo" },
-  { id: "anteninhas", name: "Anteninhas Alien", rarity: "raro", price: 320, tagline: "Sinal de outro planeta" },
-  { id: "chapeu-pirata", name: "Chapéu de Pirata", rarity: "raro", price: 350, tagline: "Tesouro é DNA dourado" },
-  { id: "fones", name: "Fones de Ouvido", rarity: "raro", price: 380, tagline: "Ouvindo o som da evolução" },
-  { id: "capa-heroi", name: "Capa de Herói", rarity: "raro", price: 420, tagline: "Veio salvar a placa" },
+  { id: "orelhas-gato", name: "Orelhas de Gato", rarity: "raro", price: 220, tagline: "Miau, mas em ameba", slot: "cabeca" },
+  { id: "oculos-coracao", name: "Óculos de Coração", rarity: "raro", price: 240, tagline: "Apaixonado por nutrientes", slot: "rosto" },
+  { id: "asinhas", name: "Asinhas", rarity: "raro", price: 260, tagline: "Quase voa. Quase.", slot: "costas" },
+  { id: "coroa-flores", name: "Coroa de Flores", rarity: "raro", price: 280, tagline: "Rainha do jardim de Petri", slot: "cabeca" },
+  { id: "aureola", name: "Auréola de Anjo", rarity: "raro", price: 300, tagline: "Santinha, mas absorve todo mundo", slot: "cabeca" },
+  { id: "anteninhas", name: "Anteninhas Alien", rarity: "raro", price: 320, tagline: "Sinal de outro planeta", slot: "cabeca" },
+  { id: "chapeu-pirata", name: "Chapéu de Pirata", rarity: "raro", price: 350, tagline: "Tesouro é DNA dourado", slot: "cabeca" },
+  { id: "fones", name: "Fones de Ouvido", rarity: "raro", price: 380, tagline: "Ouvindo o som da evolução", slot: "cabeca" },
+  { id: "capa-heroi", name: "Capa de Herói", rarity: "raro", price: 420, tagline: "Veio salvar a placa", slot: "costas" },
   // Inspirados no universo dos animes de aventura
-  { id: "bone-treinador", name: "Boné de Treinador", rarity: "raro", price: 280, tagline: "Pronto pra capturar todos os nutrientes" },
-  { id: "bandana-ninja", name: "Bandana Ninja", rarity: "raro", price: 300, tagline: "Um ninja nunca volta atrás na palavra" },
-  { id: "orelhas-raposa", name: "Orelhas de Raposa", rarity: "raro", price: 320, tagline: "Nove caudas de pura energia" },
-  { id: "chapeu-capitao", name: "Chapéu do Capitão", rarity: "raro", price: 380, tagline: "O rei dos piratas da placa de Petri" },
+  { id: "bone-treinador", name: "Boné de Treinador", rarity: "raro", price: 280, tagline: "Pronto pra capturar todos os nutrientes", slot: "cabeca" },
+  { id: "bandana-ninja", name: "Bandana Ninja", rarity: "raro", price: 300, tagline: "Um ninja nunca volta atrás na palavra", slot: "cabeca" },
+  { id: "orelhas-raposa", name: "Orelhas de Raposa", rarity: "raro", price: 320, tagline: "Nove caudas de pura energia", slot: "cabeca" },
+  { id: "chapeu-capitao", name: "Chapéu do Capitão", rarity: "raro", price: 380, tagline: "O rei dos piratas da placa de Petri", slot: "cabeca" },
   // Épicos
-  { id: "moicano", name: "Moicano Arco-íris", rarity: "epico", price: 800, tagline: "Punk de laboratório" },
-  { id: "chifres", name: "Chifres de Demônio", rarity: "epico", price: 850, tagline: "O outro lado da auréola" },
-  { id: "asas-anjo", name: "Asas de Anjo", rarity: "epico", price: 900, tagline: "Agora voa de verdade (no estilo)" },
-  { id: "rabo-sereia", name: "Rabo de Sereia", rarity: "epico", price: 900, tagline: "Nadando com glamour" },
-  { id: "capa-vampiro", name: "Capa de Vampiro", rarity: "epico", price: 950, tagline: "Combina com presas vampíricas" },
-  { id: "capacete", name: "Capacete de Astronauta", rarity: "epico", price: 1000, tagline: "Um pequeno passo pra ameba" },
-  { id: "oculos-vr", name: "Óculos VR", rarity: "epico", price: 1050, tagline: "Enxergando outra dimensão" },
-  { id: "coroa-ouro", name: "Coroa de Ouro", rarity: "epico", price: 1100, tagline: "Realeza microscópica" },
-  { id: "mascara-ninja", name: "Máscara Ninja", rarity: "epico", price: 800, tagline: "Ninguém sabe quem absorveu" },
-  { id: "espada-pirata", name: "Espada Pirata", rarity: "epico", price: 850, tagline: "Três espadas seria exagero. Uma basta." },
-  { id: "esfera-estrelada", name: "Esfera Estrelada", rarity: "epico", price: 900, tagline: "Junte sete e faça um pedido" },
-  { id: "cabelo-dourado", name: "Cabelo Dourado Espetado", rarity: "epico", price: 950, tagline: "O poder dela é mais de oito mil!" },
+  { id: "moicano", name: "Moicano Arco-íris", rarity: "epico", price: 800, tagline: "Punk de laboratório", slot: "cabeca" },
+  { id: "chifres", name: "Chifres de Demônio", rarity: "epico", price: 850, tagline: "O outro lado da auréola", slot: "cabeca" },
+  { id: "asas-anjo", name: "Asas de Anjo", rarity: "epico", price: 900, tagline: "Agora voa de verdade (no estilo)", slot: "costas" },
+  { id: "rabo-sereia", name: "Rabo de Sereia", rarity: "epico", price: 900, tagline: "Nadando com glamour", slot: "costas" },
+  { id: "capa-vampiro", name: "Capa de Vampiro", rarity: "epico", price: 950, tagline: "Combina com presas vampíricas", slot: "costas" },
+  { id: "capacete", name: "Capacete de Astronauta", rarity: "epico", price: 1000, tagline: "Um pequeno passo pra ameba", slot: "cabeca" },
+  { id: "oculos-vr", name: "Óculos VR", rarity: "epico", price: 1050, tagline: "Enxergando outra dimensão", slot: "rosto" },
+  { id: "coroa-ouro", name: "Coroa de Ouro", rarity: "epico", price: 1100, tagline: "Realeza microscópica", slot: "cabeca" },
+  { id: "mascara-ninja", name: "Máscara Ninja", rarity: "epico", price: 800, tagline: "Ninguém sabe quem absorveu", slot: "rosto" },
+  { id: "espada-pirata", name: "Espada Pirata", rarity: "epico", price: 850, tagline: "Três espadas seria exagero. Uma basta.", slot: "costas" },
+  { id: "esfera-estrelada", name: "Esfera Estrelada", rarity: "epico", price: 900, tagline: "Junte sete e faça um pedido", slot: "costas" },
+  { id: "cabelo-dourado", name: "Cabelo Dourado Espetado", rarity: "epico", price: 950, tagline: "O poder dela é mais de oito mil!", slot: "cabeca" },
   // Lendários — objetivo de várias partidas
-  { id: "chapeu-mago", name: "Chapéu de Mago Supremo", rarity: "lendario", price: 2400, tagline: "Magia antiga da sopa primordial" },
-  { id: "asas-dragao", name: "Asas de Dragão", rarity: "lendario", price: 2600, tagline: "O terror alado da placa" },
-  { id: "aureola-celestial", name: "Auréola Celestial", rarity: "lendario", price: 2900, tagline: "Brilho que cega os vírus" },
-  { id: "manto-real", name: "Manto Real", rarity: "lendario", price: 3100, tagline: "Majestade absoluta do microscópio" },
-  { id: "coroa-diamante", name: "Coroa de Diamante", rarity: "lendario", price: 3400, tagline: "O maior tesouro da placa de Petri" },
-  { id: "terceiro-olho", name: "Terceiro Olho Cósmico", rarity: "lendario", price: 3600, tagline: "Vê o futuro da evolução" },
+  { id: "chapeu-mago", name: "Chapéu de Mago Supremo", rarity: "lendario", price: 2400, tagline: "Magia antiga da sopa primordial", slot: "cabeca" },
+  { id: "asas-dragao", name: "Asas de Dragão", rarity: "lendario", price: 2600, tagline: "O terror alado da placa", slot: "costas" },
+  { id: "aureola-celestial", name: "Auréola Celestial", rarity: "lendario", price: 2900, tagline: "Brilho que cega os vírus", slot: "cabeca" },
+  { id: "manto-real", name: "Manto Real", rarity: "lendario", price: 3100, tagline: "Majestade absoluta do microscópio", slot: "costas" },
+  { id: "coroa-diamante", name: "Coroa de Diamante", rarity: "lendario", price: 3400, tagline: "O maior tesouro da placa de Petri", slot: "cabeca" },
+  { id: "terceiro-olho", name: "Terceiro Olho Cósmico", rarity: "lendario", price: 3600, tagline: "Vê o futuro da evolução", slot: "rosto" },
   // Míticos — acima dos lendários: efeitos animados de verdade (chamas,
   // raios, anéis girando, cristais orbitando) e preço de objetivo longo.
-  { id: "asas-fenix", name: "Asas de Fênix Flamejantes", rarity: "mitico", price: 4800, tagline: "Asas de fogo vivo que nunca apagam" },
-  { id: "anel-neon", name: "Anel Neon Futurista", rarity: "mitico", price: 5400, tagline: "Tecnologia de outra era girando em volta de você" },
-  { id: "coroa-tempestade", name: "Coroa da Tempestade", rarity: "mitico", price: 6000, tagline: "Raios coroam quem manda na placa" },
-  { id: "aureola-eclipse", name: "Auréola do Eclipse", rarity: "mitico", price: 6800, tagline: "Um sol negro com coroa de luz" },
-  { id: "manto-galaxia", name: "Manto da Galáxia Viva", rarity: "mitico", price: 7600, tagline: "Estrelas de verdade tecidas no tecido" },
-  { id: "cristais-eternos", name: "Cristais Eternos Orbitais", rarity: "mitico", price: 8500, tagline: "Fragmentos de luz orbitando sem parar" },
+  { id: "asas-fenix", name: "Asas de Fênix Flamejantes", rarity: "mitico", price: 4800, tagline: "Asas de fogo vivo que nunca apagam", slot: "costas" },
+  { id: "anel-neon", name: "Anel Neon Futurista", rarity: "mitico", price: 5400, tagline: "Tecnologia de outra era girando em volta de você", slot: "costas" },
+  { id: "coroa-tempestade", name: "Coroa da Tempestade", rarity: "mitico", price: 6000, tagline: "Raios coroam quem manda na placa", slot: "cabeca" },
+  { id: "aureola-eclipse", name: "Auréola do Eclipse", rarity: "mitico", price: 6800, tagline: "Um sol negro com coroa de luz", slot: "cabeca" },
+  { id: "manto-galaxia", name: "Manto da Galáxia Viva", rarity: "mitico", price: 7600, tagline: "Estrelas de verdade tecidas no tecido", slot: "costas" },
+  { id: "cristais-eternos", name: "Cristais Eternos Orbitais", rarity: "mitico", price: 8500, tagline: "Fragmentos de luz orbitando sem parar", slot: "costas" },
 ];
 
+// Peças novas da reformulação: fedora de mafioso, óculos de corrida,
+// máscaras e mochila — pensadas pra encaixar com os três slots juntos.
+ACCESSORIES.push(
+  { id: "oculos-corrida", name: "Óculos de Corrida", rarity: "basico", price: 110, tagline: "Aerodinâmica de caçador veloz", slot: "rosto" },
+  { id: "mochila-explorador", name: "Mochila de Explorador", rarity: "basico", price: 130, tagline: "DNA, lanche e mapa da placa", slot: "costas" },
+  { id: "mascara-gas", name: "Máscara de Gás", rarity: "raro", price: 360, tagline: "A placa anda tóxica hoje", slot: "rosto" },
+  { id: "capa-rasgada", name: "Capa Rasgada", rarity: "raro", price: 450, tagline: "Sobreviveu a hordas demais", slot: "costas" },
+  { id: "fedora-mafioso", name: "Fedora de Mafioso", rarity: "epico", price: 900, tagline: "Respeito na família da placa", slot: "cabeca" },
+  { id: "mascara-oni", name: "Máscara Oni", rarity: "epico", price: 950, tagline: "O terror que mora na placa", slot: "rosto" },
+);
+
 export const ACCESSORY_BY_ID = new Map(ACCESSORIES.map((a) => [a.id, a]));
+
+export interface EquippedAccessories {
+  cabeca: string | null;
+  rosto: string | null;
+  costas: string | null;
+}
+// Lê o equipado em qualquer formato: string nova com os três encaixes,
+// id único antigo (vai pro encaixe dele) ou nada.
+export function parseEquipped(value: string | null | undefined): EquippedAccessories {
+  const out: EquippedAccessories = { cabeca: null, rosto: null, costas: null };
+  if (!value) return out;
+  for (const part of value.split("|")) {
+    const def = ACCESSORY_BY_ID.get(part.trim());
+    if (def) out[def.slot] = def.id;
+  }
+  return out;
+}
+export function encodeEquipped(eq: EquippedAccessories): string | null {
+  if (!eq.cabeca && !eq.rosto && !eq.costas) return null;
+  return `${eq.cabeca ?? ""}|${eq.rosto ?? ""}|${eq.costas ?? ""}`;
+}
+export function equippedIds(value: string | null | undefined): string[] {
+  const eq = parseEquipped(value);
+  return [eq.cabeca, eq.rosto, eq.costas].filter((id): id is string => id !== null);
+}
+// Troca um encaixe mantendo os outros dois (prévia real da loja e
+// equipar/tirar sem derrubar o resto do visual).
+export function withAccessorySlot(
+  value: string | null | undefined,
+  slotId: AccessorySlot,
+  id: string | null,
+): string | null {
+  const eq = parseEquipped(value);
+  eq[slotId] = id;
+  return encodeEquipped(eq);
+}
 
 // ---- maps: each difficulty rotates through four agar themes, so runs look
 // different and harder difficulties feel like harsher places. Visual only.
@@ -1442,25 +1502,49 @@ export function freshMods(): RunMods {
   };
 }
 
-// Cepas iniciais: a ameba-base com regra própria, pra run nascer
-// diferente (não é só cor: muda o jeito de jogar desde a horda 1).
+// Personagens jogáveis (as antigas cepas): cada um com nome, cara,
+// corpo e passiva própria — a run nasce diferente desde a horda 1.
+// Ids, ordem, passivas e desbloqueios são os mesmos de antes.
 export interface StrainDef {
   id: string;
+  // Nome próprio do personagem (a antiga "cepa" virou gente com cara).
   name: string;
+  // Título/classe que combina com a passiva.
+  title: string;
+  // Personalidade em uma frase, pro card de seleção.
+  personality: string;
   icon: string;
   color: string;
   desc: string;
   startPower: string | null;
+  // Skin assinatura do personagem (índice em SKINS) pros retratos.
+  signatureSkin: number;
+  // Silhueta desenhada por código em render.ts: largura do corpo,
+  // tamanho do braço, sobrancelha, presas, orelhas, espinhos, filhotes.
+  shape: {
+    bulk: number;
+    arm: number;
+    brow: number;
+    fangs: number;
+    ears: boolean;
+    spikes: boolean;
+    minis: number;
+    shard: boolean;
+    tuft: boolean;
+  };
 }
 export const STRAINS: StrainDef[] = [
-  { id: "classica", name: "Clássica", icon: "🫧", color: "#2ee6a8", desc: "A ameba de sempre, sem regra extra. Boa pra aprender a placa.", startPower: null },
-  { id: "tanque", name: "Tanque", icon: "🧱", color: "#d8b48a", desc: "Nasce com Carapaça: +30% de vida, +2 de armadura extra e +5% de dano, mas nada 3% mais devagar.", startPower: "carapaca" },
-  { id: "predadora", name: "Predadora", icon: "🐾", color: "#ffb84d", desc: "Nasce com Garra: +12% de dano e +6% de velocidade, mas -8% de vida.", startPower: "garra" },
-  { id: "enxame", name: "Enxame", icon: "🐜", color: "#e8a8ff", desc: "Nasce com Divisão Celular: mini-amebas desde o começo e +20% de ímã de DNA, mas -8% de vida.", startPower: "divisao" },
-  { id: "vampira", name: "Vampira", icon: "🩸", color: "#ff4d6d", desc: "Nasce com Presas: rouba vida ao bater e ao absorver, mas -6% de vida.", startPower: "presas" },
-  // Cepa rara da lojinha de Fragmentos 🔮 (desbloqueio permanente).
-  { id: "primordial", name: "Primordial", icon: "🔮", color: "#c792ff", desc: "Cepa rara dos Fragmentos: nasce com Núcleo, +8% de dano, +8% de vida e +10% de essência no fim, mas nada 5% mais devagar.", startPower: "nucleo" },
+  { id: "classica", name: "Gronk", title: "O Equilibrado", personality: "O clássico da placa. Faz de tudo bem, sem frescura.", icon: "🫧", color: "#63e62e", desc: "Sem regra extra: o personagem de sempre, bom pra aprender a placa.", startPower: null, signatureSkin: 0, shape: { bulk: 1, arm: 1, brow: 1, fangs: 1, ears: false, spikes: false, minis: 0, shard: false, tuft: true } },
+  { id: "tanque", name: "Brutus", title: "O Tanque", personality: "Paredão de músculo. Segura a linha e nem pisca.", icon: "🧱", color: "#38c8ff", desc: "Nasce com Carapaça: +30% de vida, +2 de armadura extra e +5% de dano, mas nada 3% mais devagar.", startPower: "carapaca", signatureSkin: 1, shape: { bulk: 1.22, arm: 1.45, brow: 1.3, fangs: 0, ears: false, spikes: false, minis: 0, shard: false, tuft: false } },
+  { id: "predadora", name: "Vex", title: "O Predador", personality: "Magro, rápido e sem piedade. Sorri antes de morder.", icon: "🐾", color: "#ff5c3c", desc: "Nasce com Garra: +12% de dano e +6% de velocidade, mas -8% de vida.", startPower: "garra", signatureSkin: 5, shape: { bulk: 0.86, arm: 0.9, brow: 1.15, fangs: 2, ears: false, spikes: true, minis: 0, shard: false, tuft: false } },
+  { id: "enxame", name: "Murk", title: "O Enxame", personality: "Pequeno sozinho. Perigoso em grupo — e ele traz o grupo.", icon: "🐜", color: "#c792ff", desc: "Nasce com Divisão Celular: mini-amebas desde o começo e +20% de ímã de DNA, mas -8% de vida.", startPower: "divisao", signatureSkin: 4, shape: { bulk: 1.05, arm: 0.95, brow: 1, fangs: 1, ears: false, spikes: false, minis: 3, shard: false, tuft: true } },
+  { id: "vampira", name: "Noctis", title: "O Vampiro", personality: "Frio, preciso e sempre com fome. Se alimenta de quem encosta.", icon: "🩸", color: "#e8e4f4", desc: "Nasce com Presas: rouba vida ao bater e ao absorver, mas -6% de vida.", startPower: "presas", signatureSkin: 7, shape: { bulk: 0.98, arm: 1, brow: 0.9, fangs: 2, ears: true, spikes: false, minis: 0, shard: false, tuft: true } },
+  // Personagem raro da lojinha de Fragmentos 🔮 (desbloqueio permanente;
+  // quem já tinha a cepa mantém a Astra desbloqueada).
+  { id: "primordial", name: "Astra", title: "A Primordial", personality: "Nasceu antes da placa ter nome. Carrega um fragmento do começo.", icon: "🔮", color: "#c792ff", desc: "Personagem rara dos Fragmentos: nasce com Núcleo, +8% de dano, +8% de vida e +10% de essência no fim, mas nada 5% mais devagar.", startPower: "nucleo", signatureSkin: 27, shape: { bulk: 1, arm: 1.05, brow: 1, fangs: 1, ears: false, spikes: false, minis: 0, shard: true, tuft: false } },
 ];
+// Nome novo da mesma lista: cepa virou personagem.
+export const CHARACTERS = STRAINS;
 
 // Desafios opt-in (modificadores): dificuldade interessante, não só
 // número inflado — e pagam essência extra no fim.
@@ -1738,13 +1822,13 @@ export interface EnemyInfo {
 
 export const ENEMY_INFO: Record<Exclude<EnemyKind, "boss">, EnemyInfo> = {
   bacteria: { role: "Caçadora básica", behavior: "Corta seu caminho mirando onde você vai estar e dá um bote depois de tremer com um !. Se você foge, ela acelera atrás.", tip: "Mude de direção na hora do bote e absorva encostando — ela é o lanche da placa.", color: "#ff8a5c", accessory: "bandana vermelha de caçador" },
-  virus: { role: "Veloz em zigue-zague", behavior: "Vem serpenteando, antecipa sua rota e dispara num dash quando chega perto.", tip: "Dano em área e espinhos punem o dash dele. Não corra em linha reta.", color: "#ff4d8d", accessory: "óculos escuros de quem não anda reto" },
+  virus: { role: "Veloz em zigue-zague", behavior: "Vem serpenteando, antecipa sua rota e dispara num dash quando chega perto.", tip: "Dano em área e espinhos punem o dash dele. Não corra em linha reta.", color: "#ff4d8d", accessory: "óculos de corrida de quem não anda reto" },
   esporo: { role: "Kamikaze", behavior: "Corre até você, arma o pavio e explode em área.", tip: "Mate de longe ou saia do raio quando ele tremer.", color: "#d8e8a0", accessory: "capacete com estrela" },
   paramecio: { role: "Investida longa", behavior: "Mira, treme e atravessa a placa numa investida rápida.", tip: "Ande de lado quando ele telegrafar; a investida passa reto.", color: "#c792ff", accessory: "faixa esportiva de velocista" },
   sanguessuga: { role: "Drenadora", behavior: "Gruda em você, drena sua vida e se cura com ela. Bate bem rápido.", tip: "Impulso desgruda. Não deixe ela ficar colada.", color: "#c94d6d", accessory: "gravata-borboleta de jantar formal" },
   fantasma: { role: "Quase invisível", behavior: "Some de longe e só materializa quando já está mordendo.", tip: "Fique de olho na névoa e no minimapa; ele aparece ao tomar dano.", color: "#dff6ff", accessory: "cartola de cavalheiro invisível" },
   aguaviva: { role: "Pulso elétrico", behavior: "Flutua até perto e solta um pulso elétrico ao redor.", tip: "Saia do círculo quando ela tremer, ou mate antes do pulso.", color: "#8ad8ff", accessory: "fones de ouvido de alta tensão" },
-  nk: { role: "Atiradora", behavior: "Aparece cedo, mas raramente: mantém distância e cospe esporos mirando onde você vai estar. Da horda 11, atira em leque de três.", tip: "Não corra em linha reta. Cerque ela: de perto, ela foge em vez de atirar.", color: "#ff5c5c", accessory: "viseira de mira da sentinela" },
+  nk: { role: "Atiradora", behavior: "Aparece cedo, mas raramente: mantém distância e cospe esporos mirando onde você vai estar. Da horda 11, atira em leque de três.", tip: "Não corra em linha reta. Cerque ela: de perto, ela foge em vez de atirar.", color: "#ff5c5c", accessory: "boné virado laranja de atiradora" },
   caracol: { role: "Tanque blindado", behavior: "Lento e duríssimo: a casca corta dano direto pela metade.", tip: "Veneno, fogo e dano contínuo derretem a casca.", color: "#d8b48a", accessory: "elmo de cavaleiro sobre a casca" },
   fungo: { role: "Fábrica de esporos", behavior: "Solta esporos kamikaze sem parar e, ao morrer, libera mais três.", tip: "Priorize o fungo antes que a placa encha de esporos.", color: "#a8c686", accessory: "chapéu de palha de semeador" },
   protetor: { role: "Escudo dourado", behavior: "Protege todos os aliados num raio: eles tomam só 30% do dano direto.", tip: "Derrube o dourado primeiro — ou separe o grupo com vento e vórtice.", color: "#ffe14d", accessory: "medalha de guardião da placa" },
@@ -1760,9 +1844,9 @@ export const ENEMY_INFO: Record<Exclude<EnemyKind, "boss">, EnemyInfo> = {
   espectro: { role: "Caçador espectral · Inferno+", behavior: "Some e reaparece ao seu lado já investindo, faminto.", tip: "Impulso no instante em que ele materializa; dano em área revela o truque.", color: "#c8b8ff", accessory: "capuz de caçador espectral" },
   kraken: { role: "Mini-chefão · Apocalipse", behavior: "Um tanque colossal que puxa você e martela tentáculos com marcas no chão.", tip: "Trate como chefão: saia das marcas, use o impulso contra a sucção.", color: "#ff4d6d", accessory: "chapéu de pirata colossal" },
   serafim: { role: "Curandeiro corrompido · Apocalipse", behavior: "Cura os aliados ao redor e solta anéis de esporos quando cercado.", tip: "Mate o serafim primeiro, senão a horda inteira se regenera.", color: "#fff3d6", accessory: "auréola quebrada" },
-  pavio: { role: "Kamikaze de pavio", behavior: "Corre atrás de você com o pavio aceso: pisca cada vez mais rápido e explode em área quando o pavio acaba (ou logo depois de encostar).", tip: "Mate antes de explodir pra ficar com a recompensa — ou saia do raio e deixe ele explodir nos amigos dele.", color: "#ff9a3c", accessory: "capacete de demolição" },
-  incubadora: { role: "Chocadora parada", behavior: "Fica parada chocando filhotes sem parar. Se você ficar rodando no centro, a placa enche de bicho novo.", tip: "Vá até ela e derrube a mãe: os filhotes quase não valem DNA nem moeda, então farmar neles não compensa.", color: "#e8a8ff", accessory: "óculos de leitura de mãe chocadora" },
-  fujao: { role: "Atirador covarde", behavior: "Atira de longe e foge de você pros cantos da placa, parando só pra atirar (e pra recuperar o fôlego).", tip: "Persiga e encurrale na borda: ele cansa, para pra atirar e é mais lento que você.", color: "#7ae0ff", accessory: "boné virado de fugitivo" },
+  pavio: { role: "Kamikaze de pavio", behavior: "Corre atrás de você com o pavio aceso: pisca cada vez mais rápido e explode em área quando o pavio acaba (ou logo depois de encostar).", tip: "Mate antes de explodir pra ficar com a recompensa — ou saia do raio e deixe ele explodir nos amigos dele.", color: "#ff9a3c", accessory: "pavio aceso soltando faísca" },
+  incubadora: { role: "Chocadora parada", behavior: "Fica parada chocando filhotes sem parar. Se você ficar rodando no centro, a placa enche de bicho novo.", tip: "Vá até ela e derrube a mãe: os filhotes quase não valem DNA nem moeda, então farmar neles não compensa.", color: "#e8a8ff", accessory: "avental com filhotinhos no bolso" },
+  fujao: { role: "Atirador covarde", behavior: "Atira de longe e foge de você pros cantos da placa, parando só pra atirar (e pra recuperar o fôlego).", tip: "Persiga e encurrale na borda: ele cansa, para pra atirar e é mais lento que você.", color: "#7ae0ff", accessory: "tênis de corrida e boné de fugitivo" },
 };
 
 const ENEMY_WEIGHT: Record<EnemyKind, number> = {

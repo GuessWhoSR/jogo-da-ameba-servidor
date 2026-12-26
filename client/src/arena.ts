@@ -1230,6 +1230,7 @@ export function drawArena(
     drawAmeba(ctx, p.x, p.y, r, p.facing, p.muts, p.skin, state.t, {
       hurt: p.hurtT > 0,
       accessory: p.accessory,
+      character: p.skin % 6,
     });
     // name + score; crown for the leader, ring for me
     const isMe = p.id === myId;

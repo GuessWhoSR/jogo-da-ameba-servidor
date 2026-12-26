@@ -1,6 +1,5 @@
 @import "tailwindcss";
 @import "tailwindcss-safe-area";
-@source "./";
 
 @theme {
   --text-xs: 12px;
@@ -376,3 +375,21 @@ button[class*="rounded-xl"]:active {
   .hero-cape, .hero-arm, .hero-eye, .hero-shadow { animation: none; }
   .menu-item, .menu-item::after { transition: none; }
 }
+
+/* Ícone de habilidade/passiva: medalhão cartoon com contorno preto
+   grosso e sombra dura, na cor do poder (--power inline). */
+.power-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.4rem;
+  height: 3.4rem;
+  border-radius: 1.1rem;
+  border: 3px solid #04090c;
+  background:
+    radial-gradient(circle at 32% 26%, rgba(255,255,255,0.5), transparent 55%),
+    linear-gradient(160deg, var(--power, #2ee6a8), rgba(4,20,28,0.92) 130%);
+  box-shadow: 0 4px 0 rgba(0,0,0,0.8), inset 0 -6px 0 rgba(0,0,0,0.28);
+  text-shadow: 0 2px 0 rgba(0,0,0,0.45);
+}
+.power-badge-sm { width: 2.6rem; height: 2.6rem; border-radius: 0.85rem; }

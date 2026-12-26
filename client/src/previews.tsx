@@ -9,6 +9,7 @@ export function AmebaPreview({
   size,
   animate = true,
   accessory = null,
+  character = 0,
   className,
   zoom = 0.215,
 }: {
@@ -17,6 +18,7 @@ export function AmebaPreview({
   size: number;
   animate?: boolean;
   accessory?: string | null;
+  character?: number;
   className?: string;
   zoom?: number;
 }) {
@@ -36,14 +38,16 @@ export function AmebaPreview({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, size, size);
       const t = animate ? now / 1000 : 1.4;
-      drawAmeba(ctx, size / 2, size / 2, size * zoom, Math.sin(t * 0.7) * 0.5, mutsRef.current, colorIdx, t, {
+      drawAmeba(ctx, size / 2, size / 2, size * zoom, Math.sin(t * 0.7) * 0.16, mutsRef.current, colorIdx, t, {
         accessory,
+        character,
+        portrait: true,
       });
       if (animate) raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [size, colorIdx, animate, accessory, zoom]);
+  }, [size, colorIdx, animate, accessory, character, zoom]);
   return <canvas ref={ref} className={className} style={className ? undefined : { width: size, height: size }} aria-hidden="true" />;
 }
 

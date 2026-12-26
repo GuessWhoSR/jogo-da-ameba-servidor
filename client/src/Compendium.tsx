@@ -689,7 +689,7 @@ export function Compendium({
           {tab === "guia" && (
             <>
               <p className="mt-3 text-sm leading-snug text-[#a8d8c8]">
-                {tr("Tudo que muda o rumo de uma run: elites com afixo, eventos da placa, escolhas de rumo, cepas, desafios e a caça por espécie.")}</p>
+                {tr("Tudo que muda o rumo de uma run: elites com afixo, eventos da placa, escolhas de rumo, personagens, desafios e a caça por espécie.")}</p>
 
               <h3 className="mt-5 text-lg font-black text-[#ffc24d]">{tr("👑 Elites com afixo")}</h3>
               <p className="mt-1 text-sm leading-snug text-[#a8d8c8]">
@@ -719,12 +719,18 @@ export function Compendium({
                 ))}
               </div>
 
-              <h3 className="mt-6 text-lg font-black text-[#2ee6a8]">{tr("🧬 Cepas iniciais")}</h3>
+              <h3 className="mt-6 text-lg font-black text-[#2ee6a8]">{tr("👹 Personagens jogáveis")}</h3>
+              <p className="mt-1 text-sm leading-snug text-[#a8d8c8]">
+                {tr("Cada personagem tem nome, cara, corpo e passiva própria. Escolha o seu na aba Jogar e vista cabeça, rosto e costas na Loja.")}</p>
               <div className="mt-3 space-y-2">
-                {STRAINS.map((st) => (
-                  <article key={st.id} className="rounded-3xl border bg-black/28 p-3.5" style={{ borderColor: st.color }}>
-                    <h4 className="font-black" style={{ color: st.color }}>{st.icon} {tr(st.name)}</h4>
-                    <p className="mt-0.5 text-[15px] leading-snug">{tr(st.desc)}</p>
+                {STRAINS.map((st, i) => (
+                  <article key={st.id} className="flex items-center gap-3 rounded-3xl border bg-black/28 p-3.5" style={{ borderColor: st.color }}>
+                    <AmebaPreview muts={{}} colorIdx={st.signatureSkin} size={84} character={i} />
+                    <div className="min-w-0">
+                      <h4 className="font-black" style={{ color: st.color }}>{st.icon} {tr(st.name)} · {tr(st.title)}</h4>
+                      <p className="mt-0.5 text-[15px] leading-snug">{tr(st.personality)}</p>
+                      <p className="mt-0.5 text-[15px] leading-snug text-[#a8ffd9]">{tr(st.desc)}</p>
+                    </div>
                   </article>
                 ))}
               </div>

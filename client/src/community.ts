@@ -21,6 +21,12 @@ export interface NewsEntry {
 
 export const NEWS: NewsEntry[] = [
   {
+    icon: "👹",
+    date: "2026-12-26",
+    title: "Personagens de verdade e visual novo!",
+    body: "As cepas viraram personagens com nome, cara e corpo: Gronk, Brutus, Vex, Murk, Noctis e a rara Astra. Bichos e chefões redesenhados no cartoon — Macrófago Mafioso, Leviatã Pirata, Matriarca Rainha dos Esporos e Devorador Rei do Caos. Agora dá pra vestir cabeça, rosto e costas ao mesmo tempo, com prévia real na loja, e a tela inicial ganhou arte nova combinando com o tema.",
+  },
+  {
     icon: "🎨",
     date: "2026-12-26",
     title: "Identidade cartoon nova!",
@@ -54,7 +60,7 @@ export const NEWS: NewsEntry[] = [
     icon: "🔮",
     date: "2026-12-26",
     title: "Moedas separadas e Fragmento Primordial",
-    body: "Moeda da run só vale dentro da partida; moeda da loja cai a cada horda vencida. Missões do dia pagam Fragmento Primordial, com lojinha exclusiva: skin rotativa, cepa rara, título de ranking e mais.",
+    body: "Moeda da run só vale dentro da partida; moeda da loja cai a cada horda vencida. Missões do dia pagam Fragmento Primordial, com lojinha exclusiva: skin rotativa, personagem rara, título de ranking e mais.",
   },
   {
     icon: "🧬",
