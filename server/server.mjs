@@ -5,14 +5,16 @@
 //   POST /actions     -> ações do jogo (progresso, ranking, salas,
 //                        lista pública, Modo Aberto) — mesmo código do
 //                        Space, sobre banco em arquivo JSON
-//   WS   /ws          -> relay rápido do coop (salas por código,
-//                        até 4 jogadores; anfitrião simula, servidor
-//                        só repassa snapshots e inputs)
+//   WS   /ws          -> servidor autoritativo do coop (salas por
+//                        código, até 4 jogadores; a partida é simulada
+//                        AQUI no servidor — nenhum celular hospeda — e
+//                        todos recebem os mesmos snapshots, com o
+//                        mesmo ping)
 //   GET  /health      -> saúde pro Render (e pra acordar o plano free)
 //
-// O relay reaproveita o protocolo já testado do servidor original
-// (jogo-da-ameba-servidor). Como o cliente mora no mesmo endereço, a
-// conexão é na mesma origem: nada de endereço externo.
+// Como o cliente mora no mesmo endereço, a conexão é na mesma origem:
+// nada de endereço externo. A simulação das partidas mora em
+// server/src/match.ts (bundled em dist/actions.mjs).
 
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -21,7 +23,14 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { WebSocketServer, WebSocket } from "ws";
-import { Actions, JsonDb, createCtx } from "../dist/actions.mjs";
+import {
+  Actions,
+  JsonDb,
+  createCtx,
+  createMatchServer,
+  isOffensiveName,
+  OFFENSIVE_NAME_MESSAGE,
+} from "../dist/actions.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
@@ -31,6 +40,7 @@ const PORT = Number(process.env.PORT) || 10000;
 
 const db = new JsonDb(dataDir);
 const ctx = createCtx(db);
+const match = createMatchServer(ctx, Actions);
 
 // ---------- arquivos do jogo ----------
 const MIME = {
@@ -119,6 +129,21 @@ async function handleActions(req, res) {
   }
   const def = Actions[payload?.action];
   if (!def) return send(404, { error: "Ação desconhecida." });
+  // Regra do dono do jogo, validada no servidor: nome que junta
+  // "Julio" com algo ofensivo não entra — vale pra nome do jogador,
+  // nome da sala e ranking. Todo o resto é liberado.
+  const nameFields = {
+    createRoom: ["name", "serverName"],
+    joinRoom: ["name"],
+    joinArena: ["name"],
+    saveRecord: ["name"],
+    savePreferences: ["name"],
+  }[payload.action];
+  if (
+    nameFields?.some((field) => isOffensiveName(payload.args?.[field]))
+  ) {
+    return send(400, { error: OFFENSIVE_NAME_MESSAGE });
+  }
   const parsed = def.request.safeParse(payload.args ?? {});
   if (!parsed.success) {
     return send(400, { error: "Dados inválidos. Atualiza a página e tenta de novo." });
@@ -142,169 +167,36 @@ async function handleActions(req, res) {
   }
 }
 
-// ---------- relay rápido do coop (protocolo do servidor original) ----------
+// ---------- servidor autoritativo do coop ----------
+// Protocolo (mesma origem, /ws):
+//   cliente -> servidor: create / join / leave / input / cmd / ping
+//   servidor -> cliente: hello / room_created / joined / room_state /
+//                        player_joined / player_left / start /
+//                        snapshot / rewards / pong / error
+// Quem simula é o servidor (match.ts): clientes só mandam input e
+// renderizam snapshot. Criador da sala é só o jogador 1.
 const MAX_PAYLOAD_BYTES = 64 * 1024;
-const MAX_GUESTS_PER_ROOM = 3; // 4 jogadores no total
-const MAX_ROOMS = 500;
 const HEARTBEAT_MS = 25 * 1000;
 const RATE_WINDOW_MS = 1000;
-const RATE_MAX_MESSAGES = 240; // snapshot 20/s + input 30/s + folga
-const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-const CODE_LENGTH = 5;
-const CODE_RE = new RegExp(`^[${CODE_ALPHABET}]{${CODE_LENGTH}}$`);
+const RATE_MAX_MESSAGES = 240; // input 30/s + comandos + folga
 
-const rooms = new Map();
 let nextPlayerId = 1;
-
-function generateCode() {
-  for (let attempt = 0; attempt < 50; attempt++) {
-    let code = "";
-    for (let i = 0; i < CODE_LENGTH; i++) {
-      code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
-    }
-    if (!rooms.has(code)) return code;
-  }
-  return null;
-}
 
 function send(ws, obj) {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
 }
 
-function sendError(ws, error) {
-  send(ws, { t: "error", error });
-}
-
-function roomPlayers(room) {
-  const players = [];
-  if (room.host) players.push({ id: room.host.id, name: room.host.name, host: true });
-  for (const guest of room.guests) {
-    players.push({ id: guest.id, name: guest.name, host: false });
-  }
-  return players;
-}
-
-function broadcastRoom(room, obj, except) {
-  if (room.host && room.host !== except) send(room.host.ws, obj);
-  for (const guest of room.guests) {
-    if (guest !== except) send(guest.ws, obj);
-  }
-}
-
-function closeRoom(room, reason) {
-  broadcastRoom(room, { t: "room_closed", code: room.code, reason: reason || "host_left" });
-  if (room.host) {
-    room.host.room = null;
-    room.host.role = null;
-  }
-  for (const guest of room.guests) {
-    guest.room = null;
-    guest.role = null;
-  }
-  rooms.delete(room.code);
-}
-
-function leaveRoom(player, reason) {
-  const room = player.room;
-  if (!room) return;
-  if (player.role === "host") {
-    closeRoom(room, reason || "host_left");
-    return;
-  }
-  room.guests.delete(player);
-  player.room = null;
-  player.role = null;
-  broadcastRoom(room, {
-    t: "player_left",
-    code: room.code,
-    player: { id: player.id, name: player.name },
-    players: roomPlayers(room),
-  });
-}
-
-function sanitizeName(name) {
-  if (typeof name !== "string") return "Ameba";
-  const clean = name.trim().slice(0, 24);
-  return clean || "Ameba";
-}
-
-function handleCreate(player, msg) {
-  if (player.room) return sendError(player.ws, "already_in_room");
-  if (rooms.size >= MAX_ROOMS) return sendError(player.ws, "server_full");
-  let code = null;
-  if (typeof msg.code === "string" && msg.code.trim()) {
-    code = msg.code.trim().toUpperCase();
-    if (!CODE_RE.test(code)) return sendError(player.ws, "invalid_code");
-    if (rooms.has(code)) return sendError(player.ws, "code_in_use");
-  } else {
-    code = generateCode();
-    if (!code) return sendError(player.ws, "server_full");
-  }
-  const room = { code, host: player, guests: new Set(), createdAt: Date.now() };
-  rooms.set(code, room);
-  player.room = room;
-  player.role = "host";
-  player.name = sanitizeName(msg.name);
-  send(player.ws, {
-    t: "room_created",
-    code,
-    you: { id: player.id, name: player.name, host: true },
-    players: roomPlayers(room),
-  });
-}
-
-function handleJoin(player, msg) {
-  if (player.room) return sendError(player.ws, "already_in_room");
-  const code = typeof msg.code === "string" ? msg.code.trim().toUpperCase() : "";
-  if (!CODE_RE.test(code)) return sendError(player.ws, "invalid_code");
-  const room = rooms.get(code);
-  if (!room || !room.host) return sendError(player.ws, "room_not_found");
-  if (room.guests.size >= MAX_GUESTS_PER_ROOM) return sendError(player.ws, "room_full");
-  player.room = room;
-  player.role = "guest";
-  player.name = sanitizeName(msg.name);
-  room.guests.add(player);
-  send(player.ws, {
-    t: "joined",
-    code,
-    you: { id: player.id, name: player.name, host: false },
-    players: roomPlayers(room),
-  });
-  broadcastRoom(
-    room,
-    {
-      t: "player_joined",
-      code,
-      player: { id: player.id, name: player.name, host: false },
-      players: roomPlayers(room),
-    },
-    player,
-  );
-}
-
-function handleRelay(player, msg) {
-  const room = player.room;
-  if (!room) return sendError(player.ws, "not_in_room");
-  if (!("data" in msg)) return sendError(player.ws, "missing_data");
-  const out = { t: "relay", from: player.id, data: msg.data };
-  if (player.role === "host") {
-    for (const guest of room.guests) send(guest.ws, out);
-  } else if (room.host) {
-    send(room.host.ws, out);
-  }
-}
-
-function handleMessage(player, raw) {
+function handleMessage(conn, raw) {
   const now = Date.now();
-  if (now - player.rateWindowStart >= RATE_WINDOW_MS) {
-    player.rateWindowStart = now;
-    player.rateCount = 0;
+  if (now - conn.rateWindowStart >= RATE_WINDOW_MS) {
+    conn.rateWindowStart = now;
+    conn.rateCount = 0;
   }
-  player.rateCount += 1;
-  if (player.rateCount > RATE_MAX_MESSAGES) {
-    if (!player.rateWarned) {
-      player.rateWarned = true;
-      sendError(player.ws, "rate_limited");
+  conn.rateCount += 1;
+  if (conn.rateCount > RATE_MAX_MESSAGES) {
+    if (!conn.rateWarned) {
+      conn.rateWarned = true;
+      send(conn.ws, { t: "error", error: "rate_limited" });
     }
     return;
   }
@@ -312,23 +204,31 @@ function handleMessage(player, raw) {
   try {
     msg = JSON.parse(raw.toString());
   } catch {
-    return sendError(player.ws, "invalid_json");
+    return send(conn.ws, { t: "error", error: "invalid_json" });
   }
-  if (!msg || typeof msg.t !== "string") return sendError(player.ws, "invalid_message");
+  if (!msg || typeof msg.t !== "string") {
+    return send(conn.ws, { t: "error", error: "invalid_message" });
+  }
   switch (msg.t) {
     case "create":
-      return handleCreate(player, msg);
+      void match.createRoom(conn, msg);
+      return;
     case "join":
-      return handleJoin(player, msg);
+      void match.joinRoom(conn, msg);
+      return;
     case "leave":
-      leaveRoom(player, "left");
-      return send(player.ws, { t: "left" });
-    case "relay":
-      return handleRelay(player, msg);
+      match.leave(conn, true);
+      return send(conn.ws, { t: "left" });
+    case "input":
+      match.handleInput(conn, msg);
+      return;
+    case "cmd":
+      void match.handleCommand(conn, msg);
+      return;
     case "ping":
-      return send(player.ws, { t: "pong", ts: msg.ts ?? null, serverTs: Date.now() });
+      return send(conn.ws, { t: "pong", ts: msg.ts ?? null, serverTs: Date.now() });
     default:
-      return sendError(player.ws, "unknown_type");
+      return send(conn.ws, { t: "error", error: "unknown_type" });
   }
 }
 
@@ -340,7 +240,7 @@ const server = createServer((req, res) => {
     res.end(
       JSON.stringify({
         ok: true,
-        rooms: rooms.size,
+        rooms: match.roomCount(),
         uptime: Math.round(process.uptime()),
       }),
     );
@@ -372,31 +272,36 @@ server.on("upgrade", (req, socket, head) => {
 });
 
 wss.on("connection", (ws) => {
-  const player = {
+  const conn = {
     id: nextPlayerId++,
-    name: "Ameba",
     ws,
     room: null,
-    role: null,
+    player: null,
     rateWindowStart: Date.now(),
     rateCount: 0,
     rateWarned: false,
+    send(obj) {
+      send(ws, obj);
+    },
+    bufferedAmount() {
+      return ws.bufferedAmount;
+    },
   };
   ws._amebaAlive = true;
-  send(ws, { t: "hello", id: player.id, serverTs: Date.now() });
+  send(ws, { t: "hello", id: conn.id, serverTs: Date.now() });
   ws.on("pong", () => {
     ws._amebaAlive = true;
   });
   ws.on("message", (raw) => {
     try {
-      handleMessage(player, raw);
+      handleMessage(conn, raw);
     } catch (err) {
       console.error("erro ao tratar mensagem", err);
-      sendError(ws, "server_error");
+      send(ws, { t: "error", error: "server_error" });
     }
   });
-  ws.on("close", () => leaveRoom(player, "disconnected"));
-  ws.on("error", () => leaveRoom(player, "disconnected"));
+  ws.on("close", () => match.disconnect(conn));
+  ws.on("error", () => match.disconnect(conn));
 });
 
 // Heartbeat: derruba conexão morta (celular sem rede, aba fechada).
@@ -421,6 +326,7 @@ server.listen(PORT, () => {
 
 function shutdown() {
   clearInterval(heartbeat);
+  match.shutdown();
   db.saveNow();
   for (const ws of wss.clients) ws.terminate();
   server.close(() => process.exit(0));
