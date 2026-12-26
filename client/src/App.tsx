@@ -1113,6 +1113,18 @@ export function App() {
   const [roster, setRoster] = useState<RosterPlayer[]>([]);
   const [mySlot, setMySlot] = useState(0);
   const [shopMinimized, setShopMinimized] = useState(false);
+  // Descrição expansível: cards compactos sem descrição; o botãozinho
+  // abre só a descrição daquela opção (uma de cada vez).
+  const [expandedChoice, setExpandedChoice] = useState<string | null>(null);
+  const [expandedShop, setExpandedShop] = useState<string | null>(null);
+  const pendingChoiceKey = hud.pendingMine?.join(",") ?? "";
+  useEffect(() => {
+    setExpandedChoice(null);
+  }, [pendingChoiceKey]);
+  const shopOffersKey = hud.shopOffers.join(",");
+  useEffect(() => {
+    setExpandedShop(null);
+  }, [shopOffersKey]);
   const [shopFeedback, setShopFeedback] = useState("");
   const [roomCodeCopied, setRoomCodeCopied] = useState(false);
   // Multijogador: hosting a public server (listed for anyone) vs a
@@ -3889,7 +3901,7 @@ export function App() {
         {/* Between-wave shop: coins buy passives; powers come from DNA */}
         {hud.wavePhase === "shop" && !hud.over && !shopMinimized && (
           <div className="absolute inset-0 z-40 overflow-y-auto overscroll-contain bg-gradient-to-t from-[#02090e] via-[#02090e]/96 to-[#02090e]/60 px-3 pb-safe">
-            <div className="rise-in mx-auto flex min-h-full w-full max-w-2xl flex-col justify-end pt-16 pb-3">
+            <div className="rise-in mx-auto flex min-h-full w-full max-w-2xl flex-col justify-end pt-4 pb-3">
               <div className="flex items-end justify-between gap-2">
                 <div>
                   <div className="text-sm font-black tracking-widest text-[#2ee6a8]">
@@ -3970,44 +3982,62 @@ export function App() {
                     const price = passivePrice(def, lvl, hud.wave);
                     const afford = hud.coins >= price;
                     const frame = rarityCardProps(def.rarity);
+                    const expanded = expandedShop === def.id;
                     return (
-                      <button
+                      <div
                         key={def.id}
-                        type="button"
-                        disabled={!afford}
-                        onClick={() => buyPassiveUi(def.id)}
-                        aria-label={`Comprar ${def.name} (${powerRarityDef(def.rarity).name}) nível ${lvl + 1} por ${price} moedas: ${def.desc}`}
-                        className={`flex min-w-0 flex-col items-center rounded-[1.6rem] border bg-[#0a2a33]/95 px-1.5 py-2.5 text-center shadow-xl transition-transform active:scale-95 disabled:opacity-45 sm:px-2 sm:py-3 ${frame.className}`}
+                        className={`flex min-w-0 flex-col rounded-[1.6rem] border bg-[#0a2a33]/95 shadow-xl ${frame.className}`}
                         style={frame.style}
                       >
-                        <RarityBadge rarity={def.rarity} small />
-                        <span className="mt-1.5 text-[30px] leading-none sm:text-[34px]" aria-hidden="true">{def.icon}</span>
-                        <span className="mt-1.5 text-[13px] leading-tight font-black break-words sm:text-sm" style={{ color: def.color }}>
-                          {def.name}
-                        </span>
-                        <span className="mt-1 flex gap-1" aria-hidden="true">
-                          {Array.from({ length: def.max }, (_, i) => (
-                            <span
-                              key={i}
-                              className="h-1.5 w-3.5 rounded-full"
-                              style={{ background: i < lvl ? def.color : "rgba(255,255,255,0.18)" }}
-                            />
-                          ))}
-                        </span>
-                        <span className="mt-1 text-[11px] leading-tight font-bold text-white/85">{def.desc}</span>
-                        {!afford && (
-                          <span className="mt-0.5 text-[10px] font-black text-[#ffb3b3]">
-                            faltam 🪙 {price - hud.coins}
-                          </span>
-                        )}
-                        <span
-                          className={`mt-2 rounded-full px-3 py-1 text-sm font-black ${
-                            afford ? "bg-[#ffc24d] text-[#3a2703]" : "bg-white/10 text-white/50"
-                          }`}
+                        <button
+                          type="button"
+                          disabled={!afford}
+                          onClick={() => buyPassiveUi(def.id)}
+                          aria-label={`Comprar ${def.name} (${powerRarityDef(def.rarity).name}) nível ${lvl + 1} por ${price} moedas: ${def.desc}`}
+                          className="flex flex-1 flex-col items-center px-1.5 pt-2.5 pb-1 text-center transition-transform active:scale-95 disabled:opacity-45 sm:px-2 sm:pt-3"
                         >
-                          🪙 {price}
-                        </span>
-                      </button>
+                          <RarityBadge rarity={def.rarity} small />
+                          <span className="mt-1.5 text-[30px] leading-none sm:text-[34px]" aria-hidden="true">{def.icon}</span>
+                          <span className="mt-1.5 text-[13px] leading-tight font-black break-words sm:text-sm" style={{ color: def.color }}>
+                            {def.name}
+                          </span>
+                          <span className="mt-1 flex gap-1" aria-hidden="true">
+                            {Array.from({ length: def.max }, (_, i) => (
+                              <span
+                                key={i}
+                                className="h-1.5 w-3.5 rounded-full"
+                                style={{ background: i < lvl ? def.color : "rgba(255,255,255,0.18)" }}
+                              />
+                            ))}
+                          </span>
+                          {!afford && (
+                            <span className="mt-0.5 text-[10px] font-black text-[#ffb3b3]">
+                              faltam 🪙 {price - hud.coins}
+                            </span>
+                          )}
+                          <span
+                            className={`mt-2 rounded-full px-3 py-1 text-sm font-black ${
+                              afford ? "bg-[#ffc24d] text-[#3a2703]" : "bg-white/10 text-white/50"
+                            }`}
+                          >
+                            🪙 {price}
+                          </span>
+                        </button>
+                        {expanded && (
+                          <p className="px-2 pb-1 text-center text-[11px] leading-tight font-bold text-white/85">
+                            {def.desc}
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          aria-label={expanded ? `Ocultar descrição de ${def.name}` : `Ver descrição de ${def.name}`}
+                          onClick={() => setExpandedShop(expanded ? null : def.id)}
+                          className="mx-1.5 mb-1.5 rounded-full border border-white/25 bg-white/5 py-1.5 text-[11px] font-black text-white/85 active:scale-95"
+                        >
+                          {expanded ? "▲ Ocultar" : "▼ Descrição"}
+                        </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -4135,14 +4165,17 @@ export function App() {
         {/* Mutation choice */}
         {hud.pendingMine && !hud.over && (
           <div className="absolute inset-0 z-40 overflow-y-auto overscroll-contain bg-gradient-to-t from-[#02090e] via-[#02090e]/96 to-[#02090e]/60 px-3 pb-safe">
-            <div className="rise-in mx-auto flex min-h-full w-full max-w-2xl flex-col justify-end pt-16 pb-3">
+            <div className="rise-in mx-auto flex min-h-full w-full max-w-2xl flex-col justify-end pt-4 pb-3">
               <div className="text-center">
                 <div className="text-sm font-black tracking-widest text-[#ffc24d]">DNA ABSORVIDO!</div>
                 <h2 className="text-xl font-black sm:text-2xl">Escolha sua evolução</h2>
-                <p className="mt-0.5 text-xs font-bold text-white/60">
+                <p className="mt-0.5 hidden text-xs font-bold text-white/60 sm:block">
                   ★ comum · ★★ raro · ★★★ épico · ★★★★ lendário ·{" "}
                   <span className="font-black text-[#ff4dd8]">★★★★★ mítico</span> — mais
                   estrelas, mais forte (e mais raro de aparecer)
+                </p>
+                <p className="mt-0.5 text-[11px] font-bold text-white/60 sm:hidden">
+                  Toque em ▼ Descrição pra ver o que cada uma faz
                 </p>
               </div>
               <div className="mt-3 grid grid-cols-3 gap-2 sm:gap-3">
@@ -4159,14 +4192,18 @@ export function App() {
                   );
                   const frame = rarityCardProps(def.rarity);
                   const rarityDef = powerRarityDef(def.rarity);
+                  const expanded = expandedChoice === id;
                   return (
-                    <button
+                    <div
                       key={id}
+                      className={`flex min-w-0 flex-col rounded-[1.6rem] border bg-[#0a2a33]/95 shadow-xl ${frame.className}`}
+                      style={frame.style}
+                    >
+                    <button
                       type="button"
                       onClick={() => chooseMutation(id)}
-                      aria-label={`Evoluir: ${def.name}, poder ${rarityDef.name} de ${rarityDef.stars} estrela${rarityDef.stars > 1 ? "s" : ""}, nível ${lvl}${activeDef ? ", habilidade ativa" : ""}${combo ? `, completa o combo ${combo.name}` : ""}`}
-                      className={`group flex min-w-0 flex-col items-center rounded-[1.6rem] border bg-[#0a2a33]/95 px-1.5 py-2.5 text-center shadow-xl transition-transform active:scale-95 sm:px-2 sm:py-3 ${frame.className}`}
-                      style={frame.style}
+                      aria-label={`Evoluir: ${def.name}, poder ${rarityDef.name} de ${rarityDef.stars} estrela${rarityDef.stars > 1 ? "s" : ""}, nível ${lvl}${activeDef ? ", habilidade ativa" : ""}${combo ? `, completa o combo ${combo.name}` : ""}: ${def.desc(lvl)}`}
+                      className="group flex flex-1 flex-col items-center px-1.5 pt-2.5 pb-1 text-center transition-transform active:scale-95 sm:px-2 sm:pt-3"
                     >
                       <RarityBadge rarity={def.rarity} small />
                       <span className="mt-1.5 flex flex-wrap justify-center gap-1">
@@ -4210,15 +4247,27 @@ export function App() {
                           ))}
                         </span>
                       </div>
-                      <div className="mt-1 text-[11px] leading-snug font-bold text-white/88 sm:text-xs">
-                        {def.desc(lvl)}
-                      </div>
                       {combo && (
-                        <div className="mt-2 rounded-full bg-[#ffc24d] px-2 py-0.5 text-[11px] font-black text-[#3a2703]">
+                        <div className="mt-1.5 rounded-full bg-[#ffc24d] px-2 py-0.5 text-[11px] font-black text-[#3a2703]">
                           ★ Combo: {combo.name}
                         </div>
                       )}
                     </button>
+                    {expanded && (
+                      <p className="px-2 pb-1 text-center text-[11px] leading-snug font-bold text-white/88 sm:text-xs">
+                        {def.desc(lvl)}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      aria-expanded={expanded}
+                      aria-label={expanded ? `Ocultar descrição de ${def.name}` : `Ver descrição de ${def.name}`}
+                      onClick={() => setExpandedChoice(expanded ? null : id)}
+                      className="mx-1.5 mb-1.5 rounded-full border border-white/25 bg-white/5 py-1.5 text-[11px] font-black text-white/85 active:scale-95"
+                    >
+                      {expanded ? "▲ Ocultar" : "▼ Descrição"}
+                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -4272,7 +4321,7 @@ export function App() {
                     : `★★★ Épico+ garantido em ${Math.max(1, PITY_LIMIT - hud.pity)} escolha${PITY_LIMIT - hud.pity === 1 ? "" : "s"}`}
                 </span>
               </div>
-              <p className="mt-2 text-center text-xs text-white/60">
+              <p className="mt-2 hidden text-center text-xs text-white/60 sm:block">
                 O tempo desacelera enquanto você escolhe. Poder que você já tem
                 aparece mais pra upar — e absorver muito um bicho atrai a mutação dele.
               </p>
