@@ -1823,7 +1823,7 @@ export const Actions = {
     description: "Credits coins earned in a finished run to the player's wallet.",
     request: z.object({
       clientId: z.string().min(4).max(64),
-      amount: z.number().int().min(0).max(60000),
+      amount: z.number().int().min(0).max(3000),
     }),
     response: walletView,
     async handler(ctx, args) {

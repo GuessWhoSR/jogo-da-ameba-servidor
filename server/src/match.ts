@@ -52,6 +52,7 @@ import {
   step,
   syncPlayerToGroupLevel,
   unlockedPowerIds,
+  walletCoinCap,
   type GameState,
   type Input,
 } from "../../client/src/game";
@@ -116,6 +117,7 @@ interface MatchPlayer {
   disconnectedAt: number;
   hpAtDisconnect: number;
   creditedCoins: number;
+  walletCreditedCoins: number;
   rewardsSettled: boolean;
   victoryCredited: boolean;
   unlocks: string[];
@@ -385,6 +387,7 @@ export class MatchServer {
       disconnectedAt: 0,
       hpAtDisconnect: 0,
       creditedCoins: 0,
+      walletCreditedCoins: 0,
       rewardsSettled: false,
       victoryCredited: false,
       unlocks: unlockedPowerIds(0),
@@ -637,6 +640,7 @@ export class MatchServer {
     syncPlayerToGroupLevel(state, ameba);
     player.idx = ameba.idx;
     player.creditedCoins = 0;
+    player.walletCreditedCoins = 0;
     player.rewardsSettled = false;
     player.victoryCredited = state.victory;
     player.seqs = freshSeqs(player.seqs.input);
@@ -864,6 +868,7 @@ export class MatchServer {
     participants.forEach((p, i) => {
       p.idx = i;
       p.creditedCoins = 0;
+      p.walletCreditedCoins = 0;
       p.rewardsSettled = false;
       p.victoryCredited = false;
       p.gone = false;
@@ -1118,13 +1123,17 @@ export class MatchServer {
     let essence = 0;
     const delta = Math.max(0, me.coinsRun - player.creditedCoins);
     if (delta > 0) {
-      coins = Math.min(60_000, delta);
+      const cap = walletCoinCap(state.difficulty, state.totalWaves);
+      coins = Math.max(0, Math.min(delta, cap - player.walletCreditedCoins));
       player.creditedCoins += delta;
-      await this.callAction(
-        "addCoins",
-        { clientId: player.clientId, amount: coins },
-        player,
-      );
+      player.walletCreditedCoins += coins;
+      if (coins > 0) {
+        await this.callAction(
+          "addCoins",
+          { clientId: player.clientId, amount: coins },
+          player,
+        );
+      }
     }
     if (final && !player.rewardsSettled) {
       player.rewardsSettled = true;
