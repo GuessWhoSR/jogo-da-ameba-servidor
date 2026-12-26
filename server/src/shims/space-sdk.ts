@@ -24,4 +24,9 @@ export interface Ctx {
   db: <T>() => unknown;
   viewer: null;
   invalidateQueries: () => void;
+  // Conta com usuário/senha (sessão httpOnly resolvida pelo servidor
+  // HTTP): quando presente, toda ação age no progresso dessa conta,
+  // em qualquer aparelho, sem código de sincronização.
+  accountKey?: string | null;
+  accountUsername?: string | null;
 }
