@@ -2,9 +2,40 @@
 
 O jogo completo num serviço Node só, pronto pra hospedar no Render:
 cliente (HTML/JS/CSS), ações do jogo (progresso por código fixo,
-ranking, lista de salas públicas, Modo Aberto) e o relay rápido do
-coop (WebSocket na mesma origem, salas por código de 5 caracteres,
-até 4 jogadores, snapshots a ~20/s e inputs a ~30/s, ping visível).
+ranking, lista de salas públicas, Modo Aberto) e o **servidor
+autoritativo do coop** (WebSocket na mesma origem, salas por código
+de 5 caracteres, até 4 jogadores, snapshots a 20/s e inputs a 30/s,
+ping visível pra todo mundo).
+
+## Servidor autoritativo (ninguém hospeda no celular)
+
+A partida coop é simulada **no servidor** (`server/src/match.ts`),
+rodando o mesmo motor do jogo (`client/src/game.ts`, puro) em tick
+fixo de 30/s por sala. Quem cria a sala é só o jogador 1 (líder do
+lobby, aperta "começar"): nenhum celular simula nada, todos os
+clientes só mandam input (joystick, impulso, habilidades, escolhas de
+level-up, compras da lojinha, pronto) e renderizam os snapshots que o
+servidor manda pra todo mundo ao mesmo tempo — **o ping é o mesmo pra
+quem criou e pra quem entrou**. Se o criador sair ou cair, a partida
+continua pros outros (a liderança do lobby passa pra quem ficou, a
+ameba de quem caiu fica caída e intocável, e a vaga fica guardada pra
+reconexão por 90s). Entrada no meio da partida funciona se houver
+vaga (nasce uma ameba nova). Level-up e lojinha são individuais,
+sincronizados pelo servidor; a próxima horda começa quando todos os
+conectados estão prontos. Recompensas (moedas, essência, recorde,
+vitória/desbloqueios) são creditadas pelo servidor, uma vez por
+jogador por partida — no fim, na saída ou quando a reconexão expira.
+Solo continua rodando local no cliente. O **Modo Aberto** ainda é
+simulado no aparelho de quem entra primeiro na placa (pode ter um
+atrasinho) — migrar ele pro servidor autoritativo é o próximo passo,
+não foi feito nesta versão.
+
+Filtro de nome (regra do dono): nome que junta "Julio" (com variações
+de acento, espaço, pontuação, números e letras repetidas) com algo
+ofensivo é rejeitado no cliente e no servidor — vale pra nome do
+jogador, nome da sala e ranking. "Julio" sozinho e palavrão sozinho
+são liberados (`client/src/nameFilter.ts`, importado também pelo
+servidor).
 
 ## Por que esta versão existe
 
@@ -16,10 +47,17 @@ a cópia que roda no Render, na Virgínia, perto dos jogadores.
 
 ## Como funciona por dentro
 
-- `client/src/` — o jogo (copiado do Space por
-  `scripts/sincronizar-do-space.mjs`, com poucos ajustes: sem SDK da
-  plataforma, identidade e cópia do progresso salvas no navegador,
-  relay WebSocket real em `relay.ts`, ações via `POST /actions`).
+- `client/src/` — o jogo (base copiada do Space, com os ajustes da
+  versão externa: sem SDK da plataforma, identidade e cópia do
+  progresso salvas no navegador, cliente do servidor autoritativo em
+  `relay.ts`, filtro de nome em `nameFilter.ts`, ações via
+  `POST /actions`). O `App.tsx` daqui já diverge do Space no coop
+  (todos renderizam snapshot do servidor) — ver o aviso no script de
+  sincronização.
+- `server/src/match.ts` — o servidor autoritativo do coop: salas,
+  tick de simulação com o motor de `client/src/game.ts`, snapshots,
+  reconexão, entrada no meio, recompensas creditadas no servidor e
+  espelho da sala no banco pra lista pública continuar certa.
 - `server/src/actions.ts` + `schema.ts` — as mesmas ações do Space,
   sem alteração de regra: progresso, talentos, loja, ranking, salas,
   lista pública e Modo Aberto (placa de até 30) funcionam igual.
@@ -28,8 +66,7 @@ a cópia que roda no Render, na Virgínia, perto dos jogadores.
   só na memória: se o servidor reiniciar, as salas fecham (os
   jogadores criam outra) e a placa recomeça.
 - `server/server.mjs` — HTTP (jogo + `/actions` + `/health`) e o
-  relay WebSocket em `/ws`, reaproveitando o protocolo já testado do
-  servidor relay original.
+  WebSocket do coop em `/ws`, roteando pro `match.ts`.
 - `build.mjs` — esbuild (cliente e servidor) + Tailwind v4.
 
 ## Rodar local
@@ -60,23 +97,30 @@ npm test           # teste de integração (sobe o serviço e joga coop simulado
    `{"ok":true,...}`.
 
 O servidor relay antigo (`jogo-da-ameba-servidor`) não é mais
-necessário depois que este estiver no ar — o relay mora aqui dentro.
+necessário: o coop inteiro (simulação inclusive) mora aqui dentro.
 Ele pode ser desligado no painel do Render quando quiser.
 
 ## Atualizar o jogo
 
-Quando o jogo mudar no Muse:
+⚠️ **Atenção:** desde o servidor autoritativo, o `App.tsx` desta
+versão diverge do Space no coop inteiro (lá quem cria simula no
+celular; aqui o servidor simula). Rodar
+`scripts/sincronizar-do-space.mjs` do jeito antigo **reverteria** o
+coop autoritativo. Por isso o script agora para com um aviso e só
+roda com `--force`, pra ninguém apagar a arquitetura nova sem querer.
+Antes da próxima sincronização de verdade, o script precisa ser
+atualizado pra reaplicar as mudanças do coop autoritativo por cima do
+código novo do Space (ou o coop autoritativo precisa ser portado pro
+Space primeiro). Os arquivos próprios do standalone (`relay.ts`,
+`nameFilter.ts`, `server/src/match.ts`, `server/*`, `build.mjs`) não
+são tocados pelo script.
 
 ```bash
-node scripts/sincronizar-do-space.mjs   # copia o jogo novo + ajustes
 npm run build && npm test               # confere local
 git add -A && git commit -m "atualiza o jogo" && git push
 ```
 
-O Render faz deploy sozinho a partir do GitHub. Se o script de
-sincronização parar com erro, é porque algum trecho do jogo mudou de
-jeito que o ajuste não reconhece — ele avisa qual, em vez de gerar
-versão quebrada em silêncio.
+O Render faz deploy sozinho a partir do GitHub.
 
 ## Limitações honestas do plano free
 
@@ -92,6 +136,12 @@ versão quebrada em silêncio.
   persistência garantida, o próximo passo é um banco externo ou o
   plano pago com disco — quando o jogo crescer.
 - **Ping:** Virgínia é a região do Render mais perto do Brasil;
-  espere ~110–125 ms. Bem melhor que o polling antigo, mas não é
-  zero lag. Um servidor no Brasil continua sendo o objetivo de longo
-  prazo.
+  espere ~110–125 ms — agora **igual pra todo mundo**, inclusive pra
+  quem criou a sala, porque a partida roda no servidor e não no
+  celular de ninguém. Não é zero lag (a viagem até a Virgínia
+  continua existindo, uma vez só, igual pros dois lados, com predição
+  local da própria ameba por cima). Um servidor no Brasil continua
+  sendo o objetivo de longo prazo pra derrubar esse ping pra ~5–15 ms.
+- **Modo Aberto:** ainda simulado no aparelho de quem entra primeiro
+  na placa; pode ter atrasinho pra quem entra depois. As salas do
+  coop já são autoritativas no servidor.
