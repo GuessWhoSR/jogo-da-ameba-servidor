@@ -2,9 +2,41 @@
 // drawn procedurally — membranes wobble, mutations show on the body.
 
 import {
-  ACTIVES, ARENA_R, MAPS, MUTATIONS, SKINS, statsFor,
+  ACTIVES, ARENA_R, ELITE_AFFIX_BY_ID, MAPS, MUTATIONS, SKINS, statsFor,
   type Enemy, type GameState, type Player,
 } from "./game";
+
+// Opções de clareza/performance (menu Opções + pause): opacidade dos
+// efeitos, números de dano, reduzir flash e qualidade. O App empurra
+// os valores pra cá; o desenho só obedece.
+export interface RenderOptions {
+  fxOpacity: number; // 0.25..1
+  damageNumbers: boolean;
+  damageSize: number; // 0.7..1.6
+  reduceFlash: boolean;
+  quality: number; // 0 alta, 1 média, 2 baixa (automática ou manual)
+}
+const renderOpts: RenderOptions = {
+  fxOpacity: 0.85,
+  damageNumbers: true,
+  damageSize: 1,
+  reduceFlash: false,
+  quality: 0,
+};
+export function setRenderOptions(opts: Partial<RenderOptions>) {
+  Object.assign(renderOpts, opts);
+}
+export function getRenderOptions(): RenderOptions {
+  return renderOpts;
+}
+// Brilho (shadowBlur) é o efeito mais caro no celular: qualidade
+// baixa desliga, média corta pela metade, reduzir flash também alivia.
+function sb(n: number): number {
+  if (renderOpts.quality >= 2) return 0;
+  const mul = (renderOpts.quality === 1 ? 0.45 : 1) * (renderOpts.reduceFlash ? 0.5 : 1);
+  return n * mul;
+}
+const fxA = () => renderOpts.fxOpacity;
 
 export const PLAYER_COLORS = SKINS;
 
@@ -115,7 +147,7 @@ function drawLightning(ctx: CanvasRenderingContext2D, x: number, y: number, len:
   ctx.save();
   ctx.strokeStyle = "rgba(255,240,150,0.95)";
   ctx.shadowColor = "#ffe14d";
-  ctx.shadowBlur = 8;
+  ctx.shadowBlur = sb(8);
   ctx.lineWidth = 2.2;
   ctx.lineCap = "round";
   ctx.beginPath();
@@ -183,7 +215,7 @@ function drawMythicFx(
       // Rotating segmented holo-ring + scanning arc.
       ctx.save();
       ctx.shadowColor = "#22d3ee";
-      ctx.shadowBlur = 14;
+      ctx.shadowBlur = sb(14);
       for (let i = 0; i < 6; i++) {
         const start = t * 1.5 + (i / 6) * Math.PI * 2;
         ctx.strokeStyle = i % 2 ? "rgba(255,77,216,0.9)" : "rgba(34,211,238,0.95)";
@@ -211,7 +243,7 @@ function drawMythicFx(
         ctx.stroke();
         ctx.fillStyle = "#e0fbff";
         ctx.shadowColor = "#22d3ee";
-        ctx.shadowBlur = 12;
+        ctx.shadowBlur = sb(12);
         ctx.beginPath();
         ctx.arc(ox, oy, r * 0.11, 0, Math.PI * 2);
         ctx.fill();
@@ -312,7 +344,7 @@ function drawMythicFx(
         const d = r * (1.45 + i * 0.28);
         ctx.fillStyle = ["#ffd1ec", "#bdeaff", "#e4ffb3"][i] ?? "#ffffff";
         ctx.shadowColor = ctx.fillStyle as string;
-        ctx.shadowBlur = 10;
+        ctx.shadowBlur = sb(10);
         ctx.beginPath();
         ctx.arc(Math.cos(a) * d, Math.sin(a) * d * 0.72, r * (0.13 - i * 0.025), 0, Math.PI * 2);
         ctx.fill();
@@ -639,7 +671,7 @@ function drawAccessoryBehind(ctx: CanvasRenderingContext2D, id: string, r: numbe
       // Anel holográfico segmentado girando ao redor do corpo.
       ctx.save();
       ctx.shadowColor = "#22d3ee";
-      ctx.shadowBlur = 16;
+      ctx.shadowBlur = sb(16);
       for (let i = 0; i < 7; i++) {
         const start = t * 1.9 + (i / 7) * Math.PI * 2;
         ctx.strokeStyle = i % 2 ? "rgba(255,77,216,0.95)" : "rgba(34,211,238,0.95)";
@@ -677,7 +709,7 @@ function drawAccessoryBehind(ctx: CanvasRenderingContext2D, id: string, r: numbe
           ctx.translate(ox, oy);
           ctx.rotate(a + t * 2.4);
           ctx.shadowColor = ring ? "#ff4dd8" : "#38c8ff";
-          ctx.shadowBlur = 13;
+          ctx.shadowBlur = sb(13);
           ctx.fillStyle = ring ? "rgba(255,170,240,0.95)" : "rgba(190,240,255,0.95)";
           ctx.beginPath();
           ctx.moveTo(0, -r * 0.27);
@@ -701,7 +733,7 @@ function drawHalo(ctx: CanvasRenderingContext2D, r: number, t: number, celestial
   ctx.save();
   ctx.translate(-r * 0.12, bob);
   ctx.shadowColor = "#ffc24d";
-  ctx.shadowBlur = celestial ? 22 : 13;
+  ctx.shadowBlur = sb(celestial ? 22 : 13);
   ctx.strokeStyle = "#ffd76a";
   ctx.lineWidth = r * 0.13;
   ctx.beginPath();
@@ -1080,7 +1112,7 @@ function drawAccessoryFront(ctx: CanvasRenderingContext2D, id: string, r: number
         ctx.quadraticCurveTo(bx - r * 0.4, by + side * r * 0.15, ex, ey);
         ctx.stroke();
         ctx.shadowColor = "#3ce88a";
-        ctx.shadowBlur = 14;
+        ctx.shadowBlur = sb(14);
         ctx.fillStyle = "#b8ffd9";
         ctx.beginPath();
         ctx.arc(ex, ey, r * 0.16, 0, Math.PI * 2);
@@ -1260,7 +1292,7 @@ function drawAccessoryFront(ctx: CanvasRenderingContext2D, id: string, r: number
       ctx.translate(cx, 0);
       ctx.scale(pulse, pulse);
       ctx.shadowColor = "#c792ff";
-      ctx.shadowBlur = 18;
+      ctx.shadowBlur = sb(18);
       ctx.fillStyle = "#ffffff";
       ctx.beginPath();
       ctx.ellipse(0, 0, r * 0.34, r * 0.46, 0, 0, Math.PI * 2);
@@ -1534,7 +1566,7 @@ function drawAccessoryFront(ctx: CanvasRenderingContext2D, id: string, r: number
       const cx = Math.cos(a) * r * 1.35;
       const cy = Math.sin(a) * r * 1.35;
       ctx.shadowColor = "#ff9a2a";
-      ctx.shadowBlur = 18;
+      ctx.shadowBlur = sb(18);
       const grad = ctx.createRadialGradient(cx - r * 0.12, cy - r * 0.12, 2, cx, cy, r * 0.42);
       grad.addColorStop(0, "#ffe0b3");
       grad.addColorStop(0.55, "#ff9a2a");
@@ -1633,7 +1665,7 @@ function drawAccessoryFront(ctx: CanvasRenderingContext2D, id: string, r: number
         ctx.stroke();
       }
       ctx.shadowColor = "#ffc24d";
-      ctx.shadowBlur = 20;
+      ctx.shadowBlur = sb(20);
       ctx.fillStyle = "#0b0620";
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.36, 0, Math.PI * 2);
@@ -1652,7 +1684,7 @@ function drawAccessoryFront(ctx: CanvasRenderingContext2D, id: string, r: number
         const a = -t * 2.9 + (i / 3) * Math.PI * 2;
         ctx.fillStyle = "#e0fbff";
         ctx.shadowColor = "#ff4dd8";
-        ctx.shadowBlur = 12;
+        ctx.shadowBlur = sb(12);
         ctx.beginPath();
         ctx.arc(Math.cos(a) * r * 1.58, Math.sin(a) * r * 1.58, r * 0.1, 0, Math.PI * 2);
         ctx.fill();
@@ -2449,7 +2481,7 @@ export function drawAmeba(
     grad.addColorStop(1, "#c21847");
     ctx.fillStyle = grad;
     ctx.shadowColor = "#ff4d6d";
-    ctx.shadowBlur = 14;
+    ctx.shadowBlur = sb(14);
     ctx.beginPath();
     ctx.rect(-s / 1.4, -s / 1.4, s * 1.42, s * 1.42);
     ctx.fill();
@@ -2971,7 +3003,9 @@ export function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, t: number, ta
     ctx.globalAlpha = reveal;
   }
   const flash = e.flashT > 0;
-  const body = flash ? "#ffffff" : e.burnT > 0 ? "#ffb84d" : e.poisonT > 0 ? "#9fe870" : s.body;
+  const body = flash && !renderOpts.reduceFlash
+    ? "#ffffff"
+    : e.burnT > 0 ? "#ffb84d" : e.poisonT > 0 ? "#9fe870" : s.body;
   if (e.telegraphT > 0) {
     // Wind-up warning: shaking + red ring so the dash/explosion is readable.
     ctx.translate((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4);
@@ -3917,7 +3951,7 @@ export function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, t: number, ta
     ctx.rotate(Math.sin(t * 2.2) * 0.22);
     ctx.strokeStyle = "#ffd76a";
     ctx.shadowColor = "#ffc24d";
-    ctx.shadowBlur = 13;
+    ctx.shadowBlur = sb(13);
     ctx.lineWidth = e.r * 0.13;
     ctx.beginPath();
     ctx.ellipse(0, 0, e.r * 0.52, e.r * 0.2, 0, 0.35, Math.PI * 1.72);
@@ -4244,7 +4278,7 @@ export function drawMinimap(
     if (e.kind === "boss") {
       ctx.fillStyle = "#ff2e88";
       ctx.shadowColor = "#ff2e88";
-      ctx.shadowBlur = 8;
+      ctx.shadowBlur = sb(8);
       ctx.beginPath();
       ctx.arc(px(e.x), py(e.y), 5.5 + Math.sin(opts.wallT * 5) * 1.2, 0, Math.PI * 2);
       ctx.fill();
@@ -4318,8 +4352,9 @@ export function drawScene(
   const focus = state.players[focusIdx] ?? state.players[0];
   const camX = focus?.x ?? 0;
   const camY = focus?.y ?? 0;
-  const shakeX = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
-  const shakeY = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
+  const shakeMul = renderOpts.reduceFlash ? 0.22 : 1;
+  const shakeX = state.shake > 0 ? (Math.random() - 0.5) * state.shake * shakeMul : 0;
+  const shakeY = state.shake > 0 ? (Math.random() - 0.5) * state.shake * shakeMul : 0;
   const map = MAPS[state.map] ?? MAPS[0]!;
 
   // Bench / microscope darkness outside the dish.
@@ -4392,7 +4427,7 @@ export function drawScene(
         const pulse = 0.75 + Math.sin(wallT * 2.4 + seed * 3) * 0.25;
         ctx.save();
         ctx.shadowColor = "#ff6a2a";
-        ctx.shadowBlur = 18 * pulse;
+        ctx.shadowBlur = sb(18 * pulse);
         ctx.fillStyle = `rgba(255,${Math.round(90 + pulse * 60)},30,${0.5 + pulse * 0.3})`;
         blobPath(ctx, b.x, b.y, 16 + (decoIdx % 4) * 7, wallT * 0.7, 0.22, seed);
         ctx.fill();
@@ -4485,7 +4520,7 @@ export function drawScene(
     if (Math.abs(pud.x - camX) > w / 2 + 160 || Math.abs(pud.y - camY) > h / 2 + 160) continue;
     const fade = Math.min(1, pud.life / Math.max(0.001, pud.maxLife) * 2.2);
     ctx.save();
-    ctx.globalAlpha = 0.75 * fade;
+    ctx.globalAlpha = 0.75 * fade * fxA();
     const lava = pud.kind === "fogo";
     blobPath(ctx, pud.x, pud.y, pud.r, wallT * 1.4, 0.09, pud.x * 0.01);
     ctx.fillStyle = lava ? "rgba(230,80,25,0.55)" : "rgba(90,200,40,0.5)";
@@ -4520,7 +4555,7 @@ export function drawScene(
     ctx.translate(g.x, g.y + Math.sin(wallT * 3 + g.y * 0.04) * 2);
     ctx.rotate(wallT * 1.8 + g.x);
     ctx.shadowColor = "#ffc24d";
-    ctx.shadowBlur = 12;
+    ctx.shadowBlur = sb(12);
     ctx.fillStyle = "#ffc24d";
     ctx.beginPath();
     ctx.moveTo(0, -size);
@@ -4554,7 +4589,7 @@ export function drawScene(
     ctx.ellipse(0, 14 - bobY, 17 + Math.sin(wallT * 4) * 3, 6.5, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.shadowColor = "#3ce88a";
-    ctx.shadowBlur = 16;
+    ctx.shadowBlur = sb(16);
     const dropGrad = ctx.createRadialGradient(-4, -6, 2, 0, 0, 17);
     dropGrad.addColorStop(0, "#c8ffe2");
     dropGrad.addColorStop(0.45, "#3ce88a");
@@ -4663,12 +4698,12 @@ export function drawScene(
   for (const s of state.swipes) {
     const a = Math.max(0, s.life / 0.18);
     ctx.save();
-    ctx.globalAlpha = a * 0.85;
+    ctx.globalAlpha = a * 0.85 * fxA();
     ctx.strokeStyle = s.color;
     ctx.lineWidth = 16 * a + 4;
     ctx.lineCap = "round";
     ctx.shadowColor = s.color;
-    ctx.shadowBlur = 18;
+    ctx.shadowBlur = sb(18);
     ctx.beginPath();
     ctx.arc(s.x, s.y, s.range * (1.06 - a * 0.12), s.angle - 1.05, s.angle + 1.05);
     ctx.stroke();
@@ -4697,6 +4732,29 @@ export function drawScene(
     ctx.ellipse(e.x, e.y + e.r * 0.85, e.r * 0.95, e.r * 0.32, 0, 0, Math.PI * 2);
     ctx.fill();
     drawEnemy(ctx, e, t + e.wob, angle, Math.sqrt(bestD));
+    // Contorno do perigo: o bicho não some no meio dos efeitos.
+    ctx.save();
+    ctx.strokeStyle = e.kind === "boss" ? "rgba(255,60,60,0.85)" : "rgba(2,16,22,0.55)";
+    ctx.lineWidth = e.kind === "boss" ? 4 : 2.4;
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, e.r + 2.5, 0, Math.PI * 2);
+    ctx.stroke();
+    if (e.elite) {
+      const affix = e.affix ? ELITE_AFFIX_BY_ID.get(e.affix) : undefined;
+      ctx.strokeStyle = affix?.color ?? "#ffc24d";
+      ctx.lineWidth = 3.4;
+      ctx.setLineDash([10, 7]);
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, e.r + 9, wallT * 1.8, wallT * 1.8 + Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (affix) {
+        ctx.font = "900 17px ui-rounded, system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(affix.icon, e.x, e.y - e.r - 14);
+      }
+    }
+    ctx.restore();
   }
 
   // Warrior mini-amebas (Chamada do Enxame)
@@ -4746,9 +4804,9 @@ export function drawScene(
   // Beams (Olho Laser, língua, salto quântico)
   for (const beam of state.beams) {
     ctx.save();
-    ctx.globalAlpha = Math.min(1, beam.life * 7);
+    ctx.globalAlpha = Math.min(1, beam.life * 7) * fxA();
     ctx.shadowColor = beam.color;
-    ctx.shadowBlur = 16;
+    ctx.shadowBlur = sb(16);
     ctx.lineCap = "round";
     for (const [width, color] of [[7, beam.color], [2.6, "#ffffff"]] as const) {
       ctx.strokeStyle = color;
@@ -4772,7 +4830,7 @@ export function drawScene(
       ctx.translate(pr.x, pr.y);
       ctx.rotate(wallT * 22);
       ctx.shadowColor = "#f2d38a";
-      ctx.shadowBlur = 12;
+      ctx.shadowBlur = sb(12);
       ctx.fillStyle = "#f2d38a";
       ctx.strokeStyle = "rgba(150,110,40,0.9)";
       ctx.lineWidth = 2;
@@ -4786,7 +4844,7 @@ export function drawScene(
     } else if (pr.kind === "bolha") {
       const wob = 1 + Math.sin(wallT * 9 + pr.x * 0.05) * 0.12;
       ctx.shadowColor = "#8ad8ff";
-      ctx.shadowBlur = 13;
+      ctx.shadowBlur = sb(13);
       ctx.fillStyle = "rgba(160,225,255,0.4)";
       ctx.strokeStyle = "rgba(230,250,255,0.95)";
       ctx.lineWidth = 2.2;
@@ -4804,7 +4862,7 @@ export function drawScene(
       ctx.fill();
     } else if (pr.kind === "acido") {
       ctx.shadowColor = "#d8e83c";
-      ctx.shadowBlur = 14;
+      ctx.shadowBlur = sb(14);
       ctx.fillStyle = "#e8f46a";
       ctx.beginPath();
       ctx.arc(pr.x, pr.y, 8, 0, Math.PI * 2);
@@ -4815,10 +4873,15 @@ export function drawScene(
       ctx.fill();
     } else {
       ctx.shadowColor = "#ff5c5c";
-      ctx.shadowBlur = 12;
+      ctx.shadowBlur = sb(12);
       ctx.fillStyle = "#ff7a7a";
       blobPath(ctx, pr.x, pr.y, 8, wallT * 3, 0.18);
       ctx.fill();
+      ctx.strokeStyle = "rgba(160,10,30,0.95)";
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(pr.x, pr.y, 10.5, 0, Math.PI * 2);
+      ctx.stroke();
     }
     ctx.restore();
   }
@@ -4827,9 +4890,9 @@ export function drawScene(
   for (const z of state.zaps) {
     const a = Math.max(0, z.life / 0.16);
     ctx.save();
-    ctx.globalAlpha = a;
+    ctx.globalAlpha = a * fxA();
     ctx.shadowColor = "#ffe14d";
-    ctx.shadowBlur = 16;
+    ctx.shadowBlur = sb(16);
     for (const [width, color] of [[5, "#ffe14d"], [2, "#ffffff"]] as const) {
       ctx.strokeStyle = color;
       ctx.lineWidth = width;
@@ -4853,11 +4916,11 @@ export function drawScene(
   // Expanding rings (rugido, cura, esporo explosion)
   for (const ring of state.rings) {
     ctx.save();
-    ctx.globalAlpha = Math.max(0, ring.life / 0.45);
+    ctx.globalAlpha = Math.max(0, ring.life / 0.45) * fxA();
     ctx.strokeStyle = ring.color;
     ctx.lineWidth = 7;
     ctx.shadowColor = ring.color;
-    ctx.shadowBlur = 18;
+    ctx.shadowBlur = sb(18);
     ctx.beginPath();
     ctx.arc(ring.x, ring.y, ring.r, 0, Math.PI * 2);
     ctx.stroke();
@@ -4869,6 +4932,30 @@ export function drawScene(
     ctx.restore();
   }
 
+  // Colônia: fio de luz entre amebas próximas (bônus ativo).
+  if (state.players.length > 1) {
+    for (let i = 0; i < state.players.length; i++) {
+      for (let j = i + 1; j < state.players.length; j++) {
+        const a = state.players[i];
+        const b = state.players[j];
+        if (!a || !b || a.down || b.down) continue;
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (d > 270) continue;
+        ctx.save();
+        ctx.globalAlpha = (1 - d / 270) * 0.55 * fxA();
+        ctx.strokeStyle = "#2ee6a8";
+        ctx.lineWidth = 3;
+        ctx.setLineDash([8, 9]);
+        ctx.lineDashOffset = -wallT * 46;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
   // Players
   for (const p of state.players) {
     const stats = statsFor(p);
@@ -4876,6 +4963,19 @@ export function drawScene(
     ctx.beginPath();
     ctx.ellipse(p.x, p.y + stats.radius * 0.9, stats.radius * 0.95, stats.radius * 0.3, 0, 0, Math.PI * 2);
     ctx.fill();
+    // Contorno forte do jogador: você sempre se acha no meio do caos.
+    ctx.save();
+    ctx.strokeStyle = "rgba(2,20,26,0.75)";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, stats.radius + 5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = p.idx === focusIdx ? "#ffffff" : "rgba(168,226,255,0.9)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, stats.radius + 5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
     drawAmeba(ctx, p.x, p.y, stats.radius, p.facing, { ...p.muts, ...p.actives }, p.skin, t, {
       hurt: p.hurtT > 0,
       down: p.down,
@@ -4922,7 +5022,7 @@ export function drawScene(
   // Particles
   for (const pt of state.parts) {
     ctx.save();
-    ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+    ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife) * fxA();
     ctx.fillStyle = pt.color;
     ctx.beginPath();
     ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
@@ -4930,13 +5030,15 @@ export function drawScene(
     ctx.restore();
   }
 
-  // Floating texts
+  // Floating texts (números de dano podem desligar/encolher)
   for (const tx of state.texts) {
+    if (tx.dmg && !renderOpts.damageNumbers) continue;
     ctx.save();
     ctx.globalAlpha = Math.min(1, tx.life * 1.6);
+    const dmgScale = tx.dmg ? renderOpts.damageSize : 1;
     ctx.font = tx.big
-      ? "900 26px ui-rounded, system-ui, sans-serif"
-      : "800 16px ui-rounded, system-ui, sans-serif";
+      ? `900 ${Math.round(26 * dmgScale)}px ui-rounded, system-ui, sans-serif`
+      : `800 ${Math.round(16 * dmgScale)}px ui-rounded, system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.strokeStyle = "rgba(2,20,26,0.8)";
     ctx.lineWidth = 4;
@@ -4962,7 +5064,7 @@ export function drawScene(
       ctx.rotate(a);
       ctx.fillStyle = partner.down ? "#ff5c5c" : "#38c8ff";
       ctx.shadowColor = ctx.fillStyle;
-      ctx.shadowBlur = 12;
+      ctx.shadowBlur = sb(12);
       ctx.beginPath();
       ctx.moveTo(16, 0);
       ctx.lineTo(-10, -11);
@@ -4980,7 +5082,7 @@ export function drawScene(
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, w, h);
   if (focus && !focus.down && focus.hp / focus.maxHp < 0.28) {
-    ctx.fillStyle = `rgba(255,40,40,${0.1 + Math.sin(wallT * 6) * 0.06})`;
+    ctx.fillStyle = `rgba(255,40,40,${(0.1 + Math.sin(wallT * 6) * 0.06) * (renderOpts.reduceFlash ? 0.4 : 1)})`;
     ctx.fillRect(0, 0, w, h);
   }
   drawMinimap(ctx, w, h, {

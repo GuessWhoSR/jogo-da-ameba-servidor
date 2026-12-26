@@ -3,6 +3,29 @@
 
 export const ARENA_R = 1280;
 
+// Aleatoriedade da simulação. Normalmente é a do sistema; no desafio
+// diário a partida nasce com uma seed derivada da data, então todo
+// mundo enfrenta a mesma placa, os mesmos eventos e as mesmas ofertas
+// (o que muda é como cada um joga). Só a simulação usa rand(): efeitos
+// visuais continuam livres.
+let rngState: number | null = null;
+export function rand(): number {
+  if (rngState === null) return Math.random();
+  rngState = (rngState + 0x6d2b79f5) >>> 0;
+  let t = rngState;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+export function seedForDay(day: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < day.length; i++) {
+    h ^= day.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
 // Raridade dos poderes: aparece nas cartas de evolução, na lojinha de
 // passivas e no compêndio — e pesa no sorteio (mítico é raro de verdade).
 export type PowerRarity = "comum" | "raro" | "epico" | "lendario" | "mitico";
@@ -649,22 +672,44 @@ export function rollPassiveOffers(
   owned: Record<string, number>,
   count: number,
   exclude: string[] = [],
+  opts: { banned?: string[]; guaranteeEpic?: boolean } = {},
 ): string[] {
-  const pool = PASSIVES.filter((d) => (owned[d.id] ?? 0) < d.max);
+  const banned = opts.banned ?? [];
+  const pool = PASSIVES.filter(
+    (d) => (owned[d.id] ?? 0) < d.max && !banned.includes(d.id),
+  );
   const fresh = pool.filter((d) => !exclude.includes(d.id));
   const candidates = fresh.length >= count ? [...fresh] : [...pool];
+  // Passiva que você já pegou aparece mais: upar o que a build pede é
+  // gostoso; a lojinha não pode ser só loteria contra você.
+  const weightOf = (d: PassiveDef) =>
+    powerRarityDef(d.rarity).rollWeight * ((owned[d.id] ?? 0) > 0 ? 1.9 : 1);
   const picks: string[] = [];
   while (picks.length < count && candidates.length > 0) {
     let total = 0;
-    for (const d of candidates) total += powerRarityDef(d.rarity).rollWeight;
-    let roll = Math.random() * total;
+    for (const d of candidates) total += weightOf(d);
+    let roll = rand() * total;
     let idx = candidates.length - 1;
     for (let i = 0; i < candidates.length; i++) {
-      roll -= powerRarityDef(candidates[i]!.rarity).rollWeight;
+      roll -= weightOf(candidates[i]!);
       if (roll <= 0) { idx = i; break; }
     }
     const [picked] = candidates.splice(idx, 1);
     if (picked) picks.push(picked.id);
+  }
+  // Pity da lojinha: depois de algumas vitrines sem nada épico+, uma
+  // oferta épica (ou melhor) é garantida.
+  if (
+    opts.guaranteeEpic &&
+    picks.length > 0 &&
+    !picks.some((id) => ["epico", "lendario", "mitico"].includes(powerRarity(id)))
+  ) {
+    const epicPool = pool.filter(
+      (d) =>
+        ["epico", "lendario", "mitico"].includes(d.rarity) && !picks.includes(d.id),
+    );
+    const pick = epicPool[Math.floor(rand() * epicPool.length)];
+    if (pick) picks[picks.length - 1] = pick.id;
   }
   return picks;
 }
@@ -778,14 +823,22 @@ export function essenceForRun(args: {
   victory: boolean;
   difficulty: number;
   talents: Record<string, number>;
+  modifiers?: string[];
+  totalWaves?: number;
 }): number {
   const base =
     Math.min(args.wave, 40) * 3.2 +
     args.kills * 0.04 +
     args.bosses * 22 +
     (args.victory ? 60 : 0);
+  const modifierBonus = (args.modifiers ?? []).reduce(
+    (sum, id) => sum + (MODIFIER_BY_ID.get(id)?.essenceBonus ?? 0),
+    0,
+  );
   const mul =
     (1 + args.difficulty * 0.5) *
+    (1 + modifierBonus) *
+    (args.totalWaves === 10 ? 0.62 : 1) *
     (1 + (args.talents["essencia-viva"] ?? 0) * 0.08);
   return Math.max(0, Math.round(base * mul));
 }
@@ -1140,7 +1193,7 @@ export const MAP_POOLS: number[][] = [
 
 export function pickMap(difficulty: number): number {
   const pool = MAP_POOLS[Math.min(MAP_POOLS.length - 1, Math.max(0, difficulty))] ?? MAP_POOLS[0]!;
-  return pool[Math.floor(Math.random() * pool.length)] ?? 0;
+  return pool[Math.floor(rand() * pool.length)] ?? 0;
 }
 
 export const MUTATION_BY_ID = new Map(MUTATIONS.map((m) => [m.id, m]));
@@ -1196,6 +1249,148 @@ export const SYNERGIES: SynergyDef[] = [
 
 export function activeSynergies(muts: Record<string, number>): SynergyDef[] {
   return SYNERGIES.filter((s) => (muts[s.a] ?? 0) > 0 && (muts[s.b] ?? 0) > 0);
+}
+
+// ---- mega atualização: afixos, cepas, modificadores, eventos ----
+// Tudo que a comunidade do gênero pede contra repetição/autopiloto e
+// RNG sem piedade, adaptado à placa: elite com afixo visível, evento
+// de Petri com risco/recompensa entre hordas, escolha de rumo no fim,
+// reroll/banir/pity nas escolhas e cepa inicial que muda a run.
+
+export interface EliteAffixDef {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  desc: string;
+  tip: string;
+}
+export const ELITE_AFFIXES: EliteAffixDef[] = [
+  { id: "veloz", name: "Veloz", icon: "💨", color: "#38c8ff", desc: "Corre 45% mais rápido, mas tem menos vida.", tip: "Dano em área e lentidão seguram ele; não tente fugir em linha reta." },
+  { id: "blindado", name: "Blindado", icon: "🛡️", color: "#d8b48a", desc: "Casca dura: dano direto rende metade. Veneno e fogo furam.", tip: "Traga dano contínuo ou foque nele com tudo de uma vez." },
+  { id: "explosivo", name: "Explosivo", icon: "💣", color: "#ff9a3c", desc: "Explode ao morrer, machucando você e a horda.", tip: "Mate de longe ou saia do raio quando ele estiver caindo." },
+  { id: "regenerador", name: "Regenerador", icon: "💚", color: "#3ce88a", desc: "Recupera vida sem parar enquanto estiver vivo.", tip: "Dano concentrado vence a regeneração; dano pingado, não." },
+  { id: "divisor", name: "Divisor", icon: "🫧", color: "#e8a8ff", desc: "Ao morrer, se divide em dois menores.", tip: "Guarde um dano em área para a família inteira." },
+  { id: "atirador", name: "Atirador", icon: "🎯", color: "#ff5c5c", desc: "Cospe leques de esporos mesmo se a espécie não atira.", tip: "Não corra em linha reta; avance em zigue-zague." },
+];
+export const ELITE_AFFIX_BY_ID = new Map(ELITE_AFFIXES.map((a) => [a.id, a]));
+
+// Absorver muito um bicho aumenta a chance da mutação "dele" aparecer:
+// caçar a espécie certa vira estratégia de build (DNA como verbo).
+export const HUNT_POWER: Partial<Record<EnemyKind, string>> = {
+  bacteria: "boca", virus: "espinhos", paramecio: "flagelo",
+  sanguessuga: "presas", fantasma: "camaleao", aguaviva: "eletrico",
+  nk: "acido", caracol: "carapaca", fungo: "gosma", protetor: "escudo",
+  hidra: "divisao", artilheiro: "chuva", rotifero: "vortice",
+  bacteriofago: "asas", esporo: "mina", lampreia: "cauda",
+  medusa: "tentaculos", salamandra: "fogo", espectro: "olho",
+  incubadora: "divisao", fujao: "lingua", pavio: "mina",
+  ourico: "espinhos", escaravelho: "chifre", kraken: "tentaculos",
+  serafim: "cura",
+};
+
+// Modificadores permanentes da run (eventos, rumo, cepa, desafios).
+export interface RunMods {
+  dmgMul: number;
+  hpMul: number;
+  hpAdd: number;
+  speedMul: number;
+  armorAdd: number;
+  critAdd: number;
+  regenAdd: number;
+  lifestealAdd: number;
+  magnetMul: number;
+  xpMul: number;
+  rangeMul: number;
+  dashMul: number;
+  dodgeAdd: number;
+  rewardMul: number;
+}
+export function freshMods(): RunMods {
+  return {
+    dmgMul: 1, hpMul: 1, hpAdd: 0, speedMul: 1, armorAdd: 0, critAdd: 0,
+    regenAdd: 0, lifestealAdd: 0, magnetMul: 1, xpMul: 1, rangeMul: 1,
+    dashMul: 1, dodgeAdd: 0, rewardMul: 1,
+  };
+}
+
+// Cepas iniciais: a ameba-base com regra própria, pra run nascer
+// diferente (não é só cor: muda o jeito de jogar desde a horda 1).
+export interface StrainDef {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  desc: string;
+  startPower: string | null;
+}
+export const STRAINS: StrainDef[] = [
+  { id: "classica", name: "Clássica", icon: "🫧", color: "#2ee6a8", desc: "A ameba de sempre, sem regra extra. Boa pra aprender a placa.", startPower: null },
+  { id: "tanque", name: "Tanque", icon: "🧱", color: "#d8b48a", desc: "Nasce com Carapaça: +35% de vida e +2 de armadura, mas nada 8% mais devagar.", startPower: "carapaca" },
+  { id: "predadora", name: "Predadora", icon: "🐾", color: "#ffb84d", desc: "Nasce com Garra: +14% de dano e +6% de velocidade, mas -12% de vida.", startPower: "garra" },
+  { id: "enxame", name: "Enxame", icon: "🐜", color: "#e8a8ff", desc: "Nasce com Divisão Celular: mini-amebas desde o começo e +20% de ímã de DNA.", startPower: "divisao" },
+  { id: "vampira", name: "Vampira", icon: "🩸", color: "#ff4d6d", desc: "Nasce com Presas: rouba vida ao bater e ao absorver, mas -10% de vida.", startPower: "presas" },
+];
+
+// Desafios opt-in (modificadores): dificuldade interessante, não só
+// número inflado — e pagam essência extra no fim.
+export interface ModifierDef {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  desc: string;
+  essenceBonus: number;
+}
+export const MODIFIERS: ModifierDef[] = [
+  { id: "sem-loja", name: "Sem Lojinha", icon: "🚫", color: "#ffc24d", desc: "Nada de passivas entre hordas. Em troca: +30% de DNA, raridade alta aparece bem mais e o pity anda rápido.", essenceBonus: 0.25 },
+  { id: "chefao-duplo", name: "Chefão Duplo", icon: "👹", color: "#ff4d8d", desc: "Dois chefões de uma vez nas hordas de chefão (cada um um pouco mais fraco).", essenceBonus: 0.35 },
+  { id: "divisao-geral", name: "Divisão Geral", icon: "🫧", color: "#e8a8ff", desc: "Bichos têm chance de se dividir em dois ao morrer. A placa nunca esvazia.", essenceBonus: 0.25 },
+  { id: "vidro", name: "Ameba de Vidro", icon: "💎", color: "#8ad8ff", desc: "Você causa +50% de dano, mas tem pouco mais da metade da vida. Recompensas +20%.", essenceBonus: 0.3 },
+];
+export const MODIFIER_BY_ID = new Map(MODIFIERS.map((m) => [m.id, m]));
+
+// Eventos de Petri (entre hordas) e escolhas de rumo (fim da run):
+// decisão com risco/recompensa até o fim, pra build fechada não virar
+// piloto automático esperando o timer.
+export interface PetriEventDef {
+  id: string;
+  kind: "petri" | "rumo";
+  icon: string;
+  name: string;
+  desc: string;
+  color: string;
+}
+export const PETRI_EVENTS: PetriEventDef[] = [
+  { id: "nutriente-risco", kind: "petri", icon: "🧪", name: "Nutriente Arriscado", desc: "Perde 18% da vida atual, mas ganha +12% de dano pelo resto da partida.", color: "#ff8a5c" },
+  { id: "antibiotico", kind: "petri", icon: "💊", name: "Antibiótico", desc: "A próxima horda vem 18% mais dura e rápida — e paga +60% de moedas e DNA.", color: "#38c8ff" },
+  { id: "divisao-evento", kind: "petri", icon: "🫧", name: "Divisão Celular", desc: "Ganha +1 nível de Divisão Celular (ou Órbita) e recupera 15% da vida.", color: "#e8a8ff" },
+  { id: "mutagenico", kind: "petri", icon: "☢️", name: "Mutagênico Instável", desc: "Uma evolução aleatória sobe de nível na hora, mas sua vida máxima cai 6%.", color: "#a8e83c" },
+  { id: "placa-dourada", kind: "petri", icon: "🪙", name: "Placa Dourada", desc: "Moedas na hora pra lojinha — mas a próxima horda traz 25% mais bichos.", color: "#ffc24d" },
+  { id: "banho-nutriente", kind: "petri", icon: "🛁", name: "Banho de Nutrientes", desc: "Recupera 45% da vida, ganha 1 banimento de volta e a próxima escolha garante épico+.", color: "#3ce88a" },
+  { id: "rumo-predadora", kind: "rumo", icon: "🐾", name: "Rumo: Predadora", desc: "+28% de dano e +1 de Garra, mas -12% de vida máxima. Mata antes de apanhar.", color: "#ffb84d" },
+  { id: "rumo-colosso", kind: "rumo", icon: "🧱", name: "Rumo: Colosso", desc: "+35% de vida máxima, +4 de armadura e +1 de Carapaça, mas -8% de velocidade.", color: "#d8b48a" },
+  { id: "rumo-enxame", kind: "rumo", icon: "🐜", name: "Rumo: Enxame", desc: "+2 de Divisão Celular e +1 de Órbita, mas -6% de dano. Você vira uma colônia.", color: "#e8a8ff" },
+  { id: "rumo-vampira", kind: "rumo", icon: "🩸", name: "Rumo: Vampira", desc: "Roubo de vida forte, +0,5 de regeneração e +1 de Presas, mas -6% de vida máxima.", color: "#ff4d6d" },
+  { id: "rumo-relampago", kind: "rumo", icon: "⚡", name: "Rumo: Relâmpago", desc: "+16% de velocidade, impulso recarrega 25% mais rápido, +8% de crítico e +1 de Flagelo.", color: "#ffe14d" },
+  { id: "rumo-toxina", kind: "rumo", icon: "🧪", name: "Rumo: Toxina", desc: "+2 de Veneno, +1 de Espinhos e +10% de dano. A placa inteira derrete.", color: "#a8e83c" },
+];
+export const PETRI_EVENT_BY_ID = new Map(PETRI_EVENTS.map((e) => [e.id, e]));
+
+export interface PendingEvent {
+  player: number;
+  kind: "petri" | "rumo";
+  options: string[];
+}
+
+// Anti-frustração de RNG: reroll e banimento por run, com preço claro.
+export const FREE_CHOICE_REROLLS = 2;
+export const MAX_BANS = 3;
+export const PITY_LIMIT = 5;
+export const SHOP_PITY_LIMIT = 4;
+export function choiceRerollPrice(used: number): number {
+  if (used < FREE_CHOICE_REROLLS) return 0;
+  return 35 + (used - FREE_CHOICE_REROLLS) * 30;
 }
 
 export interface Player {
@@ -1265,6 +1460,20 @@ export interface Player {
   // Jogador desconectado/saiu (só o servidor standalone marca): a ameba
   // continua no level do grupo, mas não divide o XP de quem ficou.
   away: boolean;
+  // Mega atualização: cepa inicial, modificadores da run (eventos,
+  // rumo, desafios), anti-RNG (banidos, rerolls, pity), caça por
+  // espécie (absorver bicho atrai a mutação dele) e dano por poder
+  // pra tela de fim de run.
+  strain: number;
+  mods: RunMods;
+  banned: string[];
+  choiceRerollsUsed: number;
+  bansUsed: number;
+  pity: number;
+  shopPity: number;
+  hunt: Record<string, number>;
+  dmgByPower: Record<string, number>;
+  colonyT: number;
 }
 
 export type EnemyKind =
@@ -1435,8 +1644,10 @@ export interface Enemy {
   burnDps: number;
   shieldT: number;
   gen: number;
-  // Elite variant (from wave 11): bigger, tougher, crowned, worth a lot.
+  // Elite variant: bigger, tougher, crowned, worth a lot — and with a
+  // visible affix (veloz, blindado, explosivo…) that changes the fight.
   elite: boolean;
+  affix: string | null;
   // Boss phase counter (threshold summons / enrage), 0 for regulars.
   phase: number;
   slowT: number;
@@ -1465,7 +1676,7 @@ export interface Proj {
   hits?: Set<Enemy>;
 }
 export interface Particle { x: number; y: number; vx: number; vy: number; life: number; maxLife: number; color: string; size: number }
-export interface FloatText { x: number; y: number; vy: number; life: number; text: string; color: string; big: boolean }
+export interface FloatText { x: number; y: number; vy: number; life: number; text: string; color: string; big: boolean; dmg?: boolean }
 export interface Zap { pts: { x: number; y: number }[]; life: number }
 export interface SwipeFx { x: number; y: number; angle: number; range: number; life: number; color: string }
 export interface Puddle { x: number; y: number; r: number; life: number; maxLife: number; dps: number; owner: number; kind?: "gosma" | "fogo" }
@@ -1524,6 +1735,24 @@ export interface GameState {
   // True after wave 20 falls, until the player chooses endless or menu.
   awaitingChoice: boolean;
   pending: PendingChoice[];
+  // Eventos de Petri / escolhas de rumo esperando cada jogador (na
+  // lojinha, sem travar o grupo: quem não quiser, pula).
+  pendingEvents: PendingEvent[];
+  // Run curta = 10 hordas; normal = 20. Desafios opt-in e seed do dia.
+  totalWaves: number;
+  modifiers: string[];
+  seed: number | null;
+  // Efeitos de evento valendo pra próxima horda / horda atual.
+  nextBudgetMul: number;
+  nextEnemyHpMul: number;
+  nextEnemySpeedMul: number;
+  nextRewardMul: number;
+  waveRewardMul: number;
+  // Qualidade adaptativa (o cliente ajusta): 0 alta, 1 média, 2 baixa.
+  // Reduz partículas e o teto de bichos vivos sem mudar o orçamento
+  // da horda — a dificuldade continua a mesma, só o visual alivia.
+  fxQuality: number;
+  entityCapMul: number;
   over: boolean;
   difficulty: number;
   map: number;
@@ -1628,6 +1857,16 @@ function makePlayer(
     seenCd: {},
     queuedChoices: 0,
     away: false,
+    strain: 0,
+    mods: freshMods(),
+    banned: [],
+    choiceRerollsUsed: 0,
+    bansUsed: 0,
+    pity: 0,
+    shopPity: 0,
+    hunt: {},
+    dmgByPower: {},
+    colonyT: 0,
   };
 }
 
@@ -1639,9 +1878,14 @@ export interface CreateOpts {
   avoids?: string[][];
   talents?: Record<string, number>[];
   map?: number;
+  totalWaves?: number;
+  modifiers?: string[];
+  seed?: number | null;
+  strains?: number[];
 }
 
 export function createGame(names: string[], opts: CreateOpts = {}): GameState {
+  rngState = opts.seed ?? null;
   const state: GameState = {
     t: 0,
     coop: names.length > 1,
@@ -1683,6 +1927,17 @@ export function createGame(names: string[], opts: CreateOpts = {}): GameState {
     waveSpawned: 0,
     awaitingChoice: false,
     pending: [],
+    pendingEvents: [],
+    totalWaves: opts.totalWaves === 10 ? 10 : TOTAL_WAVES,
+    modifiers: (opts.modifiers ?? []).filter((id) => MODIFIER_BY_ID.has(id)),
+    seed: opts.seed ?? null,
+    nextBudgetMul: 1,
+    nextEnemyHpMul: 1,
+    nextEnemySpeedMul: 1,
+    nextRewardMul: 1,
+    waveRewardMul: 1,
+    fxQuality: 0,
+    entityCapMul: 1,
     over: false,
     difficulty: Math.min(DIFFICULTIES.length - 1, Math.max(0, opts.difficulty ?? 0)),
     map: 0,
@@ -1693,8 +1948,8 @@ export function createGame(names: string[], opts: CreateOpts = {}): GameState {
   // Starter nutrients close by so the first mutation comes fast, plus one
   // healing droplet to teach that the green drops restore life.
   for (let i = 0; i < 18; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const d = 110 + Math.random() * 430;
+    const a = rand() * Math.PI * 2;
+    const d = 110 + rand() * 430;
     state.gems.push({
       x: Math.cos(a) * d,
       y: Math.sin(a) * d,
@@ -1703,7 +1958,7 @@ export function createGame(names: string[], opts: CreateOpts = {}): GameState {
       vy: 0,
     });
   }
-  const ha = Math.random() * Math.PI * 2;
+  const ha = rand() * Math.PI * 2;
   state.heals.push({ x: Math.cos(ha) * 230, y: Math.sin(ha) * 230, vx: 0, vy: 0, life: 60 });
   // Talentos já valem no nascimento: vida cheia contando o bônus e,
   // com DNA Inicial, evoluções aleatórias já no corpo.
@@ -1712,7 +1967,7 @@ export function createGame(names: string[], opts: CreateOpts = {}): GameState {
     if (starter > 0) {
       const pool = MUTATIONS.filter((m) => p.unlocked.includes(m.id));
       for (let i = 0; i < starter && pool.length > 0; i++) {
-        const pick = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+        const pick = pool.splice(Math.floor(rand() * pool.length), 1)[0];
         if (pick) p.muts[pick.id] = (p.muts[pick.id] ?? 0) + 1;
       }
       p.announcedSynergies = activeSynergies(combinedBuild(p)).map((s) => s.id);
@@ -1720,6 +1975,32 @@ export function createGame(names: string[], opts: CreateOpts = {}): GameState {
     statsFor(p);
     p.hp = p.maxHp;
   }
+  // Cepa inicial + desafios opt-in: regra própria desde a horda 1.
+  state.players.forEach((p, i) => {
+    const strainIdx = Math.min(STRAINS.length - 1, Math.max(0, opts.strains?.[i] ?? 0));
+    p.strain = strainIdx;
+    const strain = STRAINS[strainIdx] ?? STRAINS[0]!;
+    if (strain.startPower && p.unlocked.includes(strain.startPower)) {
+      p.muts[strain.startPower] = (p.muts[strain.startPower] ?? 0) + 1;
+    }
+    if (strain.id === "tanque") { p.mods.hpMul *= 1.35; p.mods.armorAdd += 2; p.mods.speedMul *= 0.92; }
+    if (strain.id === "predadora") { p.mods.dmgMul *= 1.14; p.mods.speedMul *= 1.06; p.mods.hpMul *= 0.88; }
+    if (strain.id === "enxame") { p.mods.magnetMul *= 1.2; }
+    if (strain.id === "vampira") { p.mods.lifestealAdd += 0.0022; p.mods.hpMul *= 0.9; }
+    if (state.modifiers.includes("vidro")) {
+      p.mods.dmgMul *= 1.5;
+      p.mods.hpMul *= 0.55;
+      p.mods.rewardMul *= 1.2;
+    }
+    if (state.modifiers.includes("sem-loja")) {
+      // Sem passivas, o DNA rende mais: evoluir mais rápido compensa
+      // a lojinha fechada (simulação mostrou queda grande demais).
+      p.mods.xpMul *= 1.3;
+    }
+    p.announcedSynergies = activeSynergies(combinedBuild(p)).map((s) => s.id);
+    statsFor(p);
+    p.hp = p.maxHp;
+  });
   state.map = opts.map ?? pickMap(state.difficulty);
   const mapDef = MAPS[state.map] ?? MAPS[0]!;
   state.events.push({ type: "map", text: `${mapDef.name} — ${mapDef.tagline}` });
@@ -1762,7 +2043,7 @@ export function statsFor(p: Player): Stats {
     pas("coracao-duplo") * 30 + pas("bolsa") * 10 +
     pas("nucleo-primordial") * 40 + tal("membrana-viva") * 12 +
     (has("fortaleza") ? 60 : 0) + (has("colosso") ? 70 : 0);
-  p.maxHp = 120 + maxHpBonus;
+  p.maxHp = Math.round((120 + maxHpBonus + p.mods.hpAdd) * p.mods.hpMul);
   const adrenalina = p.hp < p.maxHp * 0.45 ? m("adrenalina") : 0;
   const lowHpTal = p.hp < p.maxHp * 0.5 ? tal("adrenalina-permanente") : 0;
   const furiaLvl = p.buffT > 0 ? (p.actives["furia"] ?? 0) : 0;
@@ -1779,7 +2060,7 @@ export function statsFor(p: Player): Stats {
     1 + (speedBonus <= 0.7 ? speedBonus : 0.7 + (speedBonus - 0.7) * 0.3);
   return {
     speed:
-      218 * speedMul *
+      218 * speedMul * p.mods.speedMul *
       (p.speedSurgeT > 0 ? 1.32 : 1) *
       (furiaLvl > 0 ? 1.3 : 1),
     radius:
@@ -1787,7 +2068,8 @@ export function statsFor(p: Player): Stats {
       m("boca") * 1.6 + m("gigante") * 4.5 +
       (furiaLvl > 0 && has("furiagigante") ? 7 : 0),
     armor: m("carapaca") * 2 + pas("armadura") * 2 + pas("membrana-densa") +
-      pas("nucleo-primordial") + tal("pele-grossa") + (has("tardigrado") ? 2 : 0),
+      pas("nucleo-primordial") + tal("pele-grossa") + (has("tardigrado") ? 2 : 0) +
+      p.mods.armorAdd,
     // Crítico tem teto: empilhar todas as fontes não pode virar 126%
     // de chance com multiplicador x6 (apagava qualquer outra build).
     crit: Math.min(
@@ -1795,7 +2077,7 @@ export function statsFor(p: Player): Stats {
       0.04 +
         m("olho") * 0.07 +
         pas("critico") * 0.06 + pas("sensores") * 0.03 + pas("amuleto") * 0.04 +
-        tal("olho-predador") * 0.025 +
+        tal("olho-predador") * 0.025 + p.mods.critAdd +
         (p.invisT > 0 ? (has("invisivel") ? 0.55 : 0.15) : 0),
     ),
     critMul: Math.min(4.5, 2 + m("sorte") * 0.35 + pas("instinto") * 0.3 + tal("golpe-fatal") * 0.25),
@@ -1807,10 +2089,12 @@ export function statsFor(p: Player): Stats {
       (1 + pas("furia-sangue") * 0.09 * Math.max(0, 1 - p.hp / Math.max(1, p.maxHp))) *
       (1 + tal("garras-afiadas") * 0.03) *
       (1 + lowHpTal * 0.05) *
+      p.mods.dmgMul *
+      (p.colonyT > 0 ? 1.08 : 1) *
       (furiaLvl > 0 ? 1.4 + furiaLvl * 0.12 : 1),
-    rangeMul: (1 + m("olho") * 0.1) * (1 + pas("alcance") * 0.1) * (1 + tal("alcance-predador") * 0.04),
-    magnet: 118 * (1 + m("nucleo") * 0.45 + m("flor") * 0.28) * (1 + pas("ima") * 0.28) * (1 + pas("faro") * 0.18) * (1 + tal("ima-natural") * 0.12),
-    xpMul: (1 + m("nucleo") * 0.1) * (1 + pas("aprendizado") * 0.1) * (1 + pas("faro") * 0.04) * (1 + pas("amuleto") * 0.06) * (1 + tal("dna-esperto") * 0.04),
+    rangeMul: (1 + m("olho") * 0.1) * (1 + pas("alcance") * 0.1) * (1 + tal("alcance-predador") * 0.04) * p.mods.rangeMul,
+    magnet: 118 * (1 + m("nucleo") * 0.45 + m("flor") * 0.28) * (1 + pas("ima") * 0.28) * (1 + pas("faro") * 0.18) * (1 + tal("ima-natural") * 0.12) * p.mods.magnetMul,
+    xpMul: (1 + m("nucleo") * 0.1) * (1 + pas("aprendizado") * 0.1) * (1 + pas("faro") * 0.04) * (1 + pas("amuleto") * 0.06) * (1 + tal("dna-esperto") * 0.04) * p.mods.xpMul,
     // Regen: fontes empilhadas têm retorno decrescente e teto baixo
     // proporcional à vida máxima. Empilhar TUDO ajuda, mas não apaga o
     // dano da horda — sustento segura a barra, não enche ela sozinho.
@@ -1822,9 +2106,9 @@ export function statsFor(p: Player): Stats {
         (has("tardigrado") ? 0.3 : 0);
       const soft = 0.5 + p.maxHp * 0.006;
       const eff = raw <= soft ? raw : soft + (raw - soft) * 0.3;
-      return Math.min(eff, 0.7 + p.maxHp * 0.01);
+      return Math.min(eff, 0.7 + p.maxHp * 0.01) + p.mods.regenAdd;
     })(),
-    lifesteal: pas("vampirismo") * 0.0016 + tal("presas-vampiras") * 0.0006,
+    lifesteal: pas("vampirismo") * 0.0016 + tal("presas-vampiras") * 0.0006 + p.mods.lifestealAdd,
     // Impulso tem piso de recarga: sem isso, empilhar recarga deixava o
     // impulso pronto antes de acabar (invencível o tempo todo).
     dashCdMax: Math.max(
@@ -1833,7 +2117,7 @@ export function statsFor(p: Player): Stats {
         Math.pow(0.88, pas("impulso")) * Math.pow(0.94, pas("cilios")) *
         Math.pow(0.94, tal("impulso-agil")) * Math.pow(0.96, tal("ancora-viva")) *
         (tal("fantasma-da-placa") > 0 ? 0.8 : 1) *
-        (1 - adrenalina * 0.06),
+        (1 - adrenalina * 0.06) * p.mods.dashMul,
     ),
     knockResist: has("tardigrado")
       ? 1
@@ -1843,7 +2127,7 @@ export function statsFor(p: Player): Stats {
           pas("pele-elastica") * 0.12 +
             m("gigante") * 0.08 + tal("ancora-viva") * 0.12 + (has("colosso") ? 0.25 : 0),
         ),
-    dodge: Math.min(0.45, m("asas") * 0.05 + pas("esquiva") * 0.05 + pas("reflexos") * 0.03 + tal("corpo-escorregadio") * 0.02),
+    dodge: Math.min(0.45, m("asas") * 0.05 + pas("esquiva") * 0.05 + pas("reflexos") * 0.03 + tal("corpo-escorregadio") * 0.02 + p.mods.dodgeAdd),
     synergies,
   };
 }
@@ -1855,24 +2139,28 @@ function dist2(ax: number, ay: number, bx: number, by: number): number {
 }
 
 function burst(state: GameState, x: number, y: number, color: string, n: number, speed = 130) {
-  for (let i = 0; i < n && state.parts.length < 340; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const s = speed * (0.3 + Math.random() * 0.9);
+  // Qualidade adaptativa: aparelho sofrendo = menos partículas, sem
+  // mudar nada da simulação (só o enfeite alivia).
+  const cap = state.fxQuality >= 2 ? 110 : state.fxQuality === 1 ? 210 : 340;
+  const scaled = state.fxQuality >= 2 ? Math.ceil(n * 0.35) : state.fxQuality === 1 ? Math.ceil(n * 0.65) : n;
+  for (let i = 0; i < scaled && state.parts.length < cap; i++) {
+    const a = rand() * Math.PI * 2;
+    const s = speed * (0.3 + rand() * 0.9);
     state.parts.push({
       x, y,
       vx: Math.cos(a) * s,
       vy: Math.sin(a) * s,
-      life: 0.45 + Math.random() * 0.5,
+      life: 0.45 + rand() * 0.5,
       maxLife: 0.9,
       color,
-      size: 2 + Math.random() * 4,
+      size: 2 + rand() * 4,
     });
   }
 }
 
-function floatText(state: GameState, x: number, y: number, text: string, color = "#e6fff5", big = false) {
+function floatText(state: GameState, x: number, y: number, text: string, color = "#e6fff5", big = false, dmg = false) {
   if (state.texts.length > 40) state.texts.shift();
-  state.texts.push({ x, y, vy: -46, life: big ? 1.6 : 0.85, text, color, big });
+  state.texts.push({ x, y, vy: -46, life: big ? 1.6 : 0.85, text, color, big, dmg });
 }
 
 // Toda cura de "roubo de vida" (presas, boca, vampirismo, tanque,
@@ -1892,7 +2180,7 @@ function damageEnemy(
   e: Enemy,
   raw: number,
   owner: Player,
-  opts: { knockX?: number; knockY?: number; poisonMul?: number; canCrit?: boolean; dot?: boolean; pierceArmor?: boolean } = {},
+  opts: { knockX?: number; knockY?: number; poisonMul?: number; canCrit?: boolean; dot?: boolean; pierceArmor?: boolean; src?: string } = {},
 ) {
   const stats = statsFor(owner);
   let dmg = raw * stats.dmgMul;
@@ -1910,9 +2198,10 @@ function damageEnemy(
     if (e.kind === "escaravelho") dmg *= 0.56;
     if (e.kind === "kraken") dmg *= 0.8;
     if (e.shieldT > 0 && e.kind !== "protetor") dmg *= 0.38;
+    if (e.affix === "blindado") dmg *= 0.5;
   }
   let crit = false;
-  if (opts.canCrit !== false && Math.random() < stats.crit) {
+  if (opts.canCrit !== false && rand() < stats.crit) {
     dmg *= stats.critMul;
     crit = true;
     if (stats.synergies.some((s) => s.id === "cacador")) owner.speedSurgeT = Math.max(owner.speedSurgeT, 1.1);
@@ -1930,6 +2219,9 @@ function damageEnemy(
   }
   e.hp -= dmg;
   e.flashT = 0.09;
+  if (opts.src && dmg > 0) {
+    owner.dmgByPower[opts.src] = (owner.dmgByPower[opts.src] ?? 0) + dmg;
+  }
   if (!owner.down && dmg > 0 && stats.lifesteal > 0) {
     healLifesteal(owner, dmg * stats.lifesteal);
   }
@@ -1950,7 +2242,7 @@ function damageEnemy(
     e.poisonDps = Math.max(e.poisonDps, (5 + veneno * 4) * (opts.poisonMul ?? 1));
   }
   if (crit || dmg >= 26) {
-    floatText(state, e.x + (Math.random() - 0.5) * 20, e.y - e.r - 6, String(Math.round(dmg)), crit ? "#ffe14d" : "#ffffff", crit);
+    floatText(state, e.x + (rand() - 0.5) * 20, e.y - e.r - 6, String(Math.round(dmg)), crit ? "#ffe14d" : "#ffffff", crit, true);
   }
   if (e.hp <= 0) killEnemy(state, e, owner);
 }
@@ -1983,8 +2275,8 @@ const HEAL_DROP_CHANCE: Record<EnemyKind, number> = {
 
 function dropHeal(state: GameState, x: number, y: number) {
   if (state.heals.length >= 4) return;
-  const a = Math.random() * Math.PI * 2;
-  const s = 30 + Math.random() * 80;
+  const a = rand() * Math.PI * 2;
+  const s = 30 + rand() * 80;
   state.heals.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 35 });
 }
 
@@ -1995,6 +2287,12 @@ function killEnemy(state: GameState, e: Enemy, owner: Player) {
   // nenhuma recompensa, senão ficar farmando a chocadora vira estratégia.
   const filhote = e.gen === 9;
   state.kills += 1;
+  // Caça por espécie: absorver o bicho atrai a mutação dele nas
+  // próximas escolhas (teto pra não virar garantia).
+  const huntPower = HUNT_POWER[e.kind];
+  if (huntPower && !filhote) {
+    owner.hunt[huntPower] = Math.min(60, (owner.hunt[huntPower] ?? 0) + (e.elite ? 6 : 1));
+  }
   const sorte = owner.muts["sorte"] ?? 0;
   const coinMul =
     (1 + sorte * 0.05) *
@@ -2006,7 +2304,8 @@ function killEnemy(state: GameState, e: Enemy, owner: Player) {
   // Coins feed the between-wave shop, so income grows with the wave to
   // keep pace with shop prices and tougher enemies.
   const baseCoins =
-    e.kind === "boss" ? 50 + state.wave * 4 : COIN_VALUE[e.kind] * (e.elite ? 4 : 1);
+    (e.kind === "boss" ? 50 + state.wave * 4 : COIN_VALUE[e.kind] * (e.elite ? 4 : 1)) *
+    (e.affix ? 1.6 : 1) * state.waveRewardMul * owner.mods.rewardMul;
   const coins = filhote
     ? 0
     : Math.round(
@@ -2022,8 +2321,8 @@ function killEnemy(state: GameState, e: Enemy, owner: Player) {
   }
   if (
     !filhote &&
-    ((e.elite && Math.random() < 0.5) ||
-    Math.random() <
+    ((e.elite && rand() < 0.65) ||
+    rand() <
       HEAL_DROP_CHANCE[e.kind] +
         (owner.talents["sorte-primordial"] ?? 0) * 0.01 +
         (owner.passives["nascente-vital"] ?? 0) * 0.011)
@@ -2053,10 +2352,10 @@ function killEnemy(state: GameState, e: Enemy, owner: Player) {
     incubadora: "#e8a8ff", fujao: "#7ae0ff", pavio: "#ff9a3c",
   };
   burst(state, e.x, e.y, colors[e.kind], e.kind === "boss" ? 90 : 14, e.kind === "boss" ? 260 : 150);
-  const gems = filhote ? (Math.random() < 0.25 ? 1 : 0) : e.kind === "boss" ? 26 : e.xp;
+  const gems = filhote ? (rand() < 0.25 ? 1 : 0) : e.kind === "boss" ? 26 : e.xp;
   for (let i = 0; i < gems; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const s = 40 + Math.random() * 130;
+    const a = rand() * Math.PI * 2;
+    const s = 40 + rand() * 130;
     state.gems.push({
       x: e.x, y: e.y,
       v: e.kind === "boss" ? 4 : 1,
@@ -2064,19 +2363,54 @@ function killEnemy(state: GameState, e: Enemy, owner: Player) {
     });
   }
   if (e.kind === "fungo") {
-    for (let i = 0; i < 3; i++) spawnEnemy(state, "esporo", e.x + (Math.random() - 0.5) * 60, e.y + (Math.random() - 0.5) * 60);
+    for (let i = 0; i < 3; i++) spawnEnemy(state, "esporo", e.x + (rand() - 0.5) * 60, e.y + (rand() - 0.5) * 60);
   }
   if (e.kind === "hidra") {
     // A hidra splits: big one becomes two small ones, small ones burst
     // into spores. Area damage is the answer.
     if (e.gen === 0) {
       for (let i = 0; i < 2; i++) {
-        spawnEnemy(state, "hidra", e.x + (i === 0 ? -34 : 34), e.y + (Math.random() - 0.5) * 40, 1);
+        spawnEnemy(state, "hidra", e.x + (i === 0 ? -34 : 34), e.y + (rand() - 0.5) * 40, 1);
       }
       floatText(state, e.x, e.y - e.r - 16, "ELA SE DIVIDIU!", "#3ce8c8");
     } else {
-      for (let i = 0; i < 2; i++) spawnEnemy(state, "esporo", e.x + (Math.random() - 0.5) * 50, e.y + (Math.random() - 0.5) * 50);
+      for (let i = 0; i < 2; i++) spawnEnemy(state, "esporo", e.x + (rand() - 0.5) * 50, e.y + (rand() - 0.5) * 50);
     }
+  }
+  // Afixos que agem na morte: explosivo machuca todo mundo no raio,
+  // divisor vira dois menores. O desafio opt-in "divisão geral" faz
+  // qualquer bicho poder se dividir.
+  if (e.affix === "explosivo") {
+    const radius = 150;
+    burst(state, e.x, e.y, "#ff9a3c", 36, 260);
+    state.rings.push({ x: e.x, y: e.y, r: 14, maxR: radius, life: 0.38, color: "#ff9a3c" });
+    state.shake = Math.max(state.shake, 6);
+    state.events.push({ type: "boom" });
+    for (const pl of state.players) {
+      if (!pl.down && dist2(e.x, e.y, pl.x, pl.y) < radius * radius) {
+        hurtPlayer(state, pl, e.dmg * 1.6, e);
+      }
+    }
+    for (const other of [...state.enemies]) {
+      if (other === e || other.hp <= 0 || other.kind === "boss") continue;
+      if (dist2(e.x, e.y, other.x, other.y) < radius * radius) {
+        damageEnemy(state, other, e.dmg * 1.8, owner, { canCrit: false });
+      }
+    }
+  }
+  if ((e.affix === "divisor" || (state.modifiers.includes("divisao-geral") && e.gen !== 8 && e.kind !== "boss" && !filhote && rand() < 0.16)) && state.enemies.length < 105) {
+    for (let i = 0; i < 2; i++) {
+      spawnEnemy(state, e.kind === "hidra" ? "esporo" : e.kind, e.x + (i === 0 ? -30 : 30), e.y + (rand() - 0.5) * 36);
+      const child = state.enemies[state.enemies.length - 1];
+      if (child) {
+        child.gen = 8;
+        child.hp *= 0.42;
+        child.maxHp *= 0.42;
+        child.r *= 0.72;
+        child.xp = Math.max(1, Math.round(child.xp * 0.5));
+      }
+    }
+    if (e.affix === "divisor") floatText(state, e.x, e.y - e.r - 16, "ELE SE DIVIDIU!", "#e8a8ff");
   }
   if (e.kind === "boss") {
     state.bosses += 1;
@@ -2142,13 +2476,13 @@ export function waveBudgetFor(wave: number, difficulty: number, players: number)
 }
 
 function eliteChance(wave: number, difficulty = 0): number {
-  // Extinção e Fim da Evolução não estreiam espécies novas: a placa
-  // corrompe as que já existem — elites coroados bem mais frequentes
-  // (e desde mais cedo), além dos multiplicadores da dificuldade.
+  // Elites com afixo entram já na horda 8 (raros) e crescem: é a
+  // decisão no meio da horda que quebra o piloto automático. Nas
+  // dificuldades finais eles corrompem a placa desde mais cedo.
   const bonus = difficulty >= 6 ? 0.1 : difficulty >= 5 ? 0.06 : 0;
-  const fromWave = difficulty >= 5 ? 8 : 11;
+  const fromWave = difficulty >= 5 ? 6 : 8;
   if (wave < fromWave) return 0;
-  return Math.min(0.26, 0.02 + (wave - 11) * 0.006 + bonus);
+  return Math.min(0.26, 0.014 + Math.max(0, wave - 8) * 0.007 + bonus);
 }
 
 let nextEnemyId = 1;
@@ -2164,6 +2498,9 @@ function spawnEnemy(
   const base = ENEMY_BASE[kind];
   const diff = DIFFICULTIES[state.difficulty] ?? DIFFICULTIES[0]!;
   const elite = Boolean(opts.elite) && kind !== "boss";
+  const affix = elite
+    ? (ELITE_AFFIXES[Math.floor(rand() * ELITE_AFFIXES.length)]?.id ?? null)
+    : null;
   let hp: number;
   let r: number;
   let speed: number;
@@ -2181,39 +2518,43 @@ function spawnEnemy(
       diff.hpMul *
       coopBossHpMul(state.players.length);
     r = def.r * (1 + Math.floor(tier / BOSSES.length) * 0.08);
-    speed = def.speed * (0.95 + Math.random() * 0.1);
+    speed = def.speed * (0.95 + rand() * 0.1);
     dmg = 23 * def.dmgMul * waveDmgMul(state.wave) * diff.dmgMul;
   } else {
     const hpScale =
       waveHpMul(state.wave) *
       diff.hpMul *
       coopHpMul(state.players.length) *
+      state.nextEnemyHpMul *
       (kind === "hidra" && gen > 0 ? 0.38 : 1) *
-      (elite ? 3.6 : 1);
+      (elite ? 3.6 : 1) *
+      (affix === "veloz" ? 0.78 : affix === "blindado" ? 1.25 : affix === "regenerador" ? 1.15 : 1);
     hp = base.hp * hpScale;
     r = base.r * (kind === "hidra" && gen > 0 ? 0.62 : 1) * (elite ? 1.45 : 1);
     speed =
       base.speed *
-      (0.9 + Math.random() * 0.25) *
+      (0.9 + rand() * 0.25) *
       waveSpeedMul(state.wave) *
-      (elite ? 0.92 : 1);
+      state.nextEnemySpeedMul *
+      (elite ? 0.92 : 1) *
+      (affix === "veloz" ? 1.45 : affix === "blindado" ? 0.82 : 1);
     dmg = base.dmg * waveDmgMul(state.wave) * diff.dmgMul * (elite ? 1.35 : 1);
   }
   let sx = x;
   let sy = y;
   if (sx === undefined || sy === undefined) {
-    const anchor = state.players[Math.floor(Math.random() * state.players.length)] ?? state.players[0];
+    const anchor = state.players[Math.floor(rand() * state.players.length)] ?? state.players[0];
     // Interceptação: quase metade dos reforços nasce na frente de quem
     // está correndo, cortando a rota de fuga. Correr em círculo sem
     // olhar pra frente deixa de ser escudo — tem bicho novo no caminho.
     const anchorSpeed = anchor ? Math.hypot(anchor.vx, anchor.vy) : 0;
     const a =
-      anchor && anchorSpeed > 90 && Math.random() < 0.45
-        ? Math.atan2(anchor.vy, anchor.vx) + (Math.random() - 0.5) * 2.2
-        : Math.random() * Math.PI * 2;
+      anchor && anchorSpeed > 90 && rand() < 0.45
+        ? Math.atan2(anchor.vy, anchor.vx) + (rand() - 0.5) * 2.2
+        : rand() * Math.PI * 2;
     // Horda 1 nasce um pouco mais longe: dá tempo de ler o aviso e
     // entender o joystick antes do primeiro bote.
-    const d = (state.wave === 1 ? 630 : 540) + Math.random() * 200;
+    const d = (state.wave === 1 ? 630 : 540) + rand() * 200;
     sx = (anchor?.x ?? 0) + Math.cos(a) * d;
     sy = (anchor?.y ?? 0) + Math.sin(a) * d;
     const dc = Math.hypot(sx, sy);
@@ -2240,21 +2581,27 @@ function spawnEnemy(
     shieldT: 0,
     gen: bossGen,
     elite,
+    affix,
     phase: 0,
     slowT: 0,
     slowMul: 0.45,
     stunT: 0,
-    shootT: 1 + Math.random() * 2,
-    chargeT: 2 + Math.random() * 2,
+    shootT: 1 + rand() * 2,
+    chargeT: 2 + rand() * 2,
     // Pavio nasce aceso (4,2s até explodir); incubadora choca logo.
-    abilityT: kind === "pavio" ? 4.2 : kind === "incubadora" ? 2.6 : 2.5 + Math.random() * 3,
+    abilityT: kind === "pavio" ? 4.2 : kind === "incubadora" ? 2.6 : 2.5 + rand() * 3,
     telegraphT: 0,
-    wob: Math.random() * Math.PI * 2,
+    wob: rand() * Math.PI * 2,
     flashT: 0,
   });
   if (elite) {
-    floatText(state, sx, sy - r - 18, "★ ELITE ★", "#ffc24d", true);
-    burst(state, sx, sy, "#ffc24d", 16, 140);
+    const def = affix ? ELITE_AFFIX_BY_ID.get(affix) : undefined;
+    floatText(
+      state, sx, sy - r - 18,
+      def ? `★ ELITE ${def.icon} ${def.name.toUpperCase()} ★` : "★ ELITE ★",
+      def?.color ?? "#ffc24d", true,
+    );
+    burst(state, sx, sy, def?.color ?? "#ffc24d", 16, 140);
   }
 }
 
@@ -2287,7 +2634,7 @@ function pickSpawnKind(state: GameState): EnemyKind {
     weights.push({ kind, w });
     total += w;
   }
-  let roll = Math.random() * total;
+  let roll = rand() * total;
   for (const entry of weights) {
     roll -= entry.w;
     if (roll <= 0) return entry.kind;
@@ -2304,7 +2651,7 @@ export function remainingInWave(state: GameState): number {
 
 function spawnBudgetEnemy(state: GameState) {
   const kind = pickSpawnKind(state);
-  const elite = Math.random() < eliteChance(state.wave, state.difficulty);
+  const elite = rand() < eliteChance(state.wave, state.difficulty);
   spawnEnemy(state, kind, undefined, undefined, 0, { elite });
   state.waveSpawned += 1;
 }
@@ -2313,8 +2660,16 @@ function startWave(state: GameState, wave: number) {
   state.wave = wave;
   state.waveT = 0;
   state.wavePhase = "fighting";
-  state.waveBudget = waveBudgetFor(wave, state.difficulty, state.players.length);
+  state.waveBudget = Math.round(
+    waveBudgetFor(wave, state.difficulty, state.players.length) * state.nextBudgetMul,
+  );
+  state.waveRewardMul = state.nextRewardMul;
+  state.nextBudgetMul = 1;
+  state.nextRewardMul = 1;
+  // nextEnemyHpMul/SpeedMul valem pra horda inteira e zeram no fim
+  // dela (waveCleared), porque os reforços nascem ao longo da horda.
   state.waveSpawned = 0;
+  state.pendingEvents = [];
   state.spawnT = 0.7;
   for (const p of state.players) {
     p.ready = false;
@@ -2333,7 +2688,7 @@ function startWave(state: GameState, wave: number) {
       state.difficulty >= ENEMY_MIN_DIFFICULTY[k],
   );
   const theme = WAVE_THEMES[wave];
-  const endless = wave > TOTAL_WAVES;
+  const endless = wave > state.totalWaves;
   let text: string;
   if (isBossWave(wave)) {
     const boss = bossForWave(wave);
@@ -2354,14 +2709,34 @@ function startWave(state: GameState, wave: number) {
   }
   state.events.push({
     type: "wavestart",
-    text: `Horda ${wave}${endless ? " ∞" : `/${TOTAL_WAVES}`} — ${text}`,
+    text: `Horda ${wave}${endless ? " ∞" : `/${state.totalWaves}`} — ${text}`,
   });
 
   if (isBossWave(wave)) {
     state.bossActive = true;
     spawnEnemy(state, "boss");
-    state.events.push({ type: "boss", text: `${bossForWave(wave).name} entrou na placa!` });
-    state.shake = Math.max(state.shake, 10);
+    if (state.modifiers.includes("chefao-duplo")) {
+      // Desafio opt-in: dois chefões, cada um um pouco mais fraco.
+      const first = state.enemies[state.enemies.length - 1];
+      if (first) { first.hp *= 0.62; first.maxHp *= 0.62; }
+      spawnEnemy(state, "boss", -(first?.x ?? 300), -(first?.y ?? 0));
+      const second = state.enemies[state.enemies.length - 1];
+      if (second) { second.hp *= 0.62; second.maxHp *= 0.62; }
+    }
+    const bossDef = bossForWave(wave);
+    state.events.push({
+      type: "boss",
+      text: state.modifiers.includes("chefao-duplo")
+        ? `DOIS ${bossDef.name} entraram na placa! ${bossDef.tip}`
+        : `${bossDef.name} entrou na placa! ${bossDef.tip}`,
+    });
+    state.shake = Math.max(state.shake, 12);
+    for (const e of state.enemies) {
+      if (e.kind !== "boss") continue;
+      state.rings.push({ x: e.x, y: e.y, r: 20, maxR: e.r * 2.6, life: 0.6, color: bossDef.color });
+      floatText(state, e.x, e.y - e.r - 34, `👹 ${bossDef.name.toUpperCase()}`, bossDef.color, true);
+      burst(state, e.x, e.y, bossDef.color, 44, 240);
+    }
     const adds = Math.min(6, state.waveBudget);
     for (let i = 0; i < adds; i++) spawnBudgetEnemy(state);
   } else {
@@ -2376,6 +2751,8 @@ function startWave(state: GameState, wave: number) {
 
 function waveCleared(state: GameState) {
   const diff = DIFFICULTIES[state.difficulty] ?? DIFFICULTIES[0]!;
+  state.nextEnemyHpMul = 1;
+  state.nextEnemySpeedMul = 1;
   // Leftover adds burst into DNA when the boss falls: clean, satisfying,
   // and the shop opens on a quiet dish.
   for (const e of state.enemies) {
@@ -2383,7 +2760,7 @@ function waveCleared(state: GameState) {
     e.hp = -99999;
     burst(state, e.x, e.y, "#ffc24d", 10, 130);
     for (let i = 0; i < Math.min(4, e.xp); i++) {
-      const a = Math.random() * Math.PI * 2;
+      const a = rand() * Math.PI * 2;
       state.gems.push({
         x: e.x, y: e.y, v: 1,
         vx: Math.cos(a) * 90, vy: Math.sin(a) * 90,
@@ -2393,7 +2770,10 @@ function waveCleared(state: GameState) {
   state.enemies = state.enemies.filter((e) => e.hp > -9000);
   state.projs = state.projs.filter((pr) => pr.from === "player");
 
-  const bonus = Math.round((32 + state.wave * 3.5) * (1 + state.difficulty * 0.3));
+  const bonus = Math.round(
+    (32 + state.wave * 3.5) * (1 + state.difficulty * 0.3) *
+      (state.modifiers.includes("sem-loja") ? 1.4 : 1),
+  );
   for (const p of state.players) {
     const pBonus = Math.round(bonus * (1 + (p.talents["ganancia-primordial"] ?? 0) * 0.05));
     p.coinsRun += pBonus;
@@ -2404,7 +2784,7 @@ function waveCleared(state: GameState) {
   }
   dropHeal(state, state.players[0]?.x ?? 0, (state.players[0]?.y ?? 0) - 120);
 
-  if (state.wave === TOTAL_WAVES && !state.victory) {
+  if (state.wave === state.totalWaves && !state.victory) {
     state.victory = true;
     state.awaitingChoice = true;
     state.wavePhase = "choice";
@@ -2417,7 +2797,7 @@ function waveCleared(state: GameState) {
     }
     state.events.push({
       type: "victory",
-      text: `Você venceu as ${TOTAL_WAVES} hordas no ${diff.name}! Continue no infinito ou volte ao menu.`,
+      text: `Você venceu as ${state.totalWaves} hordas no ${diff.name}! Continue no infinito ou volte ao menu.`,
     });
     state.shake = Math.max(state.shake, 8);
     return;
@@ -2433,9 +2813,10 @@ function waveCleared(state: GameState) {
 function updateWaves(state: GameState, dt: number) {
   if (state.wavePhase !== "fighting") return;
   const alive = state.enemies.filter((e) => e.hp > 0).length;
-  const cap = Math.round(
-    (26 + state.wave * 1.3) * (1 + 0.22 * Math.max(0, state.players.length - 1)),
-  );
+  const cap = Math.max(12, Math.round(
+    (26 + state.wave * 1.3) * (1 + 0.22 * Math.max(0, state.players.length - 1)) *
+      state.entityCapMul,
+  ));
   if (state.waveSpawned < state.waveBudget) {
     state.spawnT -= dt;
     if (state.spawnT <= 0 && alive < cap) {
@@ -2470,7 +2851,7 @@ export function continueEndless(state: GameState) {
   for (const p of state.players) p.ready = false;
   state.events.push({
     type: "waveclear",
-    text: "Modo infinito! Reforce as passivas na lojinha e encare a horda 21.",
+    text: `Modo infinito! Reforce as passivas na lojinha e encare a horda ${state.wave + 1}.`,
   });
 }
 
@@ -2489,10 +2870,175 @@ export function setReady(state: GameState, playerIdx: number, ready: boolean) {
 // 30, pesando a raridade) e a 1ª roleta grátis pra quem não curtiu.
 function openShop(state: GameState) {
   state.wavePhase = "shop";
+  const semLoja = state.modifiers.includes("sem-loja");
   for (const p of state.players) {
     p.shopRerolls = 0;
-    p.shopOffers = rollPassiveOffers(p.passives, 3);
+    if (semLoja) {
+      p.shopOffers = [];
+      continue;
+    }
+    p.shopOffers = rollPassiveOffers(p.passives, 3, [], {
+      banned: p.banned,
+      guaranteeEpic: p.shopPity >= SHOP_PITY_LIMIT,
+    });
+    p.shopPity = p.shopOffers.some((id) =>
+      ["epico", "lendario", "mitico"].includes(powerRarity(id)),
+    )
+      ? 0
+      : p.shopPity + 1;
   }
+  openPetriEvent(state);
+}
+
+// Qual evento abre depois de cada horda: Petri no começo/meio, rumo
+// no fim (muda o estilo da build), e no infinito a placa continua
+// pregando peças. Run curta comprime o calendário.
+function openPetriEvent(state: GameState) {
+  const w = state.wave;
+  const short = state.totalWaves === 10;
+  let kind: "petri" | "rumo" | null = null;
+  if (short) {
+    if (w === 3 || w === 6) kind = "petri";
+    else if (w === 8) kind = "rumo";
+  } else if (w > state.totalWaves) {
+    if (w % 5 === 3) kind = "petri";
+  } else {
+    if (w === 3 || w === 6 || w === 9) kind = "petri";
+    else if (w === 12 || w === 16) kind = "rumo";
+    else if (w === 18) kind = "petri";
+  }
+  if (!kind) return;
+  const pool = PETRI_EVENTS.filter((e) => e.kind === kind);
+  state.pendingEvents = state.players
+    .filter((p) => !p.away)
+    .map((p) => {
+      const options: string[] = [];
+      const bag = [...pool];
+      while (options.length < 3 && bag.length > 0) {
+        const idx = Math.floor(rand() * bag.length);
+        const [pick] = bag.splice(idx, 1);
+        if (pick) options.push(pick.id);
+      }
+      return { player: p.idx, kind: kind as "petri" | "rumo", options };
+    });
+  state.events.push({
+    type: "horde",
+    text: kind === "rumo"
+      ? "🧬 Escolha de rumo na lojinha: uma decisão que muda o estilo da sua build!"
+      : "🧫 Evento de Petri na lojinha: risco e recompensa, você decide!",
+  });
+}
+
+function grantPower(state: GameState, p: Player, id: string) {
+  const activeDef = ACTIVE_BY_ID.get(id);
+  if (activeDef) {
+    if ((p.actives[id] ?? 0) >= activeDef.max) return;
+    p.actives[id] = (p.actives[id] ?? 0) + 1;
+    p.activeCds[id] = 0;
+  } else {
+    const def = MUTATION_BY_ID.get(id);
+    if (!def || (p.muts[id] ?? 0) >= def.max) return;
+    p.muts[id] = (p.muts[id] ?? 0) + 1;
+  }
+  const beforeHp = p.maxHp;
+  statsFor(p);
+  if (p.maxHp > beforeHp) p.hp += p.maxHp - beforeHp;
+  for (const s of activeSynergies(combinedBuild(p))) {
+    if (!p.announcedSynergies.includes(s.id)) {
+      p.announcedSynergies.push(s.id);
+      state.events.push({ type: "combo", player: p.idx, text: `${s.name} — ${s.desc}` });
+    }
+  }
+}
+
+export function chooseEvent(state: GameState, playerIdx: number, eventId: string): boolean {
+  const idx = state.pendingEvents.findIndex((e) => e.player === playerIdx);
+  if (idx < 0) return false;
+  const pending = state.pendingEvents[idx];
+  if (!pending || !pending.options.includes(eventId)) return false;
+  const p = state.players[playerIdx];
+  if (!p) return false;
+  state.pendingEvents.splice(idx, 1);
+  const beforeHp = p.maxHp;
+  switch (eventId) {
+    case "nutriente-risco":
+      p.hp = Math.max(1, p.hp * 0.82);
+      p.mods.dmgMul *= 1.12;
+      break;
+    case "antibiotico":
+      state.nextEnemyHpMul *= 1.18;
+      state.nextEnemySpeedMul *= 1.08;
+      state.nextRewardMul *= 1.6;
+      break;
+    case "divisao-evento":
+      grantPower(state, p, (p.muts["divisao"] ?? 0) < 5 ? "divisao" : "orbita");
+      p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.15);
+      break;
+    case "mutagenico": {
+      const owned = combinedBuild(p);
+      const pool = [...MUTATIONS, ...ACTIVES].filter(
+        (d) => (owned[d.id] ?? 0) < d.max && p.unlocked.includes(d.id) && !p.banned.includes(d.id),
+      );
+      const pick = pool[Math.floor(rand() * pool.length)];
+      if (pick) grantPower(state, p, pick.id);
+      p.mods.hpMul *= 0.94;
+      break;
+    }
+    case "placa-dourada":
+      p.coinsRun += 90 + state.wave * 9;
+      state.nextBudgetMul *= 1.25;
+      break;
+    case "banho-nutriente":
+      p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.45);
+      p.bansUsed = Math.max(0, p.bansUsed - 1);
+      p.pity = Math.max(p.pity, PITY_LIMIT);
+      break;
+    case "rumo-predadora":
+      p.mods.dmgMul *= 1.28; p.mods.hpMul *= 0.88;
+      grantPower(state, p, "garra");
+      break;
+    case "rumo-colosso":
+      p.mods.hpMul *= 1.35; p.mods.armorAdd += 4; p.mods.speedMul *= 0.92;
+      grantPower(state, p, "carapaca");
+      break;
+    case "rumo-enxame":
+      p.mods.dmgMul *= 0.94;
+      grantPower(state, p, "divisao");
+      grantPower(state, p, "divisao");
+      grantPower(state, p, "orbita");
+      break;
+    case "rumo-vampira":
+      p.mods.lifestealAdd += 0.004; p.mods.regenAdd += 0.5; p.mods.hpMul *= 0.94;
+      grantPower(state, p, "presas");
+      break;
+    case "rumo-relampago":
+      p.mods.speedMul *= 1.16; p.mods.dashMul *= 0.75; p.mods.critAdd += 0.08;
+      grantPower(state, p, "flagelo");
+      break;
+    case "rumo-toxina":
+      p.mods.dmgMul *= 1.1;
+      grantPower(state, p, "veneno");
+      grantPower(state, p, "veneno");
+      grantPower(state, p, "espinhos");
+      break;
+    default:
+      return false;
+  }
+  statsFor(p);
+  if (p.maxHp > beforeHp) p.hp += p.maxHp - beforeHp;
+  if (p.hp > p.maxHp) p.hp = p.maxHp;
+  const def = PETRI_EVENT_BY_ID.get(eventId);
+  floatText(state, p.x, p.y - 72, `${def?.icon ?? "🧫"} ${def?.name ?? ""}`, def?.color ?? "#2ee6a8", true);
+  burst(state, p.x, p.y, def?.color ?? "#2ee6a8", 30, 190);
+  state.events.push({ type: "choice", player: p.idx, text: def?.name });
+  return true;
+}
+
+export function skipEvent(state: GameState, playerIdx: number): boolean {
+  const idx = state.pendingEvents.findIndex((e) => e.player === playerIdx);
+  if (idx < 0) return false;
+  state.pendingEvents.splice(idx, 1);
+  return true;
 }
 
 // Roletar: troca as 3 ofertas por outras sorteadas. A 1ª é grátis; as
@@ -2503,9 +3049,18 @@ export function rerollShop(state: GameState, playerIdx: number): boolean {
   if (!p || p.down) return false;
   const price = rerollPrice(p.shopRerolls, state.wave);
   if (p.coinsRun < price) return false;
+  if (state.modifiers.includes("sem-loja")) return false;
   p.coinsRun -= price;
   p.shopRerolls += 1;
-  p.shopOffers = rollPassiveOffers(p.passives, 3, p.shopOffers);
+  p.shopOffers = rollPassiveOffers(p.passives, 3, p.shopOffers, {
+    banned: p.banned,
+    guaranteeEpic: p.shopPity >= SHOP_PITY_LIMIT,
+  });
+  p.shopPity = p.shopOffers.some((id) =>
+    ["epico", "lendario", "mitico"].includes(powerRarity(id)),
+  )
+    ? 0
+    : p.shopPity + 1;
   floatText(state, p.x, p.y - 60, "🎲 Roletou!", "#ffc24d", true);
   burst(state, p.x, p.y, "#ffc24d", 18, 150);
   state.events.push({ type: "choice", player: p.idx, text: "roleta" });
@@ -2548,7 +3103,9 @@ export function buyPassive(state: GameState, playerIdx: number, passiveId: strin
   // as que já estão na vitrine nem a que acabou de sair, se der).
   const slot = p.shopOffers.indexOf(passiveId);
   const others = p.shopOffers.filter((_, i) => i !== slot);
-  const [refill] = rollPassiveOffers(p.passives, 1, [...others, passiveId]);
+  const [refill] = rollPassiveOffers(p.passives, 1, [...others, passiveId], {
+    banned: p.banned,
+  });
   if (slot >= 0) {
     if (refill) p.shopOffers[slot] = refill;
     else p.shopOffers.splice(slot, 1);
@@ -2596,9 +3153,9 @@ function zapChain(state: GameState, owner: Player, fromX: number, fromY: number,
     if (!best) break;
     hit.add(best);
     pts.push({ x: best.x, y: best.y });
-    const stun = statsFor(owner).synergies.some((s) => s.id === "tempestade") && Math.random() < 0.3;
+    const stun = statsFor(owner).synergies.some((s) => s.id === "tempestade") && rand() < 0.3;
     if (stun) best.stunT = Math.max(best.stunT, 0.8);
-    damageEnemy(state, best, dmg, owner, { canCrit: false });
+    damageEnemy(state, best, dmg, owner, { canCrit: false, src: "eletrico" });
     cx = best.x;
     cy = best.y;
   }
@@ -2618,6 +3175,7 @@ function explodeAt(
   owner: Player,
   push: number,
   color: string,
+  src = "explosao",
 ) {
   state.rings.push({ x, y, r: 12, maxR: radius, life: 0.4, color });
   burst(state, x, y, color, 22, 210);
@@ -2630,6 +3188,7 @@ function explodeAt(
     damageEnemy(state, e, dmg * fall, owner, {
       knockX: Math.cos(a) * push,
       knockY: Math.sin(a) * push,
+      src,
     });
   }
 }
@@ -2639,7 +3198,7 @@ function hurtPlayer(state: GameState, p: Player, raw: number, attacker?: Enemy):
   if (p.down || p.dashT > 0 || (p.timers["fantasma"] ?? 0) > 0) return false;
   const stats = statsFor(p);
   const dodgeChance = stats.dodge + (p.invisT > 0 ? 0.45 : 0);
-  if (Math.random() < dodgeChance) {
+  if (rand() < dodgeChance) {
     state.events.push({ type: "dodge", player: p.idx });
     floatText(state, p.x, p.y - stats.radius - 14, "desviou!", "#a8e2ff");
     if (stats.synergies.some((s) => s.id === "libelula")) {
@@ -2681,7 +3240,7 @@ function hurtPlayer(state: GameState, p: Player, raw: number, attacker?: Enemy):
   // Sangue Ácido (passiva da lojinha): devolve parte do dano recebido.
   const acido = p.passives["sangue-acido"] ?? 0;
   if (acido > 0 && attacker && attacker.hp > 0) {
-    damageEnemy(state, attacker, raw * 0.14 * acido, p, { canCrit: false });
+    damageEnemy(state, attacker, raw * 0.14 * acido, p, { canCrit: false, src: "sangue-acido" });
     burst(state, attacker.x, attacker.y, "#a8e83c", 6, 120);
   }
   // Casca Espinhosa (talento): devolve parte do dano a quem bateu.
@@ -2869,7 +3428,7 @@ function fireActive(state: GameState, p: Player, id: string) {
         vy: Math.sin(a) * 160,
         life: 8 + lvl * 1.2,
         owner: p.idx,
-        wob: Math.random() * Math.PI * 2,
+        wob: rand() * Math.PI * 2,
       });
     }
     burst(state, p.x, p.y, "#2ee6a8", 26, 180);
@@ -2881,18 +3440,21 @@ function fireActive(state: GameState, p: Player, id: string) {
 // build picks four actives and levels those; the rest wait for another run.
 export const MAX_ACTIVES = 4;
 
-function rollOptions(p: Player): string[] {
+function rollOptions(p: Player, exclude: string[] = [], semLoja = false): string[] {
   const owned = combinedBuild(p);
   const ownedActiveCount = ACTIVES.filter((a) => (p.actives[a.id] ?? 0) > 0).length;
   const pool = [
-    ...MUTATIONS.filter((m) => (p.muts[m.id] ?? 0) < m.max && p.unlocked.includes(m.id)),
+    ...MUTATIONS.filter(
+      (m) => (p.muts[m.id] ?? 0) < m.max && p.unlocked.includes(m.id) && !p.banned.includes(m.id),
+    ),
     ...ACTIVES.filter(
       (a) =>
         (p.actives[a.id] ?? 0) < a.max &&
         p.unlocked.includes(a.id) &&
+        !p.banned.includes(a.id) &&
         ((p.actives[a.id] ?? 0) > 0 || ownedActiveCount < MAX_ACTIVES),
     ),
-  ];
+  ].filter((d) => !exclude.includes(d.id));
   const weightOf = (id: string): number => {
     let w = 3;
     const lvl = owned[id] ?? 0;
@@ -2900,8 +3462,15 @@ function rollOptions(p: Player): string[] {
     // continua vendo ele para subir de nível (peso suavizado).
     const rarityW = powerRarityDef(powerRarity(id)).rollWeight;
     w *= lvl > 0 ? Math.sqrt(rarityW) : rarityW;
-    if (lvl > 0) w += 1; // stacking still shows up, just not dominating
+    // Pedido do Julio: pegou um poder, ele volta mais pra você upar a
+    // build — perceptível, sem fechar a porta pra poder novo.
+    if (lvl > 0) w += 2.6 + lvl * 0.7;
     else w += 2; // brand-new powers get a real chance every level
+    // Caça: absorveu muito o bicho, a mutação dele fica mais perto.
+    const hunted = p.hunt[id] ?? 0;
+    if (hunted > 0) w += Math.min(3.2, hunted * 0.07);
+    // Sem lojinha: a raridade alta compensa a falta de passivas.
+    if (semLoja && ["epico", "lendario", "mitico"].includes(powerRarity(id))) w *= 1.6;
     // Soft focus: once six distinct mutations are on the body, new ones
     // get rarer and upgrades take over, so the build has an identity
     // instead of becoming a soup of level-1 powers. (Attributes are the
@@ -2929,7 +3498,7 @@ function rollOptions(p: Player): string[] {
       total += w;
       return w;
     });
-    let roll = Math.random() * total;
+    let roll = rand() * total;
     for (let i = 0; i < ids.length; i++) {
       roll -= weights[i] ?? 0;
       if (roll <= 0) return ids[i];
@@ -2962,17 +3531,82 @@ function rollOptions(p: Player): string[] {
   const hasDamage = DAMAGE_IDS.some((id) => (owned[id] ?? 0) > 0);
   if (!hasDamage && options.length > 0 && !options.some((id) => DAMAGE_IDS.includes(id))) {
     const freshDamage = pool.filter((m) => DAMAGE_IDS.includes(m.id));
-    const pick = freshDamage[Math.floor(Math.random() * freshDamage.length)];
+    const pick = freshDamage[Math.floor(rand() * freshDamage.length)];
     if (pick) options[options.length - 1] = pick.id;
   }
   // First active ability is guaranteed to show up from level 3 on.
   const hasActive = ownedActiveCount > 0;
   if (!hasActive && p.level >= 3 && !options.some((id) => ACTIVE_BY_ID.has(id))) {
-    const fresh = ACTIVES.filter((a) => (p.actives[a.id] ?? 0) < a.max && p.unlocked.includes(a.id));
-    const pick = fresh[Math.floor(Math.random() * fresh.length)];
+    const fresh = ACTIVES.filter(
+      (a) => (p.actives[a.id] ?? 0) < a.max && p.unlocked.includes(a.id) && !p.banned.includes(a.id),
+    );
+    const pick = fresh[Math.floor(rand() * fresh.length)];
     if (pick && options.length > 0) options[options.length - 1] = pick.id;
   }
+  // Pity de raridade: X escolhas sem épico+ e a próxima garante um.
+  const pityLimit = semLoja ? 3 : PITY_LIMIT;
+  if (
+    p.pity >= pityLimit &&
+    options.length > 0 &&
+    !options.some((id) => ["epico", "lendario", "mitico"].includes(powerRarity(id)))
+  ) {
+    const epicPool = pool
+      .filter((d) => ["epico", "lendario", "mitico"].includes(powerRarity(d.id)))
+      .map((d) => d.id)
+      .filter((id) => !options.includes(id));
+    const pick = drawWeighted(epicPool);
+    if (pick) options[options.length - 1] = pick;
+  }
   return options;
+}
+
+// Reroll da escolha de evolução: 2 grátis por run, depois moedas.
+// Banir: até 3 poderes por run somem das suas escolhas (e da lojinha).
+export function rerollChoice(state: GameState, playerIdx: number): boolean {
+  const pending = state.pending.find((c) => c.player === playerIdx);
+  const p = state.players[playerIdx];
+  if (!pending || !p || state.over) return false;
+  const price = choiceRerollPrice(p.choiceRerollsUsed);
+  if (p.coinsRun < price) return false;
+  p.coinsRun -= price;
+  p.choiceRerollsUsed += 1;
+  const fresh = rollOptions(p, pending.options, state.modifiers.includes("sem-loja"));
+  pending.options = fresh.length > 0 ? fresh : rollOptions(p, [], state.modifiers.includes("sem-loja"));
+  if (pending.options.some((id) => ["epico", "lendario", "mitico"].includes(powerRarity(id)))) {
+    p.pity = 0;
+  }
+  state.events.push({ type: "choice", player: p.idx, text: "roleta de evolução" });
+  return true;
+}
+
+export function banPower(state: GameState, playerIdx: number, powerId: string): boolean {
+  const p = state.players[playerIdx];
+  if (!p || state.over || p.bansUsed >= MAX_BANS) return false;
+  if (p.banned.includes(powerId)) return false;
+  if ((combinedBuild(p)[powerId] ?? 0) > 0) return false;
+  if ((p.passives[powerId] ?? 0) > 0) return false;
+  const pending = state.pending.find((c) => c.player === playerIdx);
+  const inChoice = pending?.options.includes(powerId) ?? false;
+  const inShop = p.shopOffers.includes(powerId);
+  if (!inChoice && !inShop) return false;
+  p.banned.push(powerId);
+  p.bansUsed += 1;
+  if (pending && inChoice) {
+    const others = pending.options.filter((id) => id !== powerId);
+    const [fresh] = rollOptions(p, others, state.modifiers.includes("sem-loja"));
+    pending.options = fresh ? [...others, fresh] : others;
+    if (pending.options.some((id) => ["epico", "lendario", "mitico"].includes(powerRarity(id)))) {
+      p.pity = 0;
+    }
+  }
+  if (inShop) {
+    const others = p.shopOffers.filter((id) => id !== powerId);
+    const [refill] = rollPassiveOffers(p.passives, 1, others, { banned: p.banned });
+    p.shopOffers = refill ? [...others, refill] : others;
+  }
+  floatText(state, p.x, p.y - 66, "🚫 Banido nesta run!", "#ffb3b3", true);
+  state.events.push({ type: "choice", player: p.idx, text: "banimento" });
+  return true;
 }
 
 export function applyChoice(state: GameState, playerIdx: number, mutationId: string): boolean {
@@ -3054,11 +3688,16 @@ export function materializeChoices(state: GameState) {
     // aparecem uma por vez.
     if (p.away || p.queuedChoices <= 0) continue;
     if (state.pending.some((c) => c.player === p.idx)) continue;
-    const options = rollOptions(p);
+    const options = rollOptions(p, [], state.modifiers.includes("sem-loja"));
     if (options.length === 0) {
       p.queuedChoices = 0; // build no máximo: nada mais pra escolher
       continue;
     }
+    p.pity = options.some((id) =>
+      ["epico", "lendario", "mitico"].includes(powerRarity(id)),
+    )
+      ? 0
+      : p.pity + 1;
     p.queuedChoices -= 1;
     state.pending.push({ player: p.idx, options });
   }
@@ -3091,7 +3730,8 @@ function gainXp(state: GameState, p: Player, amount: number) {
   const diff = DIFFICULTIES[state.difficulty] ?? DIFFICULTIES[0]!;
   const active = Math.max(1, state.players.filter((q) => !q.away).length);
   const gain =
-    (amount * statsFor(p).xpMul * diff.xpMul * coopRewardMul(active)) / active;
+    (amount * statsFor(p).xpMul * diff.xpMul * coopRewardMul(active) *
+      state.waveRewardMul) / active;
   for (const q of state.players) q.xp += gain;
   const ref = state.players[0] ?? p;
   while (ref.xp >= ref.xpNext) {
@@ -3154,10 +3794,10 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
     state.nutrientT = 2.9;
     if (state.gems.length < 80) {
       const living = state.players.filter((p) => !p.down);
-      const anchor = living[Math.floor(Math.random() * living.length)] ?? state.players[0];
+      const anchor = living[Math.floor(rand() * living.length)] ?? state.players[0];
       if (anchor) {
-        const a = Math.random() * Math.PI * 2;
-        const d = 290 + Math.random() * 390;
+        const a = rand() * Math.PI * 2;
+        const d = 290 + rand() * 390;
         let gx = anchor.x + Math.cos(a) * d;
         let gy = anchor.y + Math.sin(a) * d;
         const dc = Math.hypot(gx, gy);
@@ -3165,7 +3805,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
           gx *= (ARENA_R - 50) / dc;
           gy *= (ARENA_R - 50) / dc;
         }
-        const roll = Math.random();
+        const roll = rand();
         const v = state.wave >= 10 && roll < 0.05 ? 3 : roll < 0.17 ? 2 : 1;
         state.gems.push({ x: gx, y: gy, v, vx: 0, vy: 0 });
         burst(state, gx, gy, "#ffc24d", 4, 55);
@@ -3181,10 +3821,10 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
     if (someoneHurt && state.heals.length < 3) {
       state.healT = 42;
       const hurt = state.players.filter((p) => !p.down && p.hp < p.maxHp * 0.75);
-      const anchor = hurt[Math.floor(Math.random() * hurt.length)] ?? state.players[0];
+      const anchor = hurt[Math.floor(rand() * hurt.length)] ?? state.players[0];
       if (anchor) {
-        const a = Math.random() * Math.PI * 2;
-        const d = 240 + Math.random() * 300;
+        const a = rand() * Math.PI * 2;
+        const d = 240 + rand() * 300;
         let hx = anchor.x + Math.cos(a) * d;
         let hy = anchor.y + Math.sin(a) * d;
         const dc = Math.hypot(hx, hy);
@@ -3216,7 +3856,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
     for (const id of Object.keys(p.timers)) {
       p.timers[id] = Math.max(0, (p.timers[id] ?? 0) - dt);
     }
-    if (p.buffT > 0 && Math.random() < dt * 14) {
+    if (p.buffT > 0 && rand() < dt * 14) {
       burst(state, p.x, p.y + stats.radius * 0.6, "#ff7a3c", 2, 70);
     }
     // Pele de Camaleão: periodic invisibility.
@@ -3237,7 +3877,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       const partner = state.players.find((q) => q.idx !== p.idx && !q.down);
       if (partner && dist2(p.x, p.y, partner.x, partner.y) < 120 * 120) {
         p.reviveP += dt / 3;
-        if (Math.random() < 0.4) burst(state, p.x, p.y, "#2ee6a8", 2, 70);
+        if (rand() < 0.4) burst(state, p.x, p.y, "#2ee6a8", 2, 70);
         if (p.reviveP >= 1) {
           p.down = false;
           p.reviveP = 0;
@@ -3249,6 +3889,20 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
         p.reviveP = Math.max(0, p.reviveP - dt / 6);
       }
       continue;
+    }
+
+    // Colônia: amebas perto uma da outra se fortalecem (+8% de dano
+    // via statsFor e um fio de regeneração). Coop que nenhum
+    // concorrente tem: ficar junto vira estratégia, não só revive.
+    p.colonyT = Math.max(0, p.colonyT - dt);
+    if (state.players.length > 1 && !p.down) {
+      const nearPartner = state.players.some(
+        (q) => q.idx !== p.idx && !q.down && dist2(p.x, p.y, q.x, q.y) < 270 * 270,
+      );
+      if (nearPartner) {
+        p.colonyT = 0.6;
+        p.hp = Math.min(p.maxHp, p.hp + 0.32 * dt);
+      }
     }
 
     const mag = Math.hypot(input.x, input.y);
@@ -3295,6 +3949,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
           const a = Math.atan2(e.y - p.y, e.x - p.x);
           damageEnemy(state, e, dps * dt, p, {
             canCrit: false,
+            src: chifre > 0 ? "chifre" : "flagelo",
             knockX: chifre > 0 ? Math.cos(a) * 340 * dt * 8 : undefined,
             knockY: chifre > 0 ? Math.sin(a) * 340 * dt * 8 : undefined,
           });
@@ -3360,6 +4015,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
             damageEnemy(state, e, (16 + garra * 9) * (stats.synergies.some((s) => s.id === "quatrobracos") ? 1.35 : 1), p, {
               knockX: Math.cos(angle) * 260,
               knockY: Math.sin(angle) * 260,
+              src: "garra",
             });
           }
         }
@@ -3482,7 +4138,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
           e.slowMul = Math.min(e.slowMul, 1 - (0.3 + tentaculos * 0.08));
           const dps = (9 + tentaculos * 6) * (zapAura ? 2 : 1);
           damageEnemy(state, e, dps * dt, p, { canCrit: false });
-          if (zapAura && Math.random() < dt * 2.2) {
+          if (zapAura && rand() < dt * 2.2) {
             state.zaps.push({ pts: [{ x: p.x, y: p.y }, { x: e.x, y: e.y }], life: 0.12 });
           }
         }
@@ -3565,10 +4221,10 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
         e.burnT = Math.max(e.burnT, 2.5);
         e.burnDps = Math.max(e.burnDps, 4 + fogo * 3);
         damageEnemy(state, e, (7 + fogo * 5) * dt, p, { canCrit: false, dot: true });
-        if (Math.random() < dt * 5) burst(state, e.x, e.y, "#ff7a3c", 1, 60);
+        if (rand() < dt * 5) burst(state, e.x, e.y, "#ff7a3c", 1, 60);
       }
-      if (Math.random() < dt * 10) {
-        const a = Math.random() * Math.PI * 2;
+      if (rand() < dt * 10) {
+        const a = rand() * Math.PI * 2;
         burst(state, p.x + Math.cos(a) * stats.radius, p.y + Math.sin(a) * stats.radius, "#ffb84d", 1, 55);
       }
     }
@@ -3643,7 +4299,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
           x2: target.x, y2: target.y,
           color: "#ff4d6d", life: 0.06,
         });
-        if (Math.random() < dt * 12) burst(state, target.x, target.y, "#ff4d6d", 2, 90);
+        if (rand() < dt * 12) burst(state, target.x, target.y, "#ff4d6d", 2, 90);
       }
     }
 
@@ -3696,10 +4352,10 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       if (candidates.length > 0) {
         p.timers["chuva"] = Math.max(3.4, 5.8 - chuva * 0.5);
         for (let i = 0; i < 2 + chuva; i++) {
-          const target = candidates[Math.floor(Math.random() * candidates.length)]!;
+          const target = candidates[Math.floor(rand() * candidates.length)]!;
           state.meteors.push({
-            x: target.x + (Math.random() - 0.5) * 70,
-            y: target.y + (Math.random() - 0.5) * 70,
+            x: target.x + (rand() - 0.5) * 70,
+            y: target.y + (rand() - 0.5) * 70,
             t: 0.75 + i * 0.14, total: 0.75 + i * 0.14,
             owner: p.idx, dmg: 22 + chuva * 11, r: 78, from: "player",
           });
@@ -3715,7 +4371,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       const target = nearestEnemy(460 * stats.rangeMul);
       if (target) {
         p.timers["bolha"] = Math.max(1.15, 2.1 - bolha * 0.22);
-        const a = Math.atan2(target.y - p.y, target.x - p.x) + (Math.random() - 0.5) * 0.7;
+        const a = Math.atan2(target.y - p.y, target.x - p.x) + (rand() - 0.5) * 0.7;
         state.projs.push({
           x: p.x, y: p.y - stats.radius * 0.4,
           vx: Math.cos(a) * 210, vy: Math.sin(a) * 210,
@@ -3759,7 +4415,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       if (candidates.length > 0) {
         p.timers["nuvem"] =
           Math.max(1.6, 3.2 - nuvem * 0.34) * (has("tempestadealada") ? 0.6 : 1);
-        const target = candidates[Math.floor(Math.random() * candidates.length)]!;
+        const target = candidates[Math.floor(rand() * candidates.length)]!;
         const cloudX = p.x + Math.sin(state.t * 1.7 + p.idx * 2) * 26;
         const cloudY = p.y - stats.radius - 44;
         state.zaps.push({
@@ -3803,7 +4459,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
         e.poisonT = Math.max(e.poisonT, 1.2);
         e.poisonDps = Math.max(e.poisonDps, pud.dps * 0.35);
         damageEnemy(state, e, pud.dps * dt, owner, { canCrit: false, dot: true });
-        if (Math.random() < dt * 3) burst(state, e.x, e.y, "#7ee83c", 2, 55);
+        if (rand() < dt * 3) burst(state, e.x, e.y, "#7ee83c", 2, 55);
       }
     }
   }
@@ -3819,7 +4475,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
     );
     if (triggered) {
       mine.life = 0;
-      explodeAt(state, mine.x, mine.y, mine.r, mine.dmg, owner, 480, "#ffb3d1");
+      explodeAt(state, mine.x, mine.y, mine.r, mine.dmg, owner, 480, "#ffb3d1", "mina");
       state.shake = Math.max(state.shake, 5);
       state.events.push({ type: "boom", player: owner.idx });
       if (statsFor(owner).synergies.some((s) => s.id === "campominado")) {
@@ -3839,7 +4495,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
     if (met.from === "player") {
       const owner = state.players[met.owner] ?? state.players[0];
       if (!owner) continue;
-      explodeAt(state, met.x, met.y, met.r, met.dmg, owner, 340, "#ff8a5c");
+      explodeAt(state, met.x, met.y, met.r, met.dmg, owner, 340, "#ff8a5c", "chuva");
       state.shake = Math.max(state.shake, 4);
       state.events.push({ type: "boom", player: owner.idx });
       if (statsFor(owner).synergies.some((s) => s.id === "tempestadeperfeita")) {
@@ -3886,7 +4542,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
         canCrit: false,
         dot: true,
       });
-      if (Math.random() < dt * 6) burst(state, target.x, target.y, "#2ee6a8", 2, 80);
+      if (rand() < dt * 6) burst(state, target.x, target.y, "#2ee6a8", 2, 80);
     }
     if (ally.life <= 0) burst(state, ally.x, ally.y, "#2ee6a8", 10, 110);
   }
@@ -3915,7 +4571,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
     if (e.burnT > 0) {
       e.burnT -= dt;
       e.hp -= e.burnDps * dt;
-      if (Math.random() < 0.35) burst(state, e.x, e.y - e.r * 0.6, "#ff7a3c", 1, 55);
+      if (rand() < 0.35) burst(state, e.x, e.y - e.r * 0.6, "#ff7a3c", 1, 55);
       if (e.hp <= 0) {
         const owner = state.players[0];
         if (owner) killEnemy(state, e, owner);
@@ -3926,7 +4582,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
     if (e.poisonT > 0) {
       e.poisonT -= dt;
       e.hp -= e.poisonDps * dt;
-      if (Math.random() < 0.25) burst(state, e.x, e.y - e.r * 0.5, "#7ee83c", 1, 40);
+      if (rand() < 0.25) burst(state, e.x, e.y - e.r * 0.5, "#7ee83c", 1, 40);
       if (e.hp <= 0) {
         const owner = state.players[0];
         if (owner) killEnemy(state, e, owner);
@@ -3994,6 +4650,27 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       speedMul *= 1 + (kiting && d < 560 ? catchUp * 0.5 : catchUp);
     }
 
+    // Afixos de elite que agem durante a luta.
+    if (e.affix === "regenerador" && e.stunT <= 0 && e.hp < e.maxHp) {
+      e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.011 * dt);
+      if (rand() < dt * 5) burst(state, e.x, e.y - e.r * 0.7, "#3ce88a", 1, 45);
+    }
+    if (e.affix === "atirador" && e.stunT <= 0) {
+      e.shootT -= dt;
+      if (e.shootT <= 0 && d < 540) {
+        e.shootT = 3.1 + rand() * 0.8;
+        const baseA = Math.atan2(target.y + target.vy * 0.35 - e.y, target.x + target.vx * 0.35 - e.x);
+        for (const off of [-0.24, 0, 0.24]) {
+          state.projs.push({
+            x: e.x, y: e.y,
+            vx: Math.cos(baseA + off) * 250, vy: Math.sin(baseA + off) * 250,
+            dmg: e.dmg * 0.8, from: "enemy", kind: "esporo", life: 2.3, owner: -1,
+          });
+        }
+        burst(state, e.x, e.y, "#ff5c5c", 7, 90);
+      }
+    }
+
     // ---- enemy abilities (Brotato-style: telegraph, then burst) ----
     e.abilityT -= dt;
     e.telegraphT = Math.max(0, e.telegraphT - dt);
@@ -4010,7 +4687,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       dirY /= m;
       // Dash burst toward where the player is heading (dir já antecipa).
       if (e.abilityT <= 0 && d > 120 && d < 420 && e.stunT <= 0) {
-        e.abilityT = 2.3 + Math.random() * 1.3;
+        e.abilityT = 2.3 + rand() * 1.3;
         e.vx += dirX * 520;
         e.vy += dirY * 520;
         burst(state, e.x, e.y, "#ff4d8d", 5, 80);
@@ -4024,7 +4701,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
           e.telegraphT = 0.38;
         }
         if (e.abilityT <= -0.38) {
-          e.abilityT = 2.4 + Math.random() * 1.4;
+          e.abilityT = 2.4 + rand() * 1.4;
           e.telegraphT = 0;
           e.vx += dirX * 580;
           e.vy += dirY * 580;
@@ -4042,7 +4719,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
         if (e.chargeT <= -0.55) {
           e.vx += dirX * 640;
           e.vy += dirY * 640;
-          e.chargeT = 3 + Math.random() * 1.2;
+          e.chargeT = 3 + rand() * 1.2;
           e.telegraphT = 0;
           burst(state, e.x, e.y, "#c792ff", 8, 100);
         }
@@ -4054,8 +4731,8 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
     if (e.kind === "fungo") {
       // Sheds spore minions while alive.
       if (e.abilityT <= 0 && state.enemies.length < 110) {
-        e.abilityT = 4.5 + Math.random() * 2;
-        spawnEnemy(state, "esporo", e.x + (Math.random() - 0.5) * 70, e.y + (Math.random() - 0.5) * 70);
+        e.abilityT = 4.5 + rand() * 2;
+        spawnEnemy(state, "esporo", e.x + (rand() - 0.5) * 70, e.y + (rand() - 0.5) * 70);
         burst(state, e.x, e.y - e.r * 0.6, "#a8c686", 8, 80);
       }
     }
@@ -4098,7 +4775,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
         // com esporo mais lento e fraco. Depois, vira atiradora de
         // verdade. O tiro antecipa a rota — fugir reto não basta.
         const early = state.wave < 8;
-        e.shootT = early ? 3.7 + Math.random() * 0.9 : 2.7 + Math.random() * 0.8;
+        e.shootT = early ? 3.7 + rand() * 0.9 : 2.7 + rand() * 0.8;
         const shots = state.wave >= 11 ? [-0.22, 0, 0.22] : [0];
         const projSpeed = early ? 232 : 262;
         const flightT = d / projSpeed;
@@ -4121,7 +4798,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       if (e.abilityT <= 0 && d < 300 && e.stunT <= 0) {
         if (e.telegraphT <= 0 && e.abilityT > -0.5) e.telegraphT = 0.5;
         if (e.abilityT <= -0.5) {
-          e.abilityT = 3.2 + Math.random() * 1.2;
+          e.abilityT = 3.2 + rand() * 1.2;
           e.telegraphT = 0;
           state.rings.push({ x: e.x, y: e.y, r: 12, maxR: 128, life: 0.4, color: "#8ad8ff" });
           burst(state, e.x, e.y, "#8ad8ff", 16, 160);
@@ -4147,7 +4824,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       dirX /= m;
       dirY /= m;
       if (e.abilityT <= 0 && d > 90 && d < 320 && e.stunT <= 0) {
-        e.abilityT = 2 + Math.random() * 1.1;
+        e.abilityT = 2 + rand() * 1.1;
         e.vx += dirX * 480;
         e.vy += dirY * 480;
       }
@@ -4164,7 +4841,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       }
       e.shootT -= dt;
       if (e.shootT <= 0 && d < 620 && e.stunT <= 0) {
-        e.shootT = 3.4 + Math.random() * 0.9;
+        e.shootT = 3.4 + rand() * 0.9;
         e.telegraphT = Math.max(e.telegraphT, 0.35);
         state.meteors.push({
           x: target.x + target.vx * 0.35,
@@ -4183,7 +4860,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
           other.shieldT = Math.max(other.shieldT, 0.3);
         }
       }
-      if (Math.random() < dt * 3) burst(state, e.x, e.y - e.r, "#ffe14d", 1, 45);
+      if (rand() < dt * 3) burst(state, e.x, e.y - e.r, "#ffe14d", 1, 45);
     }
     if (e.kind === "fantasma") {
       // Nearly invisible until it is close (rendering fades it out).
@@ -4202,8 +4879,8 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
           p.vx += ((e.x - p.x) / pd) * pull * 3.2;
           p.vy += ((e.y - p.y) / pd) * pull * 3.2;
         }
-        if (Math.random() < dt * 6) {
-          const a = Math.random() * Math.PI * 2;
+        if (rand() < dt * 6) {
+          const a = rand() * Math.PI * 2;
           burst(state, e.x + Math.cos(a) * 120, e.y + Math.sin(a) * 120, "#ff8ad8", 1, 40);
         }
       }
@@ -4217,10 +4894,10 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       if (e.abilityT <= 0 && d > 200 && d < 620 && e.stunT <= 0) {
         if (e.telegraphT <= 0 && e.abilityT > -0.45) e.telegraphT = 0.45;
         if (e.abilityT <= -0.45) {
-          e.abilityT = 3.1 + Math.random() * 1.1;
+          e.abilityT = 3.1 + rand() * 1.1;
           e.telegraphT = 0;
           burst(state, e.x, e.y, "#b8e83c", 14, 130);
-          const a = Math.random() * Math.PI * 2;
+          const a = rand() * Math.PI * 2;
           e.x = target.x + Math.cos(a) * 155;
           e.y = target.y + Math.sin(a) * 155;
           const dc2 = Math.hypot(e.x, e.y);
@@ -4244,7 +4921,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       if (e.abilityT <= 0 && d < 240 && e.stunT <= 0) {
         if (e.telegraphT <= 0 && e.abilityT > -0.5) e.telegraphT = 0.5;
         if (e.abilityT <= -0.5) {
-          e.abilityT = 3.4 + Math.random() * 1.2;
+          e.abilityT = 3.4 + rand() * 1.2;
           e.telegraphT = 0;
           state.rings.push({ x: e.x, y: e.y, r: 14, maxR: 132, life: 0.38, color: "#b8c8d8" });
           burst(state, e.x, e.y, "#d8e8f4", 20, 210);
@@ -4276,7 +4953,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
         speedMul *= 1.12;
       }
       if (e.abilityT <= 0 && d > 120 && d < 340 && e.stunT <= 0) {
-        e.abilityT = 2.4 + Math.random() * 1.2;
+        e.abilityT = 2.4 + rand() * 1.2;
         const towardX = (target.x - e.x) / d;
         const towardY = (target.y - e.y) / d;
         e.vx += towardX * 620;
@@ -4297,7 +4974,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       }
       e.shootT -= dt;
       if (e.shootT <= 0 && d < 520 && e.stunT <= 0) {
-        e.shootT = 3.4 + Math.random() * 0.9;
+        e.shootT = 3.4 + rand() * 0.9;
         // Leque mirado na rota do jogador, não na posição dele.
         const flightT = d / 248;
         const baseA = Math.atan2(
@@ -4322,7 +4999,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
         if (e.chargeT <= -0.62) {
           e.vx += dirX * 740;
           e.vy += dirY * 740;
-          e.chargeT = 3.6 + Math.random() * 1.3;
+          e.chargeT = 3.6 + rand() * 1.3;
           e.telegraphT = 0;
           burst(state, e.x, e.y, "#3ce88a", 12, 130);
           state.shake = Math.max(state.shake, 4);
@@ -4349,7 +5026,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
             life: 3.4, maxLife: 3.4, dps: e.dmg * 0.85, owner: -1, kind: "fogo",
           });
         }
-        if (Math.random() < 0.6) burst(state, e.x, e.y, "#ff7a3c", 3, 70);
+        if (rand() < 0.6) burst(state, e.x, e.y, "#ff7a3c", 3, 70);
       }
     }
     if (e.kind === "espectro") {
@@ -4358,10 +5035,10 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       if (e.abilityT <= 0 && d > 180 && d < 640 && e.stunT <= 0) {
         if (e.telegraphT <= 0 && e.abilityT > -0.42) e.telegraphT = 0.42;
         if (e.abilityT <= -0.42) {
-          e.abilityT = 3 + Math.random() * 1.1;
+          e.abilityT = 3 + rand() * 1.1;
           e.telegraphT = 0;
           burst(state, e.x, e.y, "#c8b8ff", 16, 140);
-          const a = Math.random() * Math.PI * 2;
+          const a = rand() * Math.PI * 2;
           e.x = target.x + Math.cos(a) * 128;
           e.y = target.y + Math.sin(a) * 128;
           const dc2 = Math.hypot(e.x, e.y);
@@ -4394,12 +5071,12 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
         }
       }
       if (e.abilityT <= 0 && d < 640 && e.stunT <= 0) {
-        e.abilityT = 4.3 + Math.random() * 1.1;
+        e.abilityT = 4.3 + rand() * 1.1;
         e.telegraphT = Math.max(e.telegraphT, 0.4);
         for (let i = 0; i < 2; i++) {
           state.meteors.push({
-            x: target.x + target.vx * 0.32 + (Math.random() - 0.5) * 150,
-            y: target.y + target.vy * 0.32 + (Math.random() - 0.5) * 150,
+            x: target.x + target.vx * 0.32 + (rand() - 0.5) * 150,
+            y: target.y + target.vy * 0.32 + (rand() - 0.5) * 150,
             t: 0.95, total: 0.95,
             owner: -1, dmg: e.dmg * 1.35, r: 98, from: "enemy",
           });
@@ -4437,8 +5114,8 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       }
       e.shootT -= dt;
       if (e.shootT <= 0 && d < 430 && e.stunT <= 0) {
-        e.shootT = 4.7 + Math.random() * 1.1;
-        const off = Math.random() * Math.PI * 2;
+        e.shootT = 4.7 + rand() * 1.1;
+        const off = rand() * Math.PI * 2;
         for (let i = 0; i < 8; i++) {
           const a = off + (i / 8) * Math.PI * 2;
           state.projs.push({
@@ -4463,12 +5140,12 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
         if (filhotesVivos < capFilhotes && state.enemies.length < 105) {
           const n = e.elite ? 3 : 2;
           for (let i = 0; i < n; i++) {
-            const roll = Math.random();
+            const roll = rand();
             const kind: EnemyKind =
               state.wave >= 10 && roll < 0.22 ? "esporo"
               : state.wave >= 12 && roll < 0.36 ? "sanguessuga"
               : roll < 0.62 ? "bacteria" : "virus";
-            const a = Math.random() * Math.PI * 2;
+            const a = rand() * Math.PI * 2;
             spawnEnemy(state, kind, e.x + Math.cos(a) * (e.r + 16), e.y + Math.sin(a) * (e.r + 16));
             const child = state.enemies[state.enemies.length - 1];
             if (child) {
@@ -4529,7 +5206,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
         e.telegraphT = Math.max(e.telegraphT, 0.12); // para e mira
       }
       if (e.shootT <= 0 && d < 580 && e.stunT <= 0) {
-        e.shootT = 2.6 + Math.random() * 0.7;
+        e.shootT = 2.6 + rand() * 0.7;
         const projSpeed = 302;
         const flightT = d / projSpeed;
         const aimA = Math.atan2(
@@ -4596,7 +5273,31 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       // Four bosses, four fights. gen: 0 Macrófago, 1 Leviatã,
       // 2 Matriarca dos Esporos, 3 Devorador Primordial.
       const hpFrac = e.hp / Math.max(1, e.maxHp);
-      const enraged = e.gen === 3 && hpFrac < 0.33;
+      const enraged = hpFrac < 0.25;
+      // Fase nova aos 50% pra todo chefão: padrão muda, não é só HP.
+      if ((e.gen === 0 || e.gen === 1) && e.phase === 0 && hpFrac < 0.5) {
+        e.phase = 1;
+        const def = BOSSES[e.gen] ?? BOSSES[0]!;
+        floatText(state, e.x, e.y - e.r - 34, `⚠ ${def.name.toUpperCase()} MUDOU O PADRÃO!`, def.color, true);
+        state.events.push({ type: "boss", text: `${def.name} mudou o padrão: pancadas marcadas no chão e reforços!` });
+        state.shake = Math.max(state.shake, 9);
+        state.rings.push({ x: e.x, y: e.y, r: 20, maxR: e.r * 2.8, life: 0.55, color: def.color });
+        if (state.enemies.length < 70) {
+          spawnEnemy(state, e.gen === 1 ? "hidra" : "virus", e.x - 170, e.y + 40);
+          spawnEnemy(state, e.gen === 1 ? "fantasma" : "bacteria", e.x + 170, e.y + 40);
+        }
+      }
+      if (enraged && e.phase < 3 && e.gen !== 2) {
+        // Último quarto de vida: todo chefão acelera o padrão.
+        if (e.phase === 2 || e.gen !== 3) {
+          const wasPhase = e.phase;
+          e.phase = 3;
+          if (wasPhase < 3 && hpFrac > 0.2) {
+            floatText(state, e.x, e.y - e.r - 34, "🔥 ÚLTIMA FÚRIA! 🔥", "#ff3c3c", true);
+            state.shake = Math.max(state.shake, 10);
+          }
+        }
+      }
       if (e.gen === 3 && e.phase === 0 && hpFrac < 0.66) {
         e.phase = 1;
         floatText(state, e.x, e.y - e.r - 30, "ELE ESTÁ FICANDO BRAVO!", "#ff8a5c", true);
@@ -4606,13 +5307,13 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
           spawnEnemy(state, "nk", e.x + 160, e.y);
         }
       }
-      if (enraged && e.phase === 1) {
+      if (e.gen === 3 && hpFrac < 0.33 && e.phase === 1) {
         e.phase = 2;
         floatText(state, e.x, e.y - e.r - 30, "🔥 ENFURECIDO! 🔥", "#ff3c3c", true);
         state.shake = Math.max(state.shake, 12);
         burst(state, e.x, e.y, "#ff3c3c", 50, 240);
       }
-      if (enraged) speedMul *= 1.5;
+      if (enraged) speedMul *= e.gen === 3 ? 1.5 : 1.28;
       if (e.gen === 2) speedMul *= 0.85; // the Matriarch barely moves
 
       // Matriarch sheds fungus guards at HP thresholds.
@@ -4626,13 +5327,13 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
             spawnEnemy(state, "fungo", e.x - 190, e.y + 60);
             spawnEnemy(state, "fungo", e.x + 190, e.y + 60);
             for (let i = 0; i < 4; i++) {
-              spawnEnemy(state, "esporo", e.x + (Math.random() - 0.5) * 240, e.y + (Math.random() - 0.5) * 240);
+              spawnEnemy(state, "esporo", e.x + (rand() - 0.5) * 240, e.y + (rand() - 0.5) * 240);
             }
           }
         }
         // Constant spore shedding.
-        if (Math.random() < dt * 0.55 && state.enemies.length < 80) {
-          spawnEnemy(state, "esporo", e.x + (Math.random() - 0.5) * 160, e.y + (Math.random() - 0.5) * 160);
+        if (rand() < dt * 0.55 && state.enemies.length < 80) {
+          spawnEnemy(state, "esporo", e.x + (rand() - 0.5) * 160, e.y + (rand() - 0.5) * 160);
           burst(state, e.x, e.y - e.r * 0.7, "#a8e83c", 6, 90);
         }
       }
@@ -4642,10 +5343,10 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       if (e.gen !== 2 && e.chargeT <= 0 && d > 210 && e.stunT <= 0) {
         if (e.telegraphT <= 0 && e.chargeT > -0.7) e.telegraphT = 0.7;
         if (e.chargeT <= -0.7) {
-          const power = enraged ? 820 : 680;
+          const power = enraged ? 800 : 680;
           e.vx += dirX * power;
           e.vy += dirY * power;
-          e.chargeT = enraged ? 2.6 : e.gen === 1 ? 3.8 : 4.4;
+          e.chargeT = (enraged ? 2.7 : e.gen === 1 ? 3.8 : 4.4) * (hpFrac < 0.5 ? 0.85 : 1);
           e.telegraphT = 0;
           state.shake = Math.max(state.shake, 7);
         }
@@ -4659,16 +5360,16 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       if (e.shootT <= 0 && state.enemies.length < 75) {
         e.shootT = e.gen === 2 ? 7.2 : 6.4;
         if (e.gen === 1) {
-          spawnEnemy(state, "hidra", e.x + (Math.random() - 0.5) * 220, e.y + (Math.random() - 0.5) * 220);
-          spawnEnemy(state, "fantasma", e.x + (Math.random() - 0.5) * 220, e.y + (Math.random() - 0.5) * 220);
+          spawnEnemy(state, "hidra", e.x + (rand() - 0.5) * 220, e.y + (rand() - 0.5) * 220);
+          spawnEnemy(state, "fantasma", e.x + (rand() - 0.5) * 220, e.y + (rand() - 0.5) * 220);
         } else if (e.gen === 2) {
           // Spore bombs rain on the players' feet.
           for (const p of state.players) {
             if (p.down) continue;
             for (let i = 0; i < 2; i++) {
               state.meteors.push({
-                x: p.x + p.vx * 0.4 + (Math.random() - 0.5) * 190,
-                y: p.y + p.vy * 0.4 + (Math.random() - 0.5) * 190,
+                x: p.x + p.vx * 0.4 + (rand() - 0.5) * 190,
+                y: p.y + p.vy * 0.4 + (rand() - 0.5) * 190,
                 t: 1.05, total: 1.05,
                 owner: -1, dmg: e.dmg * 1.25, r: 104, from: "enemy",
               });
@@ -4680,12 +5381,27 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
             ? ["bacteriofago", "sanguessuga", "virus"]
             : ["nk", "virus", "virus"];
           for (const k of kinds) {
-            spawnEnemy(state, k, e.x + (Math.random() - 0.5) * 240, e.y + (Math.random() - 0.5) * 240);
+            spawnEnemy(state, k, e.x + (rand() - 0.5) * 240, e.y + (rand() - 0.5) * 240);
           }
         } else {
           for (let i = 0; i < 3; i++) {
-            spawnEnemy(state, Math.random() < 0.5 ? "virus" : "bacteria", e.x + (Math.random() - 0.5) * 190, e.y + (Math.random() - 0.5) * 190);
+            spawnEnemy(state, rand() < 0.5 ? "virus" : "bacteria", e.x + (rand() - 0.5) * 190, e.y + (rand() - 0.5) * 190);
           }
+        }
+        // Pancada telegrafada: marcas vermelhas no chão antes do golpe
+        // (gen 0/3 sempre; Leviatã entra na fase nova). Sair da marca
+        // é a decisão — não é dano inevitável.
+        if (e.gen === 0 || e.gen === 3 || (e.gen === 1 && e.phase >= 1)) {
+          for (const pl of state.players) {
+            if (pl.down) continue;
+            state.meteors.push({
+              x: pl.x + pl.vx * 0.42,
+              y: pl.y + pl.vy * 0.42,
+              t: 1.0, total: 1.0,
+              owner: -1, dmg: e.dmg * 1.3, r: 112, from: "enemy",
+            });
+          }
+          e.telegraphT = Math.max(e.telegraphT, 0.45);
         }
       }
 
@@ -4693,9 +5409,10 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       // slow dense ring (Matriarca), everything at once (Devorador).
       if (e.abilityT <= 0) {
         e.abilityT =
-          e.gen === 1 ? 6.8 : e.gen === 2 ? 6.8 : enraged ? 4 : e.gen === 3 ? 5.6 : 7.6;
+          (e.gen === 1 ? 6.8 : e.gen === 2 ? 6.8 : enraged ? 4 : e.gen === 3 ? 5.6 : 7.6) *
+          (hpFrac < 0.5 ? 0.82 : 1);
         const n = 10 + Math.floor(state.wave / 2) + (enraged ? 6 : 0);
-        const off = Math.random() * Math.PI * 2;
+        const off = rand() * Math.PI * 2;
         const def = BOSSES[e.gen] ?? BOSSES[0]!;
         for (let i = 0; i < n; i++) {
           const a = off + (i / n) * Math.PI * 2;
@@ -4740,7 +5457,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       const furiaColosso =
         p.buffT > 0 && stats.synergies.some((x) => x.id === "furiagigante") ? 2 : 1;
       const absorbDps = (15 + boca * 8 + gigante * 5) * furiaColosso;
-      damageEnemy(state, e, absorbDps * dt, p, { canCrit: false, dot: true });
+      damageEnemy(state, e, absorbDps * dt, p, { canCrit: false, dot: true, src: "boca" });
       if (boca > 0) {
         const mul =
           (stats.synergies.some((x) => x.id === "vampiro") ? 1.35 : 1) *
@@ -4750,7 +5467,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       // Sanguessuga latched on: drains you and heals itself.
       if (e.kind === "sanguessuga" && p.dashT <= 0) {
         e.hp = Math.min(e.maxHp, e.hp + 7 * dt);
-        if (Math.random() < dt * 4) burst(state, e.x, e.y, "#ff4d6d", 1, 50);
+        if (rand() < dt * 4) burst(state, e.x, e.y, "#ff4d6d", 1, 50);
       }
       if (stats.synergies.some((s) => s.id === "fortaleza")) {
         e.slowT = Math.max(e.slowT, 0.4);
@@ -4781,6 +5498,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
         if (espinhos > 0 && e.hp > 0) {
           const tox = stats.synergies.some((s) => s.id === "toxinas");
           damageEnemy(state, e, 9 + espinhos * 8, p, {
+            src: "espinhos",
             knockX: -Math.cos(ka) * 320,
             knockY: -Math.sin(ka) * 320,
             poisonMul: tox ? 2 : 1,
@@ -4863,14 +5581,14 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
         if (pr.kind === "bumerangue") {
           if (pr.hits?.has(e)) continue;
           pr.hits?.add(e);
-          if (owner) damageEnemy(state, e, pr.dmg, owner);
+          if (owner) damageEnemy(state, e, pr.dmg, owner, { src: "bumerangue" });
           burst(state, pr.x, pr.y, "#f2d38a", 6, 110);
           continue;
         }
         if (pr.kind === "bolha") {
           if (owner) {
             const bolhaLvl = owner.muts["bolha"] ?? 1;
-            explodeAt(state, pr.x, pr.y, 62 + bolhaLvl * 6, pr.dmg, owner, 260, "#8ad8ff");
+            explodeAt(state, pr.x, pr.y, 62 + bolhaLvl * 6, pr.dmg, owner, 260, "#8ad8ff", "bolha");
             if (statsFor(owner).synergies.some((s) => s.id === "bolhasprotetoras")) {
               owner.shieldHp = Math.min(70, owner.shieldHp + 6);
               owner.shieldT = Math.max(owner.shieldT, 2.2);
@@ -4879,7 +5597,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
           pr.life = 0;
           break;
         }
-        if (owner) damageEnemy(state, e, pr.dmg, owner);
+        if (owner) damageEnemy(state, e, pr.dmg, owner, { src: "acido" });
         burst(state, pr.x, pr.y, "#d8e83c", 7, 110);
         pr.life = 0;
         break;
@@ -4923,7 +5641,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       g.v = -g.v; // mark collected (negative), value kept for xp
       let amount = -g.v;
       const sorte = nearest.muts["sorte"] ?? 0;
-      if (sorte > 0 && Math.random() < sorte * 0.035) {
+      if (sorte > 0 && rand() < sorte * 0.035) {
         amount *= 2;
         floatText(state, nearest.x, nearest.y - stats.radius - 16, "DNA em dobro! 🍀", "#ffc24d");
       }
@@ -5022,6 +5740,9 @@ export function serialize(state: GameState): string {
     waveLeft: remainingInWave(state),
     waveBudget: state.waveBudget,
     awaitingChoice: state.awaitingChoice,
+    totalWaves: state.totalWaves,
+    modifiers: state.modifiers,
+    pendingEvents: state.pendingEvents,
     boss: boss ? [r0(boss.hp), r0(boss.maxHp), boss.gen] : null,
     players: state.players.map((p) => [
       r0(p.x), r0(p.y), r0(p.hp), r0(p.maxHp), p.level, r1(p.xp), p.xpNext,
@@ -5039,11 +5760,24 @@ export function serialize(state: GameState): string {
       // Velocity lets the guest extrapolate between snapshots instead of
       // chasing a stale position (the old guest view moved in steps).
       r0(p.vx), r0(p.vy),
+      // Mega atualização: anti-RNG, mods, cepa e dano por poder.
+      {
+        banned: p.banned,
+        rerolls: p.choiceRerollsUsed,
+        bans: p.bansUsed,
+        pity: p.pity,
+        shopPity: p.shopPity,
+        mods: p.mods,
+        strain: p.strain,
+        dmg: p.dmgByPower,
+        queued: p.queuedChoices,
+        hunt: p.hunt,
+      },
     ]),
     puddles: state.puddles.map((pud) => [r0(pud.x), r0(pud.y), r0(pud.r), r1(pud.life / pud.maxLife), pud.kind === "fogo" ? 1 : 0]),
     enemies: state.enemies
       .filter((e) => e.hp > 0)
-      .map((e) => [ENEMY_KINDS.indexOf(e.kind), r0(e.x), r0(e.y), r0(e.hp), r0(e.maxHp), r0(e.r), e.poisonT > 0 ? 1 : 0, e.flashT > 0 ? 1 : 0, e.telegraphT > 0 ? 1 : 0, e.shieldT > 0 ? 1 : 0, e.gen, e.burnT > 0 ? 1 : 0, e.stunT > 0.05 ? 1 : 0, e.elite ? 1 : 0, r0(e.vx), r0(e.vy), e.id ?? 0]),
+      .map((e) => [ENEMY_KINDS.indexOf(e.kind), r0(e.x), r0(e.y), r0(e.hp), r0(e.maxHp), r0(e.r), e.poisonT > 0 ? 1 : 0, e.flashT > 0 ? 1 : 0, e.telegraphT > 0 ? 1 : 0, e.shieldT > 0 ? 1 : 0, e.gen, e.burnT > 0 ? 1 : 0, e.stunT > 0.05 ? 1 : 0, e.elite ? 1 : 0, r0(e.vx), r0(e.vy), e.id ?? 0, e.affix ? ELITE_AFFIXES.findIndex((a) => a.id === e.affix) : -1]),
     gems: state.gems.map((g) => [r0(g.x), r0(g.y), g.v]),
     heals: state.heals.map((hd) => [r0(hd.x), r0(hd.y), r0(hd.life)]),
     projs: state.projs.map((pr) => [
@@ -5064,16 +5798,30 @@ export function serialize(state: GameState): string {
   });
 }
 
+interface PlayerExtra {
+  banned?: string[];
+  rerolls?: number;
+  bans?: number;
+  pity?: number;
+  shopPity?: number;
+  mods?: RunMods;
+  strain?: number;
+  dmg?: Record<string, number>;
+  queued?: number;
+  hunt?: Record<string, number>;
+}
+
 export function deserialize(json: string, into: GameState): GameEvent[] {
   let data: {
     t: number; kills: number; bosses: number; over: boolean;
     difficulty: number; map: number; victory: boolean;
     wave?: number; wavePhase?: GameState["wavePhase"];
     waveLeft?: number; waveBudget?: number; awaitingChoice?: boolean;
+    totalWaves?: number; modifiers?: string[]; pendingEvents?: PendingEvent[];
     boss: [number, number, number?] | null;
-    players: [number, number, number, number, number, number, number, number, number, number, Record<string, number>, string, number, Record<string, number>, Record<string, number>, number, number, number, number, string | null, number?, Record<string, number>?, number?, (Record<string, number> | null)?, string[]?, number?, number?, number?][];
+    players: [number, number, number, number, number, number, number, number, number, number, Record<string, number>, string, number, Record<string, number>, Record<string, number>, number, number, number, number, string | null, number?, Record<string, number>?, number?, (Record<string, number> | null)?, string[]?, number?, number?, number?, PlayerExtra?][];
     puddles: [number, number, number, number, number?][];
-    enemies: [number, number, number, number, number, number, number, number, number, number?, number?, number?, number?, number?, number?, number?, number?][];
+    enemies: [number, number, number, number, number, number, number, number, number, number?, number?, number?, number?, number?, number?, number?, number?, number?][];
     gems: [number, number, number][];
     heals: [number, number, number][];
     projs: [number, number, number, number?, number?][];
@@ -5102,6 +5850,9 @@ export function deserialize(json: string, into: GameState): GameEvent[] {
   // waveSpawned is host-only; the guest HUD reads waveLeft from here.
   into.waveSpawned = Math.max(0, (data.waveBudget ?? 0) - Math.max(0, (data.waveLeft ?? 0) - data.enemies.length));
   into.awaitingChoice = Boolean(data.awaitingChoice);
+  into.totalWaves = data.totalWaves === 10 ? 10 : TOTAL_WAVES;
+  into.modifiers = (data.modifiers ?? []).filter((id) => MODIFIER_BY_ID.has(id));
+  into.pendingEvents = data.pendingEvents ?? [];
   into.bossActive = data.boss !== null;
   into.pending = data.pending ?? [];
   into.players = data.players.map((arr, i) => {
@@ -5126,6 +5877,19 @@ export function deserialize(json: string, into: GameState): GameEvent[] {
     p.shopRerolls = arr[25] ?? 0;
     p.vx = arr[26] ?? 0;
     p.vy = arr[27] ?? 0;
+    const extra = arr[28];
+    if (extra) {
+      p.banned = extra.banned ?? [];
+      p.choiceRerollsUsed = extra.rerolls ?? 0;
+      p.bansUsed = extra.bans ?? 0;
+      p.pity = extra.pity ?? 0;
+      p.shopPity = extra.shopPity ?? 0;
+      p.mods = { ...freshMods(), ...(extra.mods ?? {}) };
+      p.strain = extra.strain ?? 0;
+      p.dmgByPower = extra.dmg ?? {};
+      p.queuedChoices = extra.queued ?? p.queuedChoices;
+      p.hunt = extra.hunt ?? {};
+    }
     return p;
   });
   into.enemies = data.enemies.map((arr) => {
@@ -5137,7 +5901,9 @@ export function deserialize(json: string, into: GameState): GameEvent[] {
       touchCd: 0, poisonT: arr[6] ? 1 : 0, poisonDps: 0,
       burnT: arr[11] ? 1 : 0, burnDps: 0,
       shieldT: arr[9] ? 0.3 : 0, gen: arr[10] ?? 0,
-      elite: arr[13] === 1, phase: 0,
+      elite: arr[13] === 1,
+      affix: arr[17] !== undefined && arr[17] >= 0 ? (ELITE_AFFIXES[arr[17]]?.id ?? null) : null,
+      phase: 0,
       slowT: 0, slowMul: 0.45, stunT: arr[12] ? 0.4 : 0,
       shootT: 0, chargeT: 0, abilityT: 0, telegraphT: arr[8] ? 0.3 : 0, wob: arr[1] * 0.01, flashT: arr[7] ? 0.09 : 0,
     };

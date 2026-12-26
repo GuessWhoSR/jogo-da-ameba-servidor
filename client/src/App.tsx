@@ -18,16 +18,22 @@ import {
   LOCKED_BY,
   MAPS,
   MAP_POOLS,
+  MODIFIERS,
   MUTATIONS,
   MUTATION_BY_ID,
   PASSIVES,
   PASSIVE_BY_ID,
+  PETRI_EVENT_BY_ID,
   POWER_RARITIES,
   RARITIES,
   SKINS,
+  STRAINS,
   SYNERGIES,
   TOTAL_WAVES,
-  isBossWave, passivePrice, passiveSellValue, rerollPrice, rerollShop,
+  FREE_CHOICE_REROLLS, MAX_BANS, PITY_LIMIT, SHOP_PITY_LIMIT,
+  banPower, choiceRerollPrice, chooseEvent, deserialize as deserializeGame,
+  isBossWave, passivePrice, passiveSellValue, rerollChoice, rerollPrice, rerollShop,
+  seedForDay, skipEvent,
   potionPrice, powerRarityDef,
   skinUnlocked,
   unlockedPowerIds,
@@ -54,7 +60,7 @@ import {
   type PowerRarity,
   type Rarity
 } from "./game";
-import { drawScene } from "./render";
+import { drawScene, setRenderOptions } from "./render";
 import { isOffensiveName, OFFENSIVE_NAME_MESSAGE } from "./nameFilter";
 import {
   RelayClient,
@@ -124,6 +130,170 @@ const MENU_TABS: { id: MenuTab; icon: string; label: string; color: string }[] =
   { id: "progresso", icon: "📱", label: "Progresso", color: "#2ee6a8" },
   { id: "ajuda", icon: "❓", label: "Ajuda", color: "#e6fff5" },
 ];
+
+// ---- desafio diário + missões do dia ----
+// Mesma seed pra todo mundo no dia (placa, eventos e ofertas iguais),
+// mutador rotativo e 3 missões curtas que pagam essência uma vez/dia.
+function todayKey(): string {
+  const now = new Date();
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const dd = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${mm}-${dd}`;
+}
+function dailyModifier(day: string): string {
+  const ids = MODIFIERS.map((m) => m.id);
+  return ids[seedForDay(day) % ids.length] ?? "vidro";
+}
+interface DailyMission {
+  id: string;
+  icon: string;
+  text: string;
+  check: (r: { wave: number; kills: number; bosses: number; level: number; victory: boolean }) => boolean;
+}
+const MISSION_POOL: DailyMission[] = [
+  { id: "horda8", icon: "🌊", text: "Chegue à horda 8 numa partida", check: (r) => r.wave >= 8 },
+  { id: "horda12", icon: "🌊", text: "Chegue à horda 12 numa partida", check: (r) => r.wave >= 12 },
+  { id: "chefao", icon: "👹", text: "Absorva 1 chefão", check: (r) => r.bosses >= 1 },
+  { id: "chefao2", icon: "👹", text: "Absorva 2 chefões numa partida", check: (r) => r.bosses >= 2 },
+  { id: "kills300", icon: "🦠", text: "Absorva 300 bichos numa partida", check: (r) => r.kills >= 300 },
+  { id: "kills600", icon: "🦠", text: "Absorva 600 bichos numa partida", check: (r) => r.kills >= 600 },
+  { id: "nivel10", icon: "🧬", text: "Chegue ao nível 10 numa partida", check: (r) => r.level >= 10 },
+  { id: "nivel16", icon: "🧬", text: "Chegue ao nível 16 numa partida", check: (r) => r.level >= 16 },
+  { id: "vitoria", icon: "🏆", text: "Feche uma partida (vitória)", check: (r) => r.victory },
+];
+function missionsForDay(day: string): DailyMission[] {
+  const seed = seedForDay(`missoes-${day}`);
+  const bag = [...MISSION_POOL];
+  const picks: DailyMission[] = [];
+  let state = seed;
+  while (picks.length < 3 && bag.length > 0) {
+    state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+    const idx = state % bag.length;
+    const [pick] = bag.splice(idx, 1);
+    if (pick) picks.push(pick);
+  }
+  return picks;
+}
+
+export interface GameOptions {
+  fxOpacity: number;
+  damageNumbers: boolean;
+  damageSize: number;
+  reduceFlash: boolean;
+  qualityMode: number; // 0 automática, 1 alta, 2 média, 3 baixa
+}
+const DEFAULT_OPTIONS: GameOptions = {
+  fxOpacity: 85,
+  damageNumbers: true,
+  damageSize: 100,
+  reduceFlash: false,
+  qualityMode: 0,
+};
+
+function OptionsPanel({
+  options,
+  onChange,
+}: {
+  options: GameOptions;
+  onChange: (patch: Partial<GameOptions>) => void;
+}) {
+  const toggle = (
+    label: string,
+    desc: string,
+    value: boolean,
+    apply: (v: boolean) => void,
+  ) => (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={value}
+      aria-label={`${label}: ${desc}`}
+      onClick={() => apply(!value)}
+      className="flex w-full items-center gap-3 rounded-2xl bg-black/30 px-4 py-3 text-left active:scale-[0.99]"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block font-black">{label}</span>
+        <span className="block text-xs font-bold text-white/60">{desc}</span>
+      </span>
+      <span
+        className={`shrink-0 rounded-full px-3 py-1 text-sm font-black ${
+          value ? "bg-[#2ee6a8] text-[#03251b]" : "bg-white/12 text-white/60"
+        }`}
+      >
+        {value ? "Ligado" : "Desligado"}
+      </span>
+    </button>
+  );
+  return (
+    <div className="space-y-2">
+      <label className="block rounded-2xl bg-black/30 px-4 py-3">
+        <span className="flex items-center justify-between font-black">
+          <span>✨ Opacidade dos efeitos</span>
+          <span className="text-[#2ee6a8]">{options.fxOpacity}%</span>
+        </span>
+        <span className="block text-xs font-bold text-white/60">
+          Efeito mais transparente = perigo mais visível no meio do caos.
+        </span>
+        <input
+          type="range"
+          min={25}
+          max={100}
+          step={5}
+          value={options.fxOpacity}
+          aria-label="Opacidade dos efeitos"
+          onChange={(e) => onChange({ fxOpacity: Number(e.target.value) })}
+          className="mt-2 w-full accent-[#2ee6a8]"
+        />
+      </label>
+      {toggle("🔢 Números de dano", "Mostra o dano dos seus golpes flutuando.", options.damageNumbers, (v) =>
+        onChange({ damageNumbers: v }),
+      )}
+      <label className="block rounded-2xl bg-black/30 px-4 py-3">
+        <span className="flex items-center justify-between font-black">
+          <span>🔠 Tamanho dos números</span>
+          <span className="text-[#2ee6a8]">{options.damageSize}%</span>
+        </span>
+        <input
+          type="range"
+          min={70}
+          max={160}
+          step={10}
+          value={options.damageSize}
+          aria-label="Tamanho dos números de dano"
+          onChange={(e) => onChange({ damageSize: Number(e.target.value) })}
+          className="mt-2 w-full accent-[#2ee6a8]"
+        />
+      </label>
+      {toggle("🌙 Reduzir flash", "Menos tremida, menos brilho e menos piscada na tela.", options.reduceFlash, (v) =>
+        onChange({ reduceFlash: v }),
+      )}
+      <div className="rounded-2xl bg-black/30 px-4 py-3">
+        <p className="font-black">📱 Qualidade gráfica</p>
+        <p className="text-xs font-bold text-white/60">
+          Automática mede o FPS e alivia partículas/entidades se o aparelho sofrer — sem mudar a dificuldade.
+        </p>
+        <div className="mt-2 grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="Qualidade gráfica">
+          {["Automática", "Alta", "Média", "Baixa"].map((label, i) => (
+            <button
+              key={label}
+              type="button"
+              role="radio"
+              aria-checked={options.qualityMode === i}
+              onClick={() => onChange({ qualityMode: i })}
+              className={`rounded-full border-2 px-2 py-2 text-sm font-black active:scale-95 ${
+                options.qualityMode === i
+                  ? "border-[#2ee6a8] bg-[#2ee6a8]/18 text-[#a8ffd9]"
+                  : "border-white/16 bg-black/28 text-white/75"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 // Fundo da tela inicial: arte "fundo do mar microscópico" (retrato no
 // celular, paisagem no PC) com raios de luz balançando e bolhinhas
@@ -391,6 +561,11 @@ interface GuestWireInput {
   rerollSeq?: number;
   ready?: boolean;
   readySeq?: number;
+  choiceRerollSeq?: number;
+  banId?: string;
+  banSeq?: number;
+  eventId?: string;
+  eventSeq?: number;
 }
 
 // Session identity only: nothing is stored in the browser, so the public
@@ -551,6 +726,14 @@ interface Hud {
   pendingPartner: boolean;
   over: boolean;
   stats: HudStats;
+  totalWaves: number;
+  modifiers: string[];
+  pendingEvent: { kind: "petri" | "rumo"; options: string[] } | null;
+  choiceRerollsUsed: number;
+  bansUsed: number;
+  pity: number;
+  shopPity: number;
+  dmgByPower: Record<string, number>;
 }
 
 const EMPTY_HUD: Hud = {
@@ -561,6 +744,8 @@ const EMPTY_HUD: Hud = {
   shopOffers: [], shopRerolls: 0,
   readyMine: false, difficulty: 0, map: 0, coins: 0, victory: false, skin: 0,
   partners: [], pendingMine: null, pendingPartner: false, over: false,
+  totalWaves: TOTAL_WAVES, modifiers: [], pendingEvent: null,
+  choiceRerollsUsed: 0, bansUsed: 0, pity: 0, shopPity: 0, dmgByPower: {},
   stats: {
     dmgMul: 1, speed: 218, armor: 0, crit: 0.04, critMul: 2, regen: 0, lifesteal: 0,
     magnet: 118, xpMul: 1, rangeMul: 1, dodge: 0, dashCdMax: 2.3,
@@ -624,6 +809,8 @@ function BuildPanel({
   onClose,
   onLeave,
   onSellPassive,
+  options,
+  onOptions,
 }: {
   hud: Hud;
   synergies: ReturnType<typeof activeSynergies>;
@@ -631,6 +818,8 @@ function BuildPanel({
   onClose: () => void;
   onLeave: () => void;
   onSellPassive: (id: string) => void;
+  options: GameOptions;
+  onOptions: (patch: Partial<GameOptions>) => void;
 }) {
   const powers: BuildEntry[] = [
     ...MUTATIONS.filter((d) => (hud.muts[d.id] ?? 0) > 0).map((d) => {
@@ -741,7 +930,7 @@ function BuildPanel({
             <h2 className="text-2xl font-black">{guest ? "Sua build" : "Pausado"}</h2>
             <p className="text-sm font-bold text-white/70">
               Nv {hud.level} · 🌊 Horda {hud.wave}
-              {hud.wave > TOTAL_WAVES ? " ∞" : `/${TOTAL_WAVES}`} ·{" "}
+              {hud.wave > hud.totalWaves ? " ∞" : `/${hud.totalWaves}`} ·{" "}
               {formatTime(hud.t)} · {hud.kills} absorvidos
             </p>
             <p className="text-[13px] font-bold text-[#8fc7b8]">
@@ -869,6 +1058,13 @@ function BuildPanel({
           </ul>
         )}
 
+        <h3 className="mt-6 text-lg font-black text-[#38c8ff]">
+          ⚙️ Clareza e performance
+        </h3>
+        <div className="mt-2">
+          <OptionsPanel options={options} onChange={onOptions} />
+        </div>
+
         <div className="mt-7 flex flex-col gap-2.5 pb-6">
           <button
             type="button"
@@ -949,9 +1145,18 @@ export function App() {
   const [shopFilter, setShopFilter] = useState<Rarity | "todos">("todos");
   const [shopMsg, setShopMsg] = useState("");
   const [rankSort, setRankSort] = useState<"wave" | "seconds" | "kills" | "level" | "bosses">("wave");
-  const [rankMode, setRankMode] = useState<"all" | "solo" | "coop">("all");
+  const [rankMode, setRankMode] = useState<"all" | "solo" | "coop" | "daily">("all");
   const [arenaHud, setArenaHud] = useState<ArenaHud>(EMPTY_ARENA_HUD);
   const [showCompendium, setShowCompendium] = useState(false);
+  // Mega atualização: opções de clareza, cepa, run curta, desafios,
+  // velocidade solo e qualidade automática.
+  const [options, setOptions] = useState<GameOptions>(DEFAULT_OPTIONS);
+  const [strain, setStrain] = useState(0);
+  const [shortRun, setShortRun] = useState(false);
+  const [selModifiers, setSelModifiers] = useState<string[]>([]);
+  const [gameSpeed, setGameSpeed] = useState(1);
+  const [autoQuality, setAutoQuality] = useState(0);
+  const [showOptions, setShowOptions] = useState(false);
   const [showTalents, setShowTalents] = useState(false);
   const [talentMsg, setTalentMsg] = useState("");
 
@@ -975,6 +1180,24 @@ export function App() {
   const appliedSellSeq = useRef([0, 0, 0]);
   const rerollSeqRef = useRef(0);
   const appliedRerollSeq = useRef([0, 0, 0]);
+  const choiceRerollSeqRef = useRef(0);
+  const appliedChoiceRerollSeq = useRef([0, 0, 0]);
+  const banSeqRef = useRef<{ id: string; seq: number }>({ id: "", seq: 0 });
+  const appliedBanSeq = useRef([0, 0, 0]);
+  const eventSeqRef = useRef<{ id: string; seq: number }>({ id: "", seq: 0 });
+  const appliedEventSeq = useRef([0, 0, 0]);
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  const gameSpeedRef = useRef(1);
+  const runConfigRef = useRef<{
+    totalWaves: number;
+    modifiers: string[];
+    seed: number | null;
+    daily: string | null;
+    strain: number;
+  }>({ totalWaves: TOTAL_WAVES, modifiers: [], seed: null, daily: null, strain: 0 });
+  const fpsRef = useRef({ ema: 60, t: 0, quality: 0 });
+  const savedRunWaveRef = useRef(0);
   const readySeqRef = useRef<{ ready: boolean; seq: number }>({ ready: false, seq: 0 });
   const appliedReadySeq = useRef([0, 0, 0]);
   const victorySavedRef = useRef(false);
@@ -1047,13 +1270,56 @@ export function App() {
   const prefsHydratedRef = useRef(false);
   const prefsDirtyRef = useRef<Set<string>>(new Set());
 
+  useEffect(() => {
+    const quality =
+      options.qualityMode === 0 ? autoQuality : options.qualityMode - 1;
+    setRenderOptions({
+      fxOpacity: options.fxOpacity / 100,
+      damageNumbers: options.damageNumbers,
+      damageSize: options.damageSize / 100,
+      reduceFlash: options.reduceFlash,
+      quality,
+    });
+    const state = stateRef.current;
+    if (state) {
+      state.fxQuality = quality;
+      state.entityCapMul = quality >= 2 ? 0.68 : quality === 1 ? 0.85 : 1;
+    }
+  }, [options, autoQuality]);
+
+  const changeOptions = useCallback(
+    (patch: Partial<GameOptions>) => {
+      setOptions((prev) => {
+        const next = { ...prev, ...patch };
+        prefsDirtyRef.current.add("options");
+        persistPreferences({
+          fxOpacity: next.fxOpacity,
+          damageNumbers: next.damageNumbers,
+          damageSize: next.damageSize,
+          reduceFlash: next.reduceFlash,
+          qualityMode: next.qualityMode,
+        });
+        return next;
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [clientId],
+  );
+
   const myIdx = mode === "solo" ? 0 : mySlot;
   myIdxRef.current = myIdx;
   const myName = name.trim() || "Ameba";
 
   const records = useQuery({
     queryKey: ["records", rankSort, rankMode, clientId],
-    queryFn: () => api.listRecords({ limit: 10, sort: rankSort, mode: rankMode, clientId }),
+    queryFn: () =>
+      api.listRecords({
+        limit: 10,
+        sort: rankSort,
+        mode: rankMode === "daily" ? "all" : rankMode,
+        ...(rankMode === "daily" ? { daily: todayKey() } : {}),
+        clientId,
+      }),
     enabled: screen === "menu",
   });
 
@@ -1347,6 +1613,18 @@ export function App() {
     if (!dirty.has("lastPicks")) {
       lastPicksRef.current = prefs.lastPicks;
     }
+    if (!dirty.has("options")) {
+      setOptions({
+        fxOpacity: prefs.fxOpacity,
+        damageNumbers: prefs.damageNumbers,
+        damageSize: prefs.damageSize,
+        reduceFlash: prefs.reduceFlash,
+        qualityMode: prefs.qualityMode,
+      });
+    }
+    if (!dirty.has("strain")) {
+      setStrain(Math.min(STRAINS.length - 1, Math.max(0, prefs.strain)));
+    }
   }, [progress.data]);
 
   // Coins and essence earned in the current run land in the wallet
@@ -1370,8 +1648,37 @@ export function App() {
         victory: state.victory,
         difficulty: state.difficulty,
         talents: me.talents,
+        modifiers: state.modifiers,
+        totalWaves: state.totalWaves,
       });
       if (gained > 0) addEssence.mutate({ clientId, amount: gained });
+      // Missões do dia: confere e reivindica (essência 1x por missão/dia).
+      const day = todayKey();
+      const result = {
+        wave: state.wave,
+        kills: state.kills,
+        bosses: state.bosses,
+        level: me.level,
+        victory: state.victory,
+      };
+      let mask = 0;
+      missionsForDay(day).forEach((mission, i) => {
+        if (mission.check(result)) mask |= 1 << i;
+      });
+      if (mask > 0) {
+        void api
+          .claimMissions({ clientId, day, doneMask: mask })
+          .then((res) => {
+            if (res.granted > 0) {
+              pushToast("🎯 Missão do dia!", `+${res.granted} ✨ de essência`, "#c792ff");
+              queryClient.invalidateQueries({ queryKey: ["progress"] });
+            }
+          })
+          .catch(() => {});
+      }
+    }
+    if (modeRef.current === "solo") {
+      void api.saveRunSnapshot({ clientId, snapshot: "" }).catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientId]);
@@ -1398,6 +1705,7 @@ export function App() {
       difficulty: state.difficulty,
       victory: state.victory,
       wave: state.wave,
+      ...(runConfigRef.current.daily ? { daily: runConfigRef.current.daily } : {}),
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientId, myName]);
@@ -1449,6 +1757,11 @@ export function App() {
         if (ev.type === "choice" && ev.player === myIdx && ev.powerId) {
           rememberPick(ev.powerId);
         }
+        if (ev.type === "combo" && ev.text && ev.player === myIdx) {
+          const comboName = ev.text.split(" — ")[0];
+          const combo = SYNERGIES.find((x) => x.name === comboName);
+          if (combo) persistPreferences({ discoveredCombo: combo.id });
+        }
       }
     },
     [myIdx, pushToast, rememberPick],
@@ -1464,10 +1777,25 @@ export function App() {
         accessories?: (string | null)[];
         avoids?: string[][];
         talents?: Record<string, number>[];
+        totalWaves?: number;
+        modifiers?: string[];
+        seed?: number | null;
+        strains?: number[];
+        daily?: string | null;
       } = {},
     ) => {
       stateRef.current = createGame(names, opts);
       targetRef.current = createGame(names, { ...opts, map: stateRef.current.map });
+      runConfigRef.current = {
+        totalWaves: stateRef.current.totalWaves,
+        modifiers: [...stateRef.current.modifiers],
+        seed: opts.seed ?? null,
+        daily: opts.daily ?? null,
+        strain: opts.strains?.[0] ?? 0,
+      };
+      savedRunWaveRef.current = 0;
+      setGameSpeed(1);
+      gameSpeedRef.current = 1;
       eventsSeenRef.current = 0;
       overSavedRef.current = false;
       victorySavedRef.current = false;
@@ -1476,6 +1804,12 @@ export function App() {
       appliedActiveSeq.current = [0, 0, 0];
       appliedBuySeq.current = [0, 0, 0];
       appliedRerollSeq.current = [0, 0, 0];
+      appliedChoiceRerollSeq.current = [0, 0, 0];
+      appliedBanSeq.current = [0, 0, 0];
+      appliedEventSeq.current = [0, 0, 0];
+      choiceRerollSeqRef.current = 0;
+      banSeqRef.current = { id: "", seq: 0 };
+      eventSeqRef.current = { id: "", seq: 0 };
       appliedReadySeq.current = [0, 0, 0];
       activeQueueRef.current = [];
       activeSeqRef.current = { id: "", seq: 0 };
@@ -1813,7 +2147,7 @@ export function App() {
   };
 
   // ---------- menu actions ----------
-  const playSolo = () => {
+  const playSolo = (daily: string | null = null) => {
     if (isOffensiveName(myName)) {
       setLobbyError(OFFENSIVE_NAME_MESSAGE);
       pushToast("🚫 Nome ofensivo", OFFENSIVE_NAME_MESSAGE, "#ff8a5c");
@@ -1830,13 +2164,66 @@ export function App() {
     setMode("solo");
     setRoomCode("");
     startGame([myName], {
-      difficulty: selDifficulty,
+      difficulty: daily ? Math.min(1, maxDifficulty) : selDifficulty,
       skins: [selSkin],
       unlocks: [myUnlocked],
       accessories: [equippedAccessory],
       avoids: [lastPicksRef.current],
       talents: [myTalents],
+      totalWaves: daily ? TOTAL_WAVES : shortRun ? 10 : TOTAL_WAVES,
+      modifiers: daily ? [dailyModifier(daily)] : selModifiers,
+      seed: daily ? seedForDay(daily) : null,
+      strains: [strain],
+      daily,
     });
+    // Run nova substitui a salva.
+    void api.saveRunSnapshot({ clientId, snapshot: "" }).catch(() => {});
+  };
+
+  const resumeSolo = async () => {
+    soundRef.current.ensure();
+    try {
+      const res = await api.loadRunSnapshot({ clientId });
+      if (!res.snapshot) return;
+      leavingRef.current = true;
+      relayRef.current?.leaveAndClose();
+      relayRef.current = null;
+      setNetTransport("idle");
+      setNetPing(null);
+      setMode("solo");
+      setRoomCode("");
+      startGame([myName], {
+        difficulty: selDifficulty,
+        skins: [selSkin],
+        unlocks: [myUnlocked],
+        accessories: [equippedAccessory],
+        avoids: [lastPicksRef.current],
+        talents: [myTalents],
+        strains: [strain],
+      });
+      const state = stateRef.current;
+      if (state) {
+        deserializeGame(res.snapshot, state);
+        const me = state.players[0];
+        if (me) {
+          me.name = myName;
+          me.unlocked = myUnlocked;
+          me.talents = myTalents;
+          me.skin = selSkin;
+          me.accessory = equippedAccessory;
+        }
+        runConfigRef.current = {
+          totalWaves: state.totalWaves,
+          modifiers: [...state.modifiers],
+          seed: null,
+          daily: null,
+          strain: me?.strain ?? strain,
+        };
+        savedRunWaveRef.current = state.wave;
+      }
+    } catch {
+      /* sem run salva ou servidor fora: fica no menu */
+    }
   };
 
   const createRoom = async () => {
@@ -1864,6 +2251,9 @@ export function App() {
           name: myName,
           skin: selSkin,
           accessory: equippedAccessory,
+          strain,
+          modifiers: selModifiers,
+          totalWaves: shortRun ? 10 : TOTAL_WAVES,
           difficulty: selDifficulty,
           isPublic: hostPublic,
           serverName: serverName.trim(),
@@ -1940,6 +2330,7 @@ export function App() {
         name: myName,
         skin: selSkin,
         accessory: equippedAccessory,
+        strain,
       });
       relayRef.current = relayClient;
       appliedSnapshotSeqRef.current = 0;
@@ -2212,6 +2603,9 @@ export function App() {
           state.awaitingChoice = target.awaitingChoice;
           state.bossActive = target.bossActive;
           state.pending = target.pending;
+          state.pendingEvents = target.pendingEvents;
+          state.totalWaves = target.totalWaves;
+          state.modifiers = target.modifiers;
           state.gems = target.gems;
           state.heals = target.heals;
           state.puddles = target.puddles;
@@ -2288,6 +2682,14 @@ export function App() {
             sp.passives = tp.passives;
             sp.shopOffers = tp.shopOffers;
             sp.shopRerolls = tp.shopRerolls;
+            sp.banned = tp.banned;
+            sp.choiceRerollsUsed = tp.choiceRerollsUsed;
+            sp.bansUsed = tp.bansUsed;
+            sp.pity = tp.pity;
+            sp.shopPity = tp.shopPity;
+            sp.mods = tp.mods;
+            sp.strain = tp.strain;
+            sp.dmgByPower = tp.dmgByPower;
             sp.ready = tp.ready;
             sp.buffT = tp.buffT;
           }
@@ -2358,6 +2760,7 @@ export function App() {
             se.shieldT = te.shieldT;
             se.gen = te.gen;
             se.elite = te.elite;
+            se.affix = te.affix;
             se.flashT = te.flashT;
             se.telegraphT = te.telegraphT;
             return se;
@@ -2368,7 +2771,39 @@ export function App() {
           { ...inputRef.current, actives: activeQueueRef.current },
           ...guestInputsRef.current,
         ];
-        step(state, inputs, dt);
+        // Velocidade de jogo só no solo (1x/1,5x/2x): coop anda junto.
+        const speedMul = modeRef.current === "solo" ? gameSpeedRef.current : 1;
+        const steps = speedMul >= 2 ? 2 : 1;
+        for (let i = 0; i < steps; i++) {
+          step(state, inputs, dt * (speedMul / steps));
+        }
+        // Qualidade automática: FPS baixo sustentado alivia o visual.
+        if (dt > 0) {
+          const fps = fpsRef.current;
+          fps.ema = fps.ema * 0.95 + (1 / Math.max(dt, 0.001)) * 0.05;
+          fps.t += dt;
+          if (fps.t > 2.5) {
+            fps.t = 0;
+            const next =
+              fps.ema < 34 ? 2 : fps.ema < 48 ? 1 : fps.ema > 57 ? 0 : fps.quality;
+            if (next !== fps.quality) {
+              fps.quality = next;
+              setAutoQuality(next);
+            }
+          }
+        }
+        // Retomar run solo: salva ao abrir cada lojinha.
+        if (
+          modeRef.current === "solo" &&
+          state.wavePhase === "shop" &&
+          savedRunWaveRef.current !== state.wave &&
+          !state.over
+        ) {
+          savedRunWaveRef.current = state.wave;
+          void api
+            .saveRunSnapshot({ clientId, snapshot: serialize(state) })
+            .catch(() => {});
+        }
         activeQueueRef.current = [];
         for (const gi of guestInputsRef.current) {
           gi.actives = [];
@@ -2439,6 +2874,17 @@ export function App() {
             pendingMine: state.pending.find((c) => c.player === myIdx)?.options ?? null,
             pendingPartner: state.pending.some((c) => c.player !== myIdx),
             over: state.over,
+            totalWaves: state.totalWaves,
+            modifiers: [...state.modifiers],
+            pendingEvent: (() => {
+              const ev = state.pendingEvents.find((e) => e.player === myIdx);
+              return ev ? { kind: ev.kind, options: [...ev.options] } : null;
+            })(),
+            choiceRerollsUsed: me.choiceRerollsUsed,
+            bansUsed: me.bansUsed,
+            pity: me.pity,
+            shopPity: me.shopPity,
+            dmgByPower: { ...me.dmgByPower },
             stats: {
               dmgMul: stats.dmgMul, speed: stats.speed, armor: stats.armor,
               crit: stats.crit, critMul: stats.critMul, regen: stats.regen,
@@ -2708,7 +3154,10 @@ export function App() {
     victorySavedRef.current = true;
     if (modeRef.current === "solo") {
       const difficultyIdx = stateRef.current?.difficulty ?? hud.difficulty;
-      saveVictory.mutate({ clientId, difficulty: difficultyIdx });
+      // Run curta comemora igual, mas desbloquear dificuldade é da run cheia.
+      if ((stateRef.current?.totalWaves ?? TOTAL_WAVES) >= TOTAL_WAVES) {
+        saveVictory.mutate({ clientId, difficulty: difficultyIdx });
+      }
     }
     const id = setTimeout(() => setShowVictory(true), 900);
     return () => clearTimeout(id);
@@ -2790,13 +3239,19 @@ export function App() {
     if (mode === "solo") {
       saveFinalRecord();
       creditRunCoins();
+      const cfg = runConfigRef.current;
       startGame([myName], {
-        difficulty: selDifficulty,
+        difficulty: stateRef.current?.difficulty ?? selDifficulty,
         skins: [selSkin],
         unlocks: [myUnlocked],
         accessories: [equippedAccessory],
         avoids: [lastPicksRef.current],
         talents: [myTalents],
+        totalWaves: cfg.totalWaves,
+        modifiers: cfg.modifiers,
+        seed: cfg.seed,
+        strains: [cfg.strain],
+        daily: cfg.daily,
       });
     } else {
       // Qualquer jogador pode pedir outra partida na mesma sala; o
@@ -2831,6 +3286,42 @@ export function App() {
     } else if (stateRef.current) {
       rerollShop(stateRef.current, 0);
     }
+  };
+
+  const rerollChoiceUi = () => {
+    soundRef.current.ensure();
+    if (mode !== "solo") {
+      choiceRerollSeqRef.current += 1;
+    } else if (stateRef.current) {
+      rerollChoice(stateRef.current, 0);
+    }
+  };
+
+  const banUi = (id: string) => {
+    soundRef.current.ensure();
+    if (mode !== "solo") {
+      banSeqRef.current = { id, seq: banSeqRef.current.seq + 1 };
+    } else if (stateRef.current) {
+      banPower(stateRef.current, 0, id);
+    }
+  };
+
+  const chooseEventUi = (id: string) => {
+    soundRef.current.ensure();
+    if (mode !== "solo") {
+      eventSeqRef.current = { id, seq: eventSeqRef.current.seq + 1 };
+      setHud((h) => ({ ...h, pendingEvent: null }));
+    } else if (stateRef.current) {
+      if (id === "__skip") skipEvent(stateRef.current, 0);
+      else chooseEvent(stateRef.current, 0, id);
+      setHud((h) => ({ ...h, pendingEvent: null }));
+    }
+  };
+
+  const cycleSpeed = () => {
+    const next = gameSpeed >= 2 ? 1 : gameSpeed >= 1.5 ? 2 : 1.5;
+    setGameSpeed(next);
+    gameSpeedRef.current = next;
   };
 
   const nextWaveUi = () => {
@@ -3173,12 +3664,12 @@ export function App() {
             </div>
             <div className="text-center">
               <div className="text-[11px] font-black tracking-[0.2em] text-[#38c8ff] drop-shadow">
-                {hud.wave > TOTAL_WAVES ? "MODO INFINITO" : diffDef.name.toUpperCase()}
+                {hud.wave > hud.totalWaves ? "MODO INFINITO" : diffDef.name.toUpperCase()}
               </div>
               <div className="text-[26px] leading-7 font-black tabular-nums drop-shadow-[0_2px_8px_rgba(0,0,0,0.7)]">
                 🌊 Horda {hud.wave}
                 <span className="text-base text-white/70">
-                  {hud.wave > TOTAL_WAVES ? " ∞" : `/${TOTAL_WAVES}`}
+                  {hud.wave > hud.totalWaves ? " ∞" : `/${hud.totalWaves}`}
                 </span>
               </div>
               {hud.wavePhase === "fighting" && !isBossWave(hud.wave) && (
@@ -3333,6 +3824,17 @@ export function App() {
           IMPULSO
         </div>
 
+        {mode === "solo" && !hud.over && (
+          <button
+            type="button"
+            onClick={cycleSpeed}
+            aria-label={`Velocidade do jogo: ${gameSpeed} vezes. Toque pra mudar.`}
+            className="absolute right-4 top-[calc(env(safe-area-inset-top)+4.5rem)] z-30 rounded-full border border-white/25 bg-black/45 px-3.5 py-2 text-sm font-black text-white backdrop-blur-sm active:scale-95"
+          >
+            ⏩ {String(gameSpeed).replace(".", ",")}x
+          </button>
+        )}
+
         {/* Pause: status + build icons (guest: build only, game runs on) */}
         {paused && !hud.over && (
           <BuildPanel
@@ -3342,6 +3844,8 @@ export function App() {
             onClose={() => setPaused(false)}
             onLeave={() => void leaveToMenu()}
             onSellPassive={sellPassiveUi}
+            options={options}
+            onOptions={changeOptions}
           />
         )}
 
@@ -3359,14 +3863,59 @@ export function App() {
                     3 passivas sorteadas de {PASSIVES.length} — não curtiu? Roleta!
                     {isBossWave(hud.wave + 1)
                       ? ` ⚠ A horda ${hud.wave + 1} tem chefão!`
-                      : ` Próxima: horda ${hud.wave + 1}${hud.wave + 1 > TOTAL_WAVES ? " ∞" : ""}.`}
+                      : ` Próxima: horda ${hud.wave + 1}${hud.wave + 1 > hud.totalWaves ? " ∞" : ""}.`}
                   </p>
                 </div>
                 <div className="shrink-0 rounded-full bg-[#ffc24d]/18 px-3.5 py-1.5 text-lg font-black text-[#ffc24d]">
                   🪙 {hud.coins}
                 </div>
               </div>
-              {hud.shopOffers.length === 0 ? (
+              {hud.pendingEvent && (
+                <div className="mt-3 rounded-3xl border border-[#38c8ff]/50 bg-[#06222e]/95 px-3.5 py-3">
+                  <p className="text-center font-black text-[#a8e2ff]">
+                    {hud.pendingEvent.kind === "rumo"
+                      ? "🧭 ESCOLHA DE RUMO — muda seu estilo daqui pra frente"
+                      : "🧫 EVENTO DA PLACA — risco e recompensa, só pra você"}
+                  </p>
+                  <div className="mt-2 grid grid-cols-3 gap-2">
+                    {hud.pendingEvent.options.map((id) => {
+                      const def = PETRI_EVENT_BY_ID.get(id);
+                      if (!def) return null;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => chooseEventUi(id)}
+                          aria-label={`${def.name}: ${def.desc}`}
+                          className="rounded-2xl border-2 bg-black/35 px-2 py-2.5 text-center active:scale-95"
+                          style={{ borderColor: def.color }}
+                        >
+                          <span className="text-2xl leading-none" aria-hidden="true">{def.icon}</span>
+                          <span className="mt-1 block text-[13px] leading-tight font-black" style={{ color: def.color }}>
+                            {def.name}
+                          </span>
+                          <span className="mt-0.5 block text-[11px] leading-tight font-bold text-white/80">
+                            {def.desc}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => chooseEventUi("__skip")}
+                    className="mt-2 w-full rounded-full border border-white/25 py-2 text-sm font-black text-white/75 active:scale-95"
+                  >
+                    Pular (sem risco, sem recompensa)
+                  </button>
+                </div>
+              )}
+              {hud.modifiers.includes("sem-loja") ? (
+                <p className="mt-4 rounded-3xl bg-[#0a2a33]/95 px-4 py-5 text-center font-black text-[#ffc24d]">
+                  🚫 Desafio Sem Lojinha: nada de passivas — raridade alta vem mais
+                  fácil nas evoluções e cada horda paga 🪙 bônus.
+                </p>
+              ) : hud.shopOffers.length === 0 ? (
                 <p className="mt-4 rounded-3xl bg-[#0a2a33]/95 px-4 py-5 text-center font-black text-[#ffc24d]">
                   👑 Você já maximizou todas as {PASSIVES.length} passivas!
                 </p>
@@ -3454,8 +4003,39 @@ export function App() {
                   <span className="block text-[10px] font-bold text-white/60">recupera 32% da vida</span>
                 </button>
               </div>
+              {hud.shopOffers.length > 0 && hud.bansUsed < MAX_BANS && !hud.modifiers.includes("sem-loja") && (
+                <div className="mt-2 grid grid-cols-3 gap-2">
+                  {hud.shopOffers.map((id) => {
+                    const def = PASSIVE_BY_ID.get(id);
+                    const owned = (hud.passives[id] ?? 0) > 0;
+                    return (
+                      <button
+                        key={`ban-shop-${id}`}
+                        type="button"
+                        disabled={owned}
+                        onClick={() => banUi(id)}
+                        aria-label={
+                          owned
+                            ? `${def?.name ?? id} já é sua, não dá pra banir`
+                            : `Banir ${def?.name ?? id} pelo resto desta run`
+                        }
+                        className="rounded-full border border-[#ff5c5c]/55 bg-[#ff5c5c]/10 px-2 py-1.5 text-xs font-black text-[#ffb3b3] active:scale-95 disabled:opacity-35"
+                      >
+                        🚫 Banir{owned ? " (já é sua)" : ""}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               <p className="mt-2 text-center text-[11px] font-bold text-white/55">
                 Moedas que sobrarem vão pra sua carteira de acessórios no fim da partida.
+                {!hud.modifiers.includes("sem-loja") && (
+                  <>
+                    {" "}★★★ {hud.shopPity >= SHOP_PITY_LIMIT
+                      ? "épico+ garantido na próxima vitrine!"
+                      : `épico+ garantido em ${Math.max(1, SHOP_PITY_LIMIT - hud.shopPity)} vitrine${SHOP_PITY_LIMIT - hud.shopPity === 1 ? "" : "s"}.`}
+                  </>
+                )}
               </p>
               <div className="mt-2.5 flex gap-2.5 pb-2">
                 <button
@@ -3600,8 +4180,59 @@ export function App() {
                   );
                 })}
               </div>
+              {hud.bansUsed < MAX_BANS && (
+                <div className="mt-2 grid grid-cols-3 gap-2">
+                  {hud.pendingMine.map((id) => {
+                    const def = ACTIVE_BY_ID.get(id) ?? MUTATION_BY_ID.get(id);
+                    const owned = (build[id] ?? 0) > 0;
+                    return (
+                      <button
+                        key={`ban-${id}`}
+                        type="button"
+                        disabled={owned}
+                        onClick={() => banUi(id)}
+                        aria-label={
+                          owned
+                            ? `${def?.name ?? id} já é seu, não dá pra banir`
+                            : `Banir ${def?.name ?? id} pelo resto desta run`
+                        }
+                        className="rounded-full border border-[#ff5c5c]/55 bg-[#ff5c5c]/10 px-2 py-1.5 text-xs font-black text-[#ffb3b3] active:scale-95 disabled:opacity-35"
+                      >
+                        🚫 Banir{owned ? " (já é seu)" : ""}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={rerollChoiceUi}
+                  disabled={hud.coins < choiceRerollPrice(hud.choiceRerollsUsed)}
+                  aria-label={
+                    hud.choiceRerollsUsed < FREE_CHOICE_REROLLS
+                      ? `Roletar as opções de evolução de graça (${FREE_CHOICE_REROLLS - hud.choiceRerollsUsed} grátis restantes)`
+                      : `Roletar as opções de evolução por ${choiceRerollPrice(hud.choiceRerollsUsed)} moedas`
+                  }
+                  className="rounded-full border-2 border-[#ffc24d] bg-[#ffc24d]/15 px-5 py-2.5 font-black text-[#ffc24d] active:scale-95 disabled:opacity-45"
+                >
+                  🎲 Roletar{" "}
+                  {hud.choiceRerollsUsed < FREE_CHOICE_REROLLS
+                    ? `· GRÁTIS (${FREE_CHOICE_REROLLS - hud.choiceRerollsUsed})`
+                    : `· 🪙 ${choiceRerollPrice(hud.choiceRerollsUsed)}`}
+                </button>
+                <span className="rounded-full bg-black/40 px-3.5 py-2 text-xs font-black text-white/75">
+                  🚫 Banimentos: {MAX_BANS - hud.bansUsed}
+                </span>
+                <span className="rounded-full bg-[#c792ff]/18 px-3.5 py-2 text-xs font-black text-[#e3ccff]">
+                  {hud.pity >= PITY_LIMIT
+                    ? "★★★ Épico+ garantido nesta escolha!"
+                    : `★★★ Épico+ garantido em ${Math.max(1, PITY_LIMIT - hud.pity)} escolha${PITY_LIMIT - hud.pity === 1 ? "" : "s"}`}
+                </span>
+              </div>
               <p className="mt-2 text-center text-xs text-white/60">
-                O tempo desacelera enquanto você escolhe.
+                O tempo desacelera enquanto você escolhe. Poder que você já tem
+                aparece mais pra upar — e absorver muito um bicho atrai a mutação dele.
               </p>
             </div>
           </div>
@@ -3613,7 +4244,7 @@ export function App() {
             <div className="rise-in w-full max-w-md rounded-[2rem] border-2 border-[#ffc24d] bg-[#0a2a33]/95 p-6 text-center shadow-2xl">
               <div className="text-5xl" aria-hidden="true">🏆</div>
               <h2 className="mt-2 text-3xl font-black text-[#ffc24d]">
-                Você venceu as {TOTAL_WAVES} hordas no {diffDef.name}!
+                Você venceu as {hud.totalWaves} hordas no {diffDef.name}!
               </h2>
               <p className="mt-2 text-[#c8ece0]">
                 {formatTime(hud.t)} de batalha, {hud.kills} inimigos absorvidos e{" "}
@@ -3631,6 +4262,8 @@ export function App() {
                   victory: true,
                   difficulty: hud.difficulty,
                   talents: myTalents,
+                  modifiers: hud.modifiers,
+                  totalWaves: hud.totalWaves,
                 })}{" "}
                 de essência pra árvore de talentos
                 {" "}(e sobe se continuar no infinito)
@@ -3669,7 +4302,7 @@ export function App() {
                   onClick={continueEndlessUi}
                   className="pulse-glow rounded-full bg-[#ffc24d] px-8 py-4 text-lg font-black text-[#3a2703] active:scale-95"
                 >
-                  ♾️ Continuar: horda {TOTAL_WAVES + 1} e além!
+                  ♾️ Continuar: horda {hud.totalWaves + 1} e além!
                 </button>
                 <button
                   type="button"
@@ -3696,8 +4329,8 @@ export function App() {
               </p>
               <p className="mt-1 text-[#8fc7b8]">
                 {hud.victory
-                  ? `Fechou as ${TOTAL_WAVES} hordas e caiu na horda ${hud.wave} do infinito. Lenda!`
-                  : `Caiu na horda ${hud.wave} de ${TOTAL_WAVES}. Mas olha a criatura que você montou!`}
+                  ? `Fechou as ${hud.totalWaves} hordas e caiu na horda ${hud.wave} do infinito. Lenda!`
+                  : `Caiu na horda ${hud.wave} de ${hud.totalWaves}. Mas olha a criatura que você montou!`}
               </p>
               <div className="mt-5 grid grid-cols-5 gap-2 text-center">
                 {[
@@ -3725,6 +4358,8 @@ export function App() {
                   victory: hud.victory,
                   difficulty: hud.difficulty,
                   talents: myTalents,
+                  modifiers: hud.modifiers,
+                  totalWaves: hud.totalWaves,
                 })}{" "}
                 de essência — gasta na 🌳 árvore de talentos do menu!
               </p>
@@ -3733,6 +4368,44 @@ export function App() {
                   Combos ativados: {synergies.map((s) => s.name).join(" · ")}
                 </p>
               )}
+              {(() => {
+                const rows = Object.entries(hud.dmgByPower)
+                  .filter(([, v]) => v > 0)
+                  .sort((a, b) => b[1] - a[1])
+                  .slice(0, 6);
+                if (rows.length === 0) return null;
+                const total = rows.reduce((acc, [, v]) => acc + v, 0) || 1;
+                return (
+                  <div className="mt-4 rounded-3xl bg-black/35 px-4 py-3.5 text-left">
+                    <h3 className="font-black text-[#ffc24d]">⚔️ Quem fez o estrago</h3>
+                    <ul className="mt-2 space-y-1.5">
+                      {rows.map(([id, v]) => {
+                        const def =
+                          MUTATION_BY_ID.get(id) ?? ACTIVE_BY_ID.get(id) ?? PASSIVE_BY_ID.get(id);
+                        const share = Math.round((v / total) * 100);
+                        return (
+                          <li key={id}>
+                            <span className="flex items-baseline justify-between text-sm font-black">
+                              <span style={{ color: def?.color ?? "#fff" }}>
+                                {def?.icon ?? "🧬"} {def?.name ?? id}
+                              </span>
+                              <span className="text-white/75">
+                                {Math.round(v).toLocaleString("pt-BR")} · {share}%
+                              </span>
+                            </span>
+                            <span className="mt-0.5 block h-2 overflow-hidden rounded-full bg-white/12">
+                              <span
+                                className="block h-full rounded-full"
+                                style={{ width: `${share}%`, background: def?.color ?? "#2ee6a8" }}
+                              />
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                );
+              })()}
               <div className="mt-6 flex flex-col gap-2.5">
                 <button
                   type="button"
@@ -4179,11 +4852,155 @@ export function App() {
         </p>
 
         <h3 className="mt-5 text-sm font-black tracking-wide text-[#8fc7b8]">
-          2 · BORA JOGAR
+          2 · ESCOLHA SUA CEPA
+        </h3>
+        <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Cepa inicial">
+          {STRAINS.map((st, i) => (
+            <button
+              key={st.id}
+              type="button"
+              role="radio"
+              aria-checked={strain === i}
+              aria-label={`Cepa ${st.name}: ${st.desc}`}
+              onClick={() => {
+                setStrain(i);
+                prefsDirtyRef.current.add("strain");
+                persistPreferences({ strain: i });
+              }}
+              className={`rounded-3xl border-2 px-3.5 py-3 text-left transition active:scale-95 ${i === 0 ? "col-span-2" : ""}`}
+              style={{
+                borderColor: strain === i ? st.color : "rgba(255,255,255,0.16)",
+                background: strain === i ? `${st.color}22` : "rgba(0,0,0,0.28)",
+              }}
+            >
+              <span className="font-black" style={{ color: st.color }}>
+                {st.icon} {st.name}
+              </span>
+              <span className="mt-0.5 block text-xs leading-snug text-white/75">{st.desc}</span>
+            </button>
+          ))}
+        </div>
+
+        <h3 className="mt-5 text-sm font-black tracking-wide text-[#8fc7b8]">
+          3 · FORMATO E DESAFIOS (OPCIONAL)
+        </h3>
+        <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Formato da partida">
+          {[
+            { short: false, label: "🌊 Run cheia", desc: "20 hordas, 4 chefões. Desbloqueia dificuldades." },
+            { short: true, label: "⏱️ Run curta", desc: "10 hordas, 2 chefões. Sessão rapidinha, essência proporcional." },
+          ].map((f) => (
+            <button
+              key={f.label}
+              type="button"
+              role="radio"
+              aria-checked={shortRun === f.short}
+              onClick={() => setShortRun(f.short)}
+              className={`rounded-3xl border-2 px-3.5 py-3 text-left transition active:scale-95 ${
+                shortRun === f.short
+                  ? "border-[#2ee6a8] bg-[#2ee6a8]/15"
+                  : "border-white/16 bg-black/28"
+              }`}
+            >
+              <span className="font-black">{f.label}</span>
+              <span className="mt-0.5 block text-xs leading-snug text-white/75">{f.desc}</span>
+            </button>
+          ))}
+        </div>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          {MODIFIERS.map((m) => {
+            const active = selModifiers.includes(m.id);
+            return (
+              <button
+                key={m.id}
+                type="button"
+                role="switch"
+                aria-checked={active}
+                aria-label={`Desafio ${m.name}: ${m.desc} Essência extra de ${Math.round(m.essenceBonus * 100)}%.`}
+                onClick={() =>
+                  setSelModifiers((prev) =>
+                    active ? prev.filter((id) => id !== m.id) : [...prev, m.id],
+                  )
+                }
+                className="rounded-3xl border-2 px-3.5 py-3 text-left transition active:scale-95"
+                style={{
+                  borderColor: active ? m.color : "rgba(255,255,255,0.16)",
+                  background: active ? `${m.color}22` : "rgba(0,0,0,0.28)",
+                }}
+              >
+                <span className="font-black" style={{ color: m.color }}>
+                  {active ? "✓ " : ""}{m.icon} {m.name}
+                </span>
+                <span className="mt-0.5 block text-xs leading-snug text-white/75">
+                  {m.desc} <strong className="text-[#e3ccff]">✨ +{Math.round(m.essenceBonus * 100)}%</strong>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-4 rounded-3xl border border-[#c792ff]/45 bg-[#c792ff]/10 px-4 py-3.5">
+          <p className="font-black text-[#e3ccff]">📅 Desafio do dia · {todayKey().split("-").reverse().join("/")}</p>
+          <p className="mt-0.5 text-sm font-bold text-white/75">
+            Mesma placa, mesmos eventos e mesmas ofertas pra todo mundo hoje, com o mutador{" "}
+            <strong>
+              {MODIFIERS.find((m) => m.id === dailyModifier(todayKey()))?.icon}{" "}
+              {MODIFIERS.find((m) => m.id === dailyModifier(todayKey()))?.name}
+            </strong>
+            . Ranking do dia na aba 🏆.
+          </p>
+          <button
+            type="button"
+            onClick={() => playSolo(todayKey())}
+            className="mt-2.5 w-full rounded-full bg-[#c792ff] px-6 py-3 font-black text-[#2a0a4a] transition active:scale-95"
+          >
+            📅 Jogar o desafio de hoje
+          </button>
+          <p className="mt-3 text-sm font-black text-[#e3ccff]">🎯 Missões de hoje · ✨ 18 cada</p>
+          <ul className="mt-1 space-y-1 text-sm font-bold text-white/80">
+            {missionsForDay(todayKey()).map((mission, i) => {
+              const done =
+                progress.data?.missionsDay === todayKey() &&
+                ((progress.data?.missionsDone ?? 0) & (1 << i)) !== 0;
+              return (
+                <li key={mission.id} className={done ? "text-[#2ee6a8]" : ""}>
+                  {done ? "✅" : mission.icon} {mission.text}
+                  {done ? " · feita!" : ""}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+
+        {progress.data?.hasSavedRun && (
+          <button
+            type="button"
+            onClick={() => void resumeSolo()}
+            className="mt-3 w-full rounded-full border-2 border-[#ffc24d] bg-[#ffc24d]/15 px-6 py-3.5 font-black text-[#ffc24d] transition active:scale-95"
+          >
+            ▶️ Retomar a run salva (da lojinha onde você parou)
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setShowOptions((v) => !v)}
+          aria-expanded={showOptions}
+          className="mt-3 w-full rounded-full border border-white/25 px-6 py-3 font-black transition active:scale-95"
+        >
+          ⚙️ Opções de clareza e performance {showOptions ? "▲" : "▼"}
+        </button>
+        {showOptions && (
+          <div className="mt-2">
+            <OptionsPanel options={options} onChange={changeOptions} />
+          </div>
+        )}
+
+        <h3 className="mt-5 text-sm font-black tracking-wide text-[#8fc7b8]">
+          4 · BORA JOGAR
         </h3>
         <button
           type="button"
-          onClick={playSolo}
+          onClick={() => playSolo()}
           className="pulse-glow mt-2 w-full rounded-full bg-[#2ee6a8] px-8 py-4.5 text-xl font-black text-[#03251b] transition active:scale-95"
         >
           ▶ Jogar sozinho
@@ -4869,8 +5686,9 @@ export function App() {
         {/* Ranking: everyone's best runs, right on the home screen */}
         <section className="mt-3" aria-label="Ranking das melhores partidas">
           <p className="text-sm text-[#8fc7b8]">
-            A comunidade inteira disputando: quem chega na horda mais alta?
-            Passou da 20, é modo infinito. Bate aí, se conseguir.
+            {rankMode === "daily"
+              ? "Só as runs do desafio de hoje, todo mundo na mesma placa e com o mesmo mutador. Amanhã zera!"
+              : "A comunidade inteira disputando: quem chega na horda mais alta? Passou da 20, é modo infinito. Bate aí, se conseguir."}
           </p>
           <div className="mt-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Filtrar ranking por modo">
             {(
@@ -4878,6 +5696,7 @@ export function App() {
                 { id: "all", name: "🌎 Todo mundo" },
                 { id: "solo", name: "🧫 Solo" },
                 { id: "coop", name: "👥 Com amigos" },
+                { id: "daily", name: "📅 Desafio de hoje" },
               ] as const
             ).map((m) => {
               const selected = rankMode === m.id;
@@ -4975,7 +5794,9 @@ export function App() {
             </ol>
           ) : (
             <p className="mt-3 rounded-2xl bg-black/28 px-4 py-3.5 text-center font-bold text-[#8fc7b8]">
-              Nenhum recorde ainda. Joga uma partida e inaugura o ranking! 🏆
+              {rankMode === "daily"
+                ? "Ninguém jogou o desafio de hoje ainda. Seja o primeiro! 📅"
+                : "Nenhum recorde ainda. Joga uma partida e inaugura o ranking! 🏆"}
             </p>
           )}
         </section>
@@ -5473,8 +6294,12 @@ export function App() {
             <li>💨 O botão de <strong>impulso</strong> te tira de encrenca (espaço no teclado).</li>
             <li>⏸️ A tela de jogo fica limpa: seus <strong>poderes e passivas</strong> moram no <strong>pause</strong> (botão ⏸️, ou Esc/P no teclado). Lá você vê seus <strong>status</strong> — vida, dano, velocidade, crítico… — e o <strong>ícone de cada poder e passiva</strong> da build; toca num ícone pra ver o que ele faz e em que nível está — e dá até pra <strong>vender nível de passiva</strong> ali, recuperando metade das moedas pra remontar a build.</li>
             <li>🧬 Absorva o <strong className="text-[#ffc24d]">DNA dourado</strong> e escolha evoluções: são <strong>{MUTATIONS.length} mutações</strong> — amebinhas orbitando, braço musculoso (um braço, depois dois, depois fortão com raios!), aura de fogo, gelo que congela, vento que empurra, olho laser, bumerangue, ovos explosivos, chuva de meteoros, nuvem de tempestade, flor com borboletas… tudo aparece no seu corpo e <strong>cresce a cada nível</strong>. No <strong className="text-[#ffc24d]">nível máximo</strong> o poder ganha animação especial: raios, chamas, vento, pétalas, neve. E os poderes das últimas partidas descansam, pra cada partida ser diferente.</li>
-            <li>🌊 São <strong>20 hordas</strong> por dificuldade, cada uma mais forte, com bichos novos entrando conforme você avança: vírus, sanguessuga que drena, fantasma quase invisível, água-viva elétrica, caracol blindado (veneno e fogo derretem a casca), protetor que escuda os amigos, hidra que se divide, artilheiro que joga bombas, rotífero que te puxa e bacteriófago que teleporta. E cada dificuldade acima do Normal estreia <strong>2 bichos próprios</strong>: ouriço de sílica e lampreia relâmpago no Difícil, medusa do abismo e escaravelho blindado no Pesadelo, salamandra de lava e espectro faminto no Inferno, kraken microscópico e serafim corrompido no Apocalipse — e acima dele ainda tem <strong>Extinção</strong> e <strong>Fim da Evolução</strong>, onde a placa corrompe todo mundo: elites coroados bem mais frequentes e sua cura rende bem menos. Da horda 11 em diante aparecem <strong className="text-[#ffc24d]">elites coroados</strong>: valem uma fortuna. Tudo no <strong>📖 Compêndio</strong> do menu!</li>
+            <li>🌊 São <strong>20 hordas</strong> por dificuldade, cada uma mais forte, com bichos novos entrando conforme você avança: vírus, sanguessuga que drena, fantasma quase invisível, água-viva elétrica, caracol blindado (veneno e fogo derretem a casca), protetor que escuda os amigos, hidra que se divide, artilheiro que joga bombas, rotífero que te puxa e bacteriófago que teleporta. E cada dificuldade acima do Normal estreia <strong>2 bichos próprios</strong>: ouriço de sílica e lampreia relâmpago no Difícil, medusa do abismo e escaravelho blindado no Pesadelo, salamandra de lava e espectro faminto no Inferno, kraken microscópico e serafim corrompido no Apocalipse — e acima dele ainda tem <strong>Extinção</strong> e <strong>Fim da Evolução</strong>, onde a placa corrompe todo mundo: elites coroados bem mais frequentes e sua cura rende bem menos. Da horda 8 em diante aparecem <strong className="text-[#ffc24d]">elites coroados</strong>: valem uma fortuna. Tudo no <strong>📖 Compêndio</strong> do menu!</li>
             <li>🎯 <strong>Nada de ficar rodando no centro:</strong> três bichos foram feitos pra quebrar esse ciclo — a <strong className="text-[#e8a8ff]">incubadora viva</strong> fica parada chocando filhotes (vá até ela matar a mãe, senão a placa enche), o <strong className="text-[#7ae0ff]">atirador fujão</strong> atira de longe e corre pros cantos da placa (persiga e encurrale: ele cansa) e o <strong className="text-[#ff9a3c]">pavio vivo</strong> corre atrás de você aceso e explode (mate antes ou saia do raio). No minimapa eles têm cor própria: roxo, ciano e laranja.</li>
+            <li>🧫 <strong>Eventos da placa:</strong> entre hordas aparecem decisões rápidas de risco/recompensa (nutriente arriscado, antibiótico, divisão celular…) — cada um escolhe a sua, dá pra pular. Nas hordas 12 e 16 vem a <strong>escolha de rumo</strong>, que muda o estilo da build. E da horda 8 os <strong>elites coroados ganham afixo</strong> visível: veloz, blindado, explosivo, regenerador, divisor ou atirador — pagam mais e quase sempre largam cura. Tudo detalhado na aba <strong>🧫 Guia da placa</strong> do compêndio.</li>
+            <li>🎲 <strong>Sem RNG sem piedade:</strong> nas evoluções você tem <strong>2 roletas grátis</strong> por run, até <strong>3 banimentos</strong> pra tirar poder indesejado da partida e <strong>épico+ garantido</strong> após 5 escolhas sem raridade alta (na lojinha, após 4 vitrines). Poder que você já pegou aparece mais pra upar — e absorver muito o mesmo bicho atrai a mutação dele.</li>
+            <li>🧬 <strong>Cepas, formatos e desafios:</strong> comece como Clássica, Tanque, Predadora, Enxame ou Vampira; jogue <strong>run curta</strong> de 10 hordas quando o tempo apertar; ligue <strong>desafios opt-in</strong> (sem lojinha, chefão duplo, divisão geral, vidro) pra ganhar essência extra. Todo dia tem <strong>desafio diário</strong> com a mesma placa pra todo mundo, <strong>missões do dia</strong> pagando essência e ranking do dia. No solo, o botão <strong>⏩</strong> acelera pra 1,5x/2x — e se fechar no meio, dá pra <strong>retomar a run</strong> da última lojinha.</li>
+            <li>⚙️ <strong>Tela clara no clímax:</strong> nas opções (menu ou pause) ajuste a <strong>opacidade dos efeitos</strong>, ligue/desligue os <strong>números de dano</strong> e o tamanho deles, ative <strong>reduzir flash</strong> e deixe a <strong>qualidade automática</strong> aliviar o aparelho se o FPS cair — sem mudar a dificuldade. Você e os perigos têm contorno pra não sumir no meio dos efeitos.</li>
             <li>🩸 <strong>Roubo de vida e regeneração têm teto:</strong> presas vampíricas, vampirismo e regen ajudam a segurar a barra, mas não enchem ela sozinhos — e nas dificuldades altas a cura rende menos ainda. Sustento é apoio, não imortalidade: desviar continua sendo a melhor defesa.</li>
             <li>👹 A cada 5 hordas, um <strong>chefão diferente</strong>: o Macrófago Gigante (5), o Leviatã Microscópico (10), a Matriarca dos Esporos (15) e o Devorador Primordial (20) — que enfurece quando está quase caindo. Venceu a 20? Você pode continuar nas <strong>hordas infinitas</strong> 21, 22, 23… até onde sua evolução aguentar.</li>
             <li>🛍️ <strong>Poder e passiva são coisas separadas:</strong> subiu de nível com DNA, escolhe <strong>poder</strong> (o que cresce no corpo e bate). Terminou a horda, abre a <strong>lojinha</strong>: ela sorteia <strong>3 passivas</strong> de um catálogo de <strong>31</strong> (comum, raro, épico, lendário e até mítico) pra você comprar com as moedas coletadas — vida, dano, velocidade, armadura, ímã, crítico, vampirismo… Não curtiu as 3? <strong>🎲 Roleta!</strong> A primeira roleta de cada horda é <strong>grátis</strong>; as seguintes custam moedas e o preço sobe a cada roleta. Comprar uma passiva repõe o espaço com outra sorteada. O que sobrar de moeda vai pra carteira de acessórios.</li>
@@ -5518,6 +6343,7 @@ export function App() {
         <Compendium
           cleared={cleared}
           skinIdx={selSkin}
+          discovered={progress.data?.preferences.discovered ?? []}
           onClose={() => setShowCompendium(false)}
         />
       )}

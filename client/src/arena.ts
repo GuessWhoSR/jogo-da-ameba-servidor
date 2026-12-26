@@ -54,6 +54,9 @@ export interface ArenaPlayer {
   dashCd: number;
   hurtT: number;
   respawnT: number;
+  // Proteção de novato: ao entrar/renascer, quem é muito maior quase
+  // não te machuca por alguns segundos (anti-farm na placa pública).
+  protectT: number;
   boostDropT: number;
   // bot brain
   aiT: number;
@@ -154,7 +157,7 @@ function makeBot(score?: number): ArenaPlayer {
     eaten: Math.round(s * rand(0.7, 1.3)),
     muts: {},
     talents: {},
-    dashCd: 0, hurtT: 0, respawnT: 0, boostDropT: 0,
+    dashCd: 0, hurtT: 0, respawnT: 0, protectT: 0, boostDropT: 0,
     aiT: 0, aiX: pos.x, aiY: pos.y,
     aggression: rand(0.25, 1),
   };
@@ -174,7 +177,7 @@ function makeReal(r: ArenaRealPlayer): ArenaPlayer {
     hp: 110, maxHp: 110, score: 14, level: 1, xp: 0, xpNext: 14,
     kills: 0, deaths: 0, eaten: 0, muts: {},
     talents: r.talents ?? {},
-    dashCd: 0, hurtT: 0, respawnT: 0, boostDropT: 0,
+    dashCd: 0, hurtT: 0, respawnT: 0, protectT: 6, boostDropT: 0,
     aiT: 0, aiX: 0, aiY: 0, aggression: 0.5,
   };
   p.maxHp = arenaMaxHp(p);
@@ -284,7 +287,7 @@ function spawnEnemy(state: ArenaState, kind?: EnemyKind, near?: ArenaPlayer): En
     xp: base.xp * (elite ? 5 : 1),
     touchCd: 0, poisonT: 0, poisonDps: 0, burnT: 0, burnDps: 0,
     shieldT: 0, gen: k === "boss" ? Math.floor(Math.random() * 4) : 0,
-    elite, phase: 0, slowT: 0, slowMul: 0.45, stunT: 0,
+    elite, affix: elite ? (["veloz", "blindado", "explosivo", "regenerador", "divisor", "atirador"][Math.floor(Math.random() * 6)] ?? null) : null, phase: 0, slowT: 0, slowMul: 0.45, stunT: 0,
     shootT: rand(1, 3), chargeT: rand(2, 4), abilityT: k === "pavio" ? 4.2 : k === "incubadora" ? 2.6 : rand(2.5, 5),
     telegraphT: 0, wob: Math.random() * Math.PI * 2, flashT: 0,
   };
@@ -552,6 +555,7 @@ export function stepArena(
   for (const p of state.players) {
     p.hurtT = Math.max(0, p.hurtT - dt);
     p.dashCd = Math.max(0, p.dashCd - dt);
+    p.protectT = Math.max(0, (p.protectT ?? 0) - dt);
     if (p.respawnT > 0) {
       p.respawnT -= dt;
       if (p.respawnT <= 0) {
@@ -559,6 +563,7 @@ export function stepArena(
         p.x = pos.x; p.y = pos.y; p.vx = 0; p.vy = 0;
         p.maxHp = arenaMaxHp(p);
         p.hp = p.maxHp;
+        p.protectT = 4;
         burst(state, p.x, p.y, "#2ee6a8", 24, 170);
         if (!p.bot) floatText(state, p.x, p.y - 50, "Você renasceu! 🌱", "#2ee6a8", true);
       }
@@ -659,8 +664,11 @@ export function stepArena(
       const ratio = Math.max(0.55, Math.min(1.9, Math.sqrt((a.score + 20) / (b.score + 20))));
       const armorA = (a.muts["carapaca"] ?? 0) * 2 + (a.talents["pele-grossa"] ?? 0);
       const armorB = (b.muts["carapaca"] ?? 0) * 2 + (b.talents["pele-grossa"] ?? 0);
-      const dmgToB = Math.max(1, biteDps(a) * ratio * 0.62 - armorB * 2.2) * dt;
-      const dmgToA = Math.max(1, biteDps(b) / ratio * 0.62 - armorA * 2.2) * dt;
+      let dmgToB = Math.max(1, biteDps(a) * ratio * 0.62 - armorB * 2.2) * dt;
+      let dmgToA = Math.max(1, biteDps(b) / ratio * 0.62 - armorA * 2.2) * dt;
+      // Proteção de novato: gigante farmando recém-chegado quase não rende.
+      if ((b.protectT ?? 0) > 0 && a.score > b.score * 1.6) dmgToB *= 0.15;
+      if ((a.protectT ?? 0) > 0 && b.score > a.score * 1.6) dmgToA *= 0.15;
       b.hp -= dmgToB;
       a.hp -= dmgToA;
       a.hurtT = 0.25;
@@ -948,7 +956,7 @@ export function serializeArena(state: ArenaState): string {
       p.id, p.name, p.skin, p.accessory, p.bot ? 1 : 0,
       r0(p.x), r0(p.y), r1(p.facing), r0(p.hp), p.maxHp,
       r0(p.score), p.level, p.kills, p.deaths, p.eaten,
-      p.muts, r1(p.respawnT), r1(p.hurtT),
+      p.muts, r1(p.respawnT), r1(p.hurtT), r1(p.protectT ?? 0),
       // Velocity: guests extrapolate between snapshots instead of
       // chasing stale positions in visible steps.
       r0(p.vx), r0(p.vy),
@@ -983,7 +991,7 @@ export function deserializeArena(json: string): ArenaState | null {
         kills: Number(a[12]), deaths: Number(a[13]), eaten: Number(a[14]),
         muts: (a[15] as Record<string, number>) ?? {},
         talents: {},
-        dashCd: 0, hurtT: Number(a[17] ?? 0), respawnT: Number(a[16] ?? 0),
+        dashCd: 0, hurtT: Number(a[17] ?? 0), respawnT: Number(a[16] ?? 0), protectT: Number(a[18] ?? 0),
         boostDropT: 0, aiT: 0, aiX: 0, aiY: 0, aggression: 0.5,
       })),
       enemies: raw.enemies.map((a) => ({
@@ -992,7 +1000,7 @@ export function deserializeArena(json: string): ArenaState | null {
         vx: Number(a[10] ?? 0), vy: Number(a[11] ?? 0), hp: Number(a[3]), maxHp: Number(a[4]), r: Number(a[5]),
         speed: 60, dmg: 10, xp: 5, touchCd: 0, poisonT: 0, poisonDps: 0,
         burnT: 0, burnDps: 0, shieldT: 0, gen: Number(a[7] ?? 0),
-        elite: a[6] === 1, phase: 0, slowT: 0, slowMul: 0.45, stunT: 0,
+        elite: a[6] === 1, affix: null, phase: 0, slowT: 0, slowMul: 0.45, stunT: 0,
         shootT: 2, chargeT: 2, abilityT: 3, telegraphT: 0,
         wob: Number(a[8] ?? 0), flashT: Number(a[9] ?? 0),
       })),

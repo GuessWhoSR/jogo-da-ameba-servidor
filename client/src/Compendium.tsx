@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   ACTIVES,
+  ELITE_AFFIXES,
   BOSSES,
   DIFFICULTIES,
   ENEMY_BASE,
@@ -9,10 +10,14 @@ import {
   ENEMY_MIN_DIFFICULTY,
   ENEMY_NAMES,
   ENEMY_UNLOCK_WAVE,
+  HUNT_POWER,
   LOCKED_BY,
+  MODIFIERS,
   MUTATIONS,
   PASSIVES,
+  PETRI_EVENTS,
   POWER_RARITIES,
+  STRAINS,
   SYNERGIES,
   isUnlocked,
   powerRarity,
@@ -23,7 +28,7 @@ import {
 import { AmebaPreview, EnemyPreview } from "./previews";
 import { RarityBadge, rarityCardProps } from "./rarity";
 
-type Tab = "poderes" | "combos" | "bestiario" | "chefoes";
+type Tab = "poderes" | "combos" | "bestiario" | "chefoes" | "guia";
 type PowerFilter = "todos" | "mutacoes" | "ativas" | "passivas" | "liberados" | "bloqueados";
 
 const norm = (s: string) =>
@@ -116,10 +121,12 @@ export function Compendium({
   cleared,
   skinIdx,
   onClose,
+  discovered = [],
 }: {
   cleared: number;
   skinIdx: number;
   onClose: () => void;
+  discovered?: string[];
 }) {
   const [tab, setTab] = useState<Tab>("poderes");
   const [query, setQuery] = useState("");
@@ -184,6 +191,7 @@ export function Compendium({
     { id: "combos", label: `★ Combos (${SYNERGIES.length})` },
     { id: "bestiario", label: `🦠 Bestiário (${CREATURES.length})` },
     { id: "chefoes", label: `👹 Chefões (${BOSSES.length})` },
+    { id: "guia", label: "🧫 Guia da placa" },
   ];
 
   return (
@@ -460,7 +468,11 @@ export function Compendium({
             <>
               <p className="mt-3 text-sm leading-snug text-[#a8d8c8]">
                 Pegou os dois poderes de um combo na mesma partida? Ele ativa na hora, com efeito
-                extra. Toque num ingrediente para abrir o poder no compêndio.
+                extra — e entra pra sua coleção de formas:{" "}
+                <strong className="text-[#ffc24d]">
+                  {SYNERGIES.filter((x) => discovered.includes(x.id)).length}/{SYNERGIES.length} descobertos
+                </strong>
+                . Toque num ingrediente para abrir o poder no compêndio.
               </p>
               {combos.length === 0 ? (
                 <p className="mt-6 rounded-3xl bg-black/28 px-4 py-6 text-center font-bold text-[#8fc7b8]">
@@ -488,6 +500,15 @@ export function Compendium({
                           {locked && (
                             <span className="rounded-full bg-[#5c1220]/80 px-2 py-0.5 text-[10px] font-black tracking-widest text-[#ffb3b3] uppercase">
                               🔒 Tem poder bloqueado aqui
+                            </span>
+                          )}
+                          {discovered.includes(s.id) ? (
+                            <span className="rounded-full bg-[#2ee6a8]/20 px-2 py-0.5 text-[10px] font-black tracking-widest text-[#a8ffd9] uppercase">
+                              ✅ Já descoberto
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-black tracking-widest text-white/60 uppercase">
+                              ❓ Ainda não descoberto
                             </span>
                           )}
                         </div>
@@ -686,11 +707,114 @@ export function Compendium({
             </>
           )}
 
+          {tab === "guia" && (
+            <>
+              <p className="mt-3 text-sm leading-snug text-[#a8d8c8]">
+                Tudo que muda o rumo de uma run: elites com afixo, eventos da placa, escolhas
+                de rumo, cepas, desafios e a caça por espécie.
+              </p>
+
+              <h3 className="mt-5 text-lg font-black text-[#ffc24d]">👑 Elites com afixo</h3>
+              <p className="mt-1 text-sm leading-snug text-[#a8d8c8]">
+                Da horda 8 em diante, elites coroados nascem com um afixo visível (anel colorido
+                e ícone sobre o bicho). Pagam mais moedas e quase sempre largam cura.
+              </p>
+              <div className="mt-3 space-y-2">
+                {ELITE_AFFIXES.map((a) => (
+                  <article key={a.id} className="rounded-3xl border bg-black/28 p-3.5" style={{ borderColor: a.color }}>
+                    <h4 className="font-black" style={{ color: a.color }}>{a.icon} {a.name}</h4>
+                    <p className="mt-0.5 text-[15px] leading-snug">{a.desc}</p>
+                    <p className="mt-0.5 text-[15px] leading-snug text-[#ffe9a8]">💡 {a.tip}</p>
+                  </article>
+                ))}
+              </div>
+
+              <h3 className="mt-6 text-lg font-black text-[#38c8ff]">🧫 Eventos da placa e escolhas de rumo</h3>
+              <p className="mt-1 text-sm leading-snug text-[#a8d8c8]">
+                Entre hordas, a placa oferece decisões rápidas de risco/recompensa — cada jogador
+                escolhe a sua, sem travar o grupo, e dá pra pular. Nas hordas 12 e 16 vem a
+                escolha de rumo, que muda o estilo da build.
+              </p>
+              <div className="mt-3 space-y-2">
+                {PETRI_EVENTS.map((e) => (
+                  <article key={e.id} className="rounded-3xl border bg-black/28 p-3.5" style={{ borderColor: e.color }}>
+                    <h4 className="font-black" style={{ color: e.color }}>
+                      {e.icon} {e.name}
+                      {e.kind === "rumo" ? <span className="ml-2 rounded-full bg-white/12 px-2 py-0.5 text-[10px] tracking-widest text-white/80 uppercase">rumo</span> : null}
+                    </h4>
+                    <p className="mt-0.5 text-[15px] leading-snug">{e.desc}</p>
+                  </article>
+                ))}
+              </div>
+
+              <h3 className="mt-6 text-lg font-black text-[#2ee6a8]">🧬 Cepas iniciais</h3>
+              <div className="mt-3 space-y-2">
+                {STRAINS.map((st) => (
+                  <article key={st.id} className="rounded-3xl border bg-black/28 p-3.5" style={{ borderColor: st.color }}>
+                    <h4 className="font-black" style={{ color: st.color }}>{st.icon} {st.name}</h4>
+                    <p className="mt-0.5 text-[15px] leading-snug">{st.desc}</p>
+                  </article>
+                ))}
+              </div>
+
+              <h3 className="mt-6 text-lg font-black text-[#c792ff]">🎛️ Desafios opt-in</h3>
+              <p className="mt-1 text-sm leading-snug text-[#a8d8c8]">
+                Dificuldade extra que você liga quando quer — paga essência a mais e empilha.
+              </p>
+              <div className="mt-3 space-y-2">
+                {MODIFIERS.map((m) => (
+                  <article key={m.id} className="rounded-3xl border bg-black/28 p-3.5" style={{ borderColor: m.color }}>
+                    <h4 className="font-black" style={{ color: m.color }}>
+                      {m.icon} {m.name} <span className="text-[#e3ccff]">· ✨ +{Math.round(m.essenceBonus * 100)}%</span>
+                    </h4>
+                    <p className="mt-0.5 text-[15px] leading-snug">{m.desc}</p>
+                  </article>
+                ))}
+              </div>
+
+              <h3 className="mt-6 text-lg font-black text-[#ff8ad8]">🎯 Caça por espécie</h3>
+              <p className="mt-1 text-sm leading-snug text-[#a8d8c8]">
+                Absorver muito o mesmo bicho atrai a mutação dele nas escolhas de evolução.
+                Quem dá o quê:
+              </p>
+              <div className="mt-3 space-y-1.5">
+                {Object.entries(HUNT_POWER).map(([kind, powerId]) => {
+                  const power = POWER_BY_ID.get(powerId);
+                  if (!power) return null;
+                  return (
+                    <p key={kind} className="rounded-2xl bg-black/28 px-3.5 py-2.5 text-[15px] font-bold">
+                      {ENEMY_NAMES[kind as EnemyKind] ?? kind} →{" "}
+                      <button
+                        type="button"
+                        onClick={() => openPower(power.id)}
+                        className="font-black underline decoration-dotted underline-offset-4"
+                        style={{ color: power.color }}
+                        aria-label={`Abrir ${power.name} no compêndio`}
+                      >
+                        {power.icon} {power.name}
+                      </button>
+                    </p>
+                  );
+                })}
+              </div>
+
+              <h3 className="mt-6 text-lg font-black text-[#ffc24d]">🎲 Anti-frustração</h3>
+              <p className="mt-1 text-[15px] leading-snug text-[#e6fff5]">
+                Nas evoluções: 2 roletas grátis por run (depois custam moedas), até 3
+                banimentos pra tirar poder indesejado da run e épico+ garantido após 5 escolhas
+                sem raridade alta. Na lojinha, épico+ garantido após 4 vitrines sem. Poder que
+                você já pegou aparece mais pra upar a build — sem sumir com a variedade.
+              </p>
+            </>
+          )}
+
           {tab === "chefoes" && (
             <>
               <p className="mt-3 text-sm leading-snug text-[#a8d8c8]">
                 Um chefão guarda cada 5ª horda. No modo infinito eles voltam, cada vez mais
-                fortes. Absorver chefões também libera skins — inclusive as míticas.
+                fortes. Absorver chefões também libera skins — inclusive as míticas. Todo chefão
+                muda de fase aos 50% de vida e entra em última fúria aos 25%: padrão mais rápido
+                e pancadas telegrafadas com marcas vermelhas no chão — saia de cima da marca!
               </p>
               <div className="mt-4 space-y-3">
                 {BOSSES.map((boss, i) => (

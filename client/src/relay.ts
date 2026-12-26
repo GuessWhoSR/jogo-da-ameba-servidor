@@ -95,6 +95,9 @@ export interface CreateRoomOpts {
   difficulty: number;
   isPublic: boolean;
   serverName: string;
+  strain?: number;
+  modifiers?: string[];
+  totalWaves?: number;
 }
 
 export interface JoinRoomOpts {
@@ -102,6 +105,7 @@ export interface JoinRoomOpts {
   name: string;
   skin: number;
   accessory: string | null;
+  strain?: number;
 }
 
 interface Pending {
