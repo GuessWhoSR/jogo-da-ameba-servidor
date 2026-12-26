@@ -175,6 +175,28 @@ try {
   const saveCode = prog.saveCode;
   check("código de sincronização gerado", saveCode.startsWith("AMEBA2-"), `${saveCode.length} caracteres`);
 
+  console.log("== desafio semanal ==");
+  const weeklyTester = "teste-semana-01";
+  const week = "2026-12-21";
+  await action("saveRecord", {
+    clientId: weeklyTester, name: "SemanaTeste", mode: "solo", seconds: 700,
+    kills: 500, level: 20, bosses: 3, difficulty: 1, victory: false, wave: 16, weekly: week,
+  });
+  const claim1 = await action("claimWeekly", { clientId: weeklyTester, week });
+  check("metas da semana pagam horda 10+15", claim1.grantedFragments === 25 && claim1.bestWave === 16, JSON.stringify(claim1));
+  const claim2 = await action("claimWeekly", { clientId: weeklyTester, week });
+  check("resgatar de novo não paga duas vezes", claim2.grantedFragments === 0);
+  await action("saveRecord", {
+    clientId: weeklyTester, name: "SemanaTeste", mode: "solo", seconds: 900,
+    kills: 800, level: 24, bosses: 4, difficulty: 1, victory: true, wave: 20, weekly: week,
+  });
+  const claim3 = await action("claimWeekly", { clientId: weeklyTester, week });
+  check("vitória da semana paga a meta final", claim3.grantedFragments === 15 && claim3.weeklyClaimed === 7);
+  const weeklyRanking = await action("listRecords", { limit: 10, sort: "wave", mode: "all", weekly: week, clientId: weeklyTester });
+  check("ranking da semana só tem runs da semana", weeklyRanking.records.length === 2 && weeklyRanking.records[0].wave === 20);
+  const weeklyProg = await action("getProgress", { clientId: weeklyTester });
+  check("progresso guarda semana e metas", weeklyProg.weeklyKey === week && weeklyProg.weeklyClaimed === 7 && weeklyProg.fragment.fragments === 40);
+
   const login = await action("loginWithCode", { clientId: guest, code: hostCode });
   check("entrar com código fixo carrega a conta", login.ok && login.coins === 460 && login.accountCode === hostCode);
 
@@ -367,6 +389,11 @@ try {
   const inputTimers = players.map((c, i) =>
     setInterval(() => c.send({ t: "input", input: { x: i % 2 ? -0.6 : 0.6, y: 0.3, dash: false, seq: ++seq } }), 33),
   );
+  // Sinal do coop: jogador 2 marca perigo; o snapshot autoritativo
+  // carrega o ping pra todo mundo. O segundo sinal imediato cai no
+  // anti-spam do núcleo e não substitui o primeiro.
+  players[1].send({ t: "input", input: { x: 0.6, y: 0.3, dash: false, seq: ++seq, signalId: "perigo", signalSeq: 1 } });
+  players[1].send({ t: "input", input: { x: 0.6, y: 0.3, dash: false, seq: ++seq, signalId: "comemorar", signalSeq: 2 } });
   const pingStart = Date.now();
   players[1].send({ t: "ping", ts: pingStart });
   const pong = await players[1].waitFor((m) => m.t === "pong");
@@ -380,6 +407,17 @@ try {
   check("ping medido", pingMs < 1000, `${pingMs} ms (local)`);
   const lastSnap = JSON.parse(players[1].messages.filter((m) => m.t === "snapshot").at(-1).data);
   check("snapshot autoritativo com 4 jogadores", lastSnap.players.length === 4 && lastSnap.t > 0.5, `t=${lastSnap.t}`);
+  const signalSnaps = players[2].messages
+    .filter((m) => m.t === "snapshot")
+    .map((m) => { try { return JSON.parse(m.data).signals ?? []; } catch { return []; } });
+  check(
+    "ping de perigo chega pros parceiros no snapshot",
+    signalSnaps.some((sigs) => sigs.some((sig) => sig[0] === 1 && sig[1] === "perigo")),
+  );
+  check(
+    "anti-spam: segundo sinal imediato não substitui o primeiro",
+    !signalSnaps.some((sigs) => sigs.some((sig) => sig[1] === "comemorar")),
+  );
 
   // Criador cai: a sala NÃO fecha e a partida continua pros outros.
   const snapsBefore = players[1].count((m) => m.t === "snapshot");
