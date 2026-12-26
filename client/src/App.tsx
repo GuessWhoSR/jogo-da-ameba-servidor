@@ -81,6 +81,7 @@ import { AmebaPreview } from "./previews";
 import menuBgTall from "./assets/menu-bg-tall.webp";
 import menuBgWide from "./assets/menu-bg-wide.webp";
 import { Compendium } from "./Compendium";
+import { ProfileView } from "./profile";
 import { Talents } from "./Talents";
 import {
   NEWS,
@@ -133,7 +134,7 @@ function SafeAreaTopScrim({ backgroundColor }: { backgroundColor?: string }) {
 type Screen = "menu" | "lobby" | "game" | "arena";
 type MenuTab =
   | "jogar" | "multi" | "talentos" | "skins" | "loja"
-  | "compendio" | "ranking" | "progresso" | "novidades" | "ajuda";
+  | "compendio" | "ranking" | "perfil" | "progresso" | "novidades" | "ajuda";
 
 const MENU_TABS: { id: MenuTab; icon: string; label: string; color: string }[] = [
   { id: "jogar", icon: "🎮", label: "Jogar", color: "#2ee6a8" },
@@ -143,6 +144,7 @@ const MENU_TABS: { id: MenuTab; icon: string; label: string; color: string }[] =
   { id: "loja", icon: "🛍️", label: "Loja", color: "#ffc24d" },
   { id: "compendio", icon: "📖", label: "Compêndio", color: "#ffe9a8" },
   { id: "ranking", icon: "🏆", label: "Ranking", color: "#38c8ff" },
+  { id: "perfil", icon: "🏅", label: "Perfil", color: "#ffc24d" },
   { id: "progresso", icon: "📱", label: "Progresso", color: "#2ee6a8" },
   { id: "novidades", icon: "📰", label: "Novidades", color: "#7ae0ff" },
   { id: "ajuda", icon: "❓", label: "Ajuda", color: "#e6fff5" },
@@ -1243,6 +1245,12 @@ export function App() {
   // Ranking separado por dificuldade: cada uma tem sua lista. Abre na
   // dificuldade que o jogador está jogando; tocou numa aba, ela manda.
   const [rankDifficulty, setRankDifficulty] = useState(0);
+  // Perfil público aberto pelo ranking (toque numa pessoa da lista).
+  const [profileTarget, setProfileTarget] = useState<{
+    profileId: string;
+    name: string;
+    isMine: boolean;
+  } | null>(null);
   const rankDiffTouchedRef = useRef(false);
   const [arenaHud, setArenaHud] = useState<ArenaHud>(EMPTY_ARENA_HUD);
   const [showCompendium, setShowCompendium] = useState(false);
@@ -1435,6 +1443,18 @@ export function App() {
   const progress = useQuery({
     queryKey: ["progress", clientId],
     queryFn: () => api.getProgress({ clientId }),
+  });
+
+  // Perfil/conquistas: o meu na aba Perfil e o público pelo ranking.
+  const myProfile = useQuery({
+    queryKey: ["profile", "mine", clientId],
+    queryFn: () => api.getMyProfile({ clientId }),
+    enabled: screen === "menu" && menuTab === "perfil",
+  });
+  const publicProfile = useQuery({
+    queryKey: ["profile", "public", profileTarget?.profileId ?? ""],
+    queryFn: () => api.getPublicProfile({ profileId: profileTarget?.profileId ?? "" }),
+    enabled: profileTarget !== null,
   });
 
   // Public server list: refreshed while the Multijogador tab is open so
@@ -1862,11 +1882,13 @@ export function App() {
         difficulty: state.difficulty,
         victory: state.victory,
         wave: state.wave,
+        damageByPower: { ...me.dmgByPower },
         ...(runConfigRef.current.daily ? { daily: runConfigRef.current.daily } : {}),
         ...(weekly ? { weekly } : {}),
       })
       .then(async () => {
         queryClient.invalidateQueries({ queryKey: ["records"] });
+        queryClient.invalidateQueries({ queryKey: ["profile"] });
         // Desafio semanal: grava o recorde e já resgata as metas de
         // Fragmento que essa run destravou (o servidor confere).
         if (weekly) {
@@ -5117,7 +5139,7 @@ export function App() {
       <main
         className={
           menuTab === null
-            ? "relative z-10 mx-auto flex min-h-dvh w-full max-w-7xl flex-col px-5 pt-4 pb-safe min-[900px]:px-14 min-[900px]:pt-8"
+            ? "relative z-10 mx-auto flex min-h-dvh w-full max-w-7xl flex-col px-5 pt-3 pb-safe min-[900px]:px-14 min-[900px]:pt-8"
             : "relative z-10 mx-auto w-full max-w-2xl px-4 pt-5 pb-12 min-[900px]:max-w-3xl min-[900px]:px-6"
         }
       >
@@ -5127,7 +5149,7 @@ export function App() {
               <h1 className="menu-title font-black tracking-tight uppercase italic">
                 <span className="block text-[22px] leading-none text-white min-[900px]:text-4xl">
                   {lang === "en" ? "Amoeba" : "Jogo da"}</span>
-                <span className="menu-title-ameba block text-[50px] leading-[0.95] min-[900px]:text-[88px]">
+                <span className="menu-title-ameba block text-[44px] leading-[0.95] min-[900px]:text-[88px]">
                   {lang === "en" ? "Game" : "Ameba"}</span>
               </h1>
               <p
@@ -5139,7 +5161,7 @@ export function App() {
             </div>
 
             <nav
-              className="mt-2.5 flex w-[74%] max-w-[330px] flex-col gap-1 min-[900px]:mt-5 min-[900px]:w-full min-[900px]:max-w-[430px] min-[900px]:gap-1.5"
+              className="mt-2 flex w-[74%] max-w-[330px] flex-col gap-1 min-[900px]:mt-5 min-[900px]:w-full min-[900px]:max-w-[430px] min-[900px]:gap-1.5"
               aria-label={tr("Menu principal")}
             >
               {MENU_TABS.map((tab, i) => {
@@ -5153,7 +5175,7 @@ export function App() {
                     className={
                       isPlay
                         ? "menu-item pulse-glow flex min-h-12 items-center gap-3 rounded-full bg-[linear-gradient(92deg,#12d98a_0%,#2ee6a8_55%,#7dffc4_100%)] pr-5 pl-4 text-left shadow-[0_10px_30px_rgba(46,230,168,0.45)] min-[900px]:min-h-16"
-                        : "menu-item flex min-h-9 items-center gap-3 rounded-full border border-white/18 bg-[#03182e]/55 pr-4 pl-3.5 text-left shadow-[0_6px_18px_rgba(0,8,26,0.45)] backdrop-blur-[3px] min-[900px]:min-h-11"
+                        : "menu-item flex min-h-[34px] items-center gap-3 rounded-full border border-white/18 bg-[#03182e]/55 pr-4 pl-3.5 text-left shadow-[0_6px_18px_rgba(0,8,26,0.45)] backdrop-blur-[3px] min-[900px]:min-h-11"
                     }
                     style={{ animationDelay: `${i * 45}ms` }}
                   >
@@ -5188,7 +5210,7 @@ export function App() {
               })}
             </nav>
 
-            <div className="mt-3">{menuChips}</div>
+            <div className="mt-2">{menuChips}</div>
           </>
         ) : (
           <>
@@ -6291,6 +6313,9 @@ export function App() {
                 ? tr("Só as runs do desafio desta semana, todo mundo na mesma placa e com os mesmos dois mutadores. Segunda-feira zera e muda a regra!")
               : tf("Cada dificuldade tem seu próprio ranking: aqui só entram runs do {0}. Horda gigante no Normal não rouba o topo do Pesadelo! Passou da 20, é modo infinito.", tr((DIFFICULTIES[rankDifficulty] ?? DIFFICULTIES[0]!).name))}
           </p>
+          <p className="mt-1.5 text-sm font-black text-[#ffc24d]">
+            {tr("👆 Toque numa pessoa da lista pra ver o perfil, as conquistas e as medalhas dela.")}
+          </p>
           {rankMode !== "daily" && rankMode !== "weekly" && (
             <>
               <p className="mt-3 text-xs font-black text-white/50">{tr("Dificuldade")}</p>
@@ -6399,9 +6424,14 @@ export function App() {
                           ? tf("Nv {0}", r.level)
                           : `${r.bosses}`;
                 return (
-                  <li
-                    key={r.id}
-                    className={`flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-sm ${
+                  <li key={r.id}>
+                    <button
+                      type="button"
+                      aria-label={tf("Ver perfil de {0}", r.name)}
+                      onClick={() =>
+                        setProfileTarget({ profileId: r.profileId, name: r.name, isMine: r.isMine })
+                      }
+                      className={`flex w-full items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-sm transition active:scale-[0.99] ${
                       r.title === "titulo-lenda"
                         ? "border-2 border-[#ffc24d]/80 bg-[#ffc24d]/10 shadow-[0_0_18px_-4px_#ffc24d]"
                         : r.isMine
@@ -6427,6 +6457,8 @@ export function App() {
                     <span className="shrink-0 text-base font-black tabular-nums text-[#ffc24d]">
                       {headline}
                     </span>
+                    <span aria-hidden="true" className="shrink-0 text-white/40">›</span>
+                    </button>
                   </li>
                 );
               })}
@@ -6447,6 +6479,29 @@ export function App() {
         </section>
 
 
+          </>
+        )}
+
+        {menuTab === "perfil" && (
+          <>
+        <div className="mt-6 flex items-center gap-3">
+          <h2 className="text-xl font-black" style={{ color: "#ffc24d" }}>{tr("🏅 Seu perfil")}</h2>
+          <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
+        </div>
+        <p className="mt-1 text-sm font-bold text-white/60">
+          {tr("Suas conquistas pessoais, medalhas e troféus. Quem te achar no ranking pode ver esse perfil também!")}
+        </p>
+        <div className="mt-3">
+          {myProfile.data ? (
+            <ProfileView profile={myProfile.data.profile} isMine />
+          ) : (
+            <p className="rounded-2xl bg-black/28 px-4 py-6 text-center font-bold text-[#8fc7b8]">
+              {myProfile.isError
+                ? tr("Não consegui carregar seu perfil agora. Tenta de novo daqui a pouco.")
+                : tr("Carregando seu perfil…")}
+            </p>
+          )}
+        </div>
           </>
         )}
 
@@ -6948,6 +7003,43 @@ export function App() {
         )}
         </div>
       </main>
+      {profileTarget && (
+        <div
+          className="fixed inset-0 z-50 overflow-y-auto bg-black/78 p-3 backdrop-blur-sm sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label={tf("Perfil de {0}", profileTarget.name)}
+          onClick={() => setProfileTarget(null)}
+        >
+          <div
+            className="lab lab-panel mx-auto my-4 w-full max-w-2xl rounded-3xl border border-[#ffc24d]/40 bg-[#07151d] p-4 pt-6 shadow-2xl sm:p-5 sm:pt-7"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <h2 className="min-w-0 truncate text-lg font-black text-[#ffc24d]">
+                🏅 {tf("Perfil de {0}", profileTarget.name)}
+              </h2>
+              <button
+                type="button"
+                aria-label={tr("Fechar perfil")}
+                onClick={() => setProfileTarget(null)}
+                className="shrink-0 rounded-full border border-white/30 px-4 py-2 text-sm font-black text-white/85 active:scale-95"
+              >
+                ✕ {tr("Fechar")}
+              </button>
+            </div>
+            {publicProfile.data?.profile ? (
+              <ProfileView profile={publicProfile.data.profile} isMine={profileTarget.isMine} />
+            ) : (
+              <p className="rounded-2xl bg-black/28 px-4 py-6 text-center font-bold text-[#8fc7b8]">
+                {publicProfile.isError || publicProfile.data
+                  ? tr("Não achei esse perfil. Ele pode ter mudado de conta.")
+                  : tr("Carregando perfil…")}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
       {showTalents && (
         <Talents
           essence={essence}

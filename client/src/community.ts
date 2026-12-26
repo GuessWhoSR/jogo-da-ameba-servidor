@@ -21,6 +21,12 @@ export interface NewsEntry {
 
 export const NEWS: NewsEntry[] = [
   {
+    icon: "🏅",
+    date: "2026-12-26",
+    title: "Perfil, conquistas e medalhas!",
+    body: "Nova aba Perfil com suas conquistas pessoais: horda máxima, poder que mais deu dano na vida, horda em cada dificuldade e 28 medalhas pra colecionar. E no ranking, toque numa pessoa pra ver o perfil dela!",
+  },
+  {
     icon: "📣",
     date: "2026-12-26",
     title: "Pacote da comunidade chegou!",
