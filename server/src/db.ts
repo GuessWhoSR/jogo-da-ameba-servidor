@@ -329,13 +329,42 @@ function columnSqlType(col: Column): string {
   return "INTEGER";
 }
 
-function columnDdl(col: Column): string {
+// Literal SQL de um default do schema (número/texto/booleano).
+function sqlLiteral(value: unknown): string | null {
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
+  if (typeof value === "string") return `'${value.replace(/'/g, "''")}'`;
+  return null;
+}
+
+// DEFAULT que acompanha a coluna no DDL. Sem ele, adicionar uma
+// coluna NOT NULL nova numa tabela que JÁ TEM linhas é recusado pelo
+// Postgres ("column ... contains null values"): a migração falhava
+// em toda tentativa, o banco nunca ficava pronto e o /health
+// reportava dbReady:false pra sempre (foi o que aconteceu com
+// fx_opacity & cia. na mega atualização, sobre o Neon já populado).
+// Com DEFAULT, as linhas existentes nascem preenchidas com o valor
+// do schema (fx_opacity=85, damage_numbers=1, discovered='[]', ...).
+// Coluna NOT NULL sem default no schema (ex.: timestamp com
+// $defaultFn) entra com o zero do tipo no ALTER, pelo mesmo motivo.
+// UNIQUE fica sem default constante no ALTER: preencher várias
+// linhas com o mesmo valor violaria a unicidade.
+function columnDefaultSql(col: Column, forAlter: boolean): string | null {
+  if (forAlter && col.isUnique) return null;
+  if (col.hasDefault) return sqlLiteral(col.defaultValue);
+  if (!forAlter || !col.isNotNull) return null;
+  return col.type === "text" ? "''" : "0";
+}
+
+function columnDdl(col: Column, forAlter = false): string {
   const parts = [quoteIdent(col.name)];
   if (col.primary && col.autoIncrement) {
     parts.push("SERIAL PRIMARY KEY");
     return parts.join(" ");
   }
   parts.push(columnSqlType(col));
+  const def = columnDefaultSql(col, forAlter);
+  if (def !== null) parts.push(`DEFAULT ${def}`);
   if (col.primary) parts.push("PRIMARY KEY");
   if (col.isNotNull) parts.push("NOT NULL");
   if (col.isUnique) parts.push("UNIQUE");
@@ -437,28 +466,58 @@ export class PgDb extends MemoryDb {
     }
   }
 
-  // Migração idempotente: cria as tabelas e colunas que faltarem.
-  // Rodar em toda subida é seguro (IF NOT EXISTS em tudo).
+  // Migração idempotente: cria as tabelas e colunas que faltarem,
+  // sem apagar nem reescrever o que já existe (contas, progresso e
+  // ranking ficam intactos; coluna nova só preenche as linhas
+  // antigas com o default do schema). Rodar em toda subida é seguro.
   private async migrate(): Promise<void> {
+    // Tudo numa consulta só: Render (Virgínia) -> Neon (São Paulo)
+    // tem latência alta por ida-e-volta, e são dezenas de comandos.
+    // Sem parâmetros, o driver usa o protocolo simples e o Postgres
+    // executa o lote como uma transação implícita (tudo ou nada).
+    const statements: string[] = [];
     for (const table of PERSISTED_SCHEMA_TABLES) {
+      const name = quoteIdent(tableName(table));
       const columns = Object.values(table.columns);
-      await this.pool.query(
-        `CREATE TABLE IF NOT EXISTS ${quoteIdent(tableName(table))} (${columns.map(columnDdl).join(", ")})`,
+      statements.push(
+        `CREATE TABLE IF NOT EXISTS ${name} (${columns.map((c) => columnDdl(c)).join(", ")})`,
       );
       for (const col of columns) {
         if (col.primary) continue;
-        await this.pool.query(
-          `ALTER TABLE ${quoteIdent(tableName(table))} ADD COLUMN IF NOT EXISTS ${columnDdl(col)}`,
+        const colName = quoteIdent(col.name);
+        // forAlter=true: o DEFAULT vai junto pra tabela populada
+        // aceitar a coluna NOT NULL nova (ver columnDefaultSql).
+        statements.push(
+          `ALTER TABLE ${name} ADD COLUMN IF NOT EXISTS ${columnDdl(col, true)}`,
         );
+        // Cura coluna que já existia sem default / aceitando NULL
+        // (criada por versão anterior ou migração parcial): fixa o
+        // default do schema, preenche NULLs e só então exige NOT
+        // NULL. Tudo idempotente e sem tocar nos valores já salvos.
+        const def = columnDefaultSql(col, true);
+        if (col.hasDefault && def !== null) {
+          statements.push(
+            `ALTER TABLE ${name} ALTER COLUMN ${colName} SET DEFAULT ${def}`,
+          );
+        }
+        if (col.isNotNull && def !== null) {
+          statements.push(
+            `UPDATE ${name} SET ${colName} = ${def} WHERE ${colName} IS NULL`,
+          );
+        }
+        if (col.isNotNull) {
+          statements.push(
+            `ALTER TABLE ${name} ALTER COLUMN ${colName} SET NOT NULL`,
+          );
+        }
       }
     }
     // Índices das consultas quentes (login, sessão, progresso, ranking).
-    await this.pool.query(
+    statements.push(
       `CREATE INDEX IF NOT EXISTS "sessions_account_idx" ON "sessions" ("account_id")`,
-    );
-    await this.pool.query(
       `CREATE INDEX IF NOT EXISTS "records_player_idx" ON "records" ("player_key")`,
     );
+    await this.pool.query(statements.join(";\n"));
   }
 
   // Primeira vez no Postgres: se ele estiver vazio e existir o
@@ -485,12 +544,25 @@ export class PgDb extends MemoryDb {
       if ((count.rows[0]?.n ?? 0) > 0) continue;
       const columns = Object.values(table.columns);
       for (const stored of rows) {
-        const row = revive(stored) as Row;
+        const storedRow = revive(stored) as Row;
+        // Linha antiga pode não ter os campos novos do schema (ex.:
+        // progresso salvo antes da mega atualização, sem fxOpacity):
+        // buildInsertRow completa com os defaults em vez de mandar
+        // NULL pra coluna NOT NULL e derrubar a subida inteira.
+        const row = buildInsertRow(table, storedRow, () => storedRow.id ?? null);
         const names = columns.map((c) => quoteIdent(c.name)).join(", ");
         const placeholders = columns.map((_, i) => `$${i + 1}`).join(", ");
         await this.pool.query(
           `INSERT INTO ${quoteIdent(tableName(table))} (${names}) VALUES (${placeholders}) ON CONFLICT DO NOTHING`,
-          columns.map((c) => toDbValue(row[c.key] ?? null)),
+          columns.map((c) => {
+            let value = row[c.key];
+            if ((value === null || value === undefined) && c.isNotNull) {
+              if (c.hasDefault) value = c.defaultValue;
+              else if (c.defaultFn) value = c.defaultFn();
+              else if (!c.isUnique) value = c.type === "text" ? "" : 0;
+            }
+            return toDbValue(value ?? null);
+          }),
         );
       }
       // Reajusta a sequência do id pra não colidir com os importados.
