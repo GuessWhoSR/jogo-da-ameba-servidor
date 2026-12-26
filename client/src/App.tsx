@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "./api";
+import {
+  api,
+  getAuthState,
+  linkAccountCode,
+  loginAccount,
+  logoutAccount,
+  registerAccount,
+  type AuthUserInfo,
+} from "./api";
 import {
   ACCESSORIES,
   ACTIVES,
@@ -82,6 +90,11 @@ const FIELDS = {
   joinRoom: { code: { maxLength: 8 } },
   loginWithCode: { code: { maxLength: 40 } },
   claimProgress: { code: { maxLength: 4000 } },
+  auth: {
+    username: { maxLength: 24 },
+    password: { maxLength: 128 },
+    linkCode: { maxLength: 40 },
+  },
 };
 function SafeAreaTopScrim({ backgroundColor }: { backgroundColor?: string }) {
   return (
@@ -919,6 +932,17 @@ export function App() {
   const [loginCode, setLoginCode] = useState("");
   const [loginMsg, setLoginMsg] = useState("");
   const [codeCopied, setCodeCopied] = useState(false);
+  // Conta com usuário/senha (sessão httpOnly no servidor).
+  const [authUser, setAuthUser] = useState<AuthUserInfo | null>(null);
+  const [authStorage, setAuthStorage] = useState<string>("arquivo");
+  const [authDbReady, setAuthDbReady] = useState(true);
+  const [authMode, setAuthMode] = useState<"entrar" | "criar">("entrar");
+  const [authUsername, setAuthUsername] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authPassword2, setAuthPassword2] = useState("");
+  const [authLinkCode, setAuthLinkCode] = useState("");
+  const [authMsg, setAuthMsg] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
   const [accessCopied, setAccessCopied] = useState(false);
   const saveCodeRef = useRef<HTMLDivElement>(null);
   const [showVictory, setShowVictory] = useState(false);
@@ -1171,6 +1195,112 @@ export function App() {
     },
     onError: () => setClaimMsg("Não consegui sincronizar agora. Tenta de novo."),
   });
+
+  // Quem está logado neste aparelho (cookie de sessão): carrega uma
+  // vez ao abrir; o progresso já vem da conta pelo servidor.
+  useEffect(() => {
+    let alive = true;
+    void getAuthState().then((state) => {
+      if (!alive) return;
+      setAuthUser(state.user);
+      setAuthStorage(state.storage);
+      setAuthDbReady(state.dbReady);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const afterAuthChange = useCallback(() => {
+    prefsHydratedRef.current = false;
+    prefsDirtyRef.current.clear();
+    queryClient.invalidateQueries({ queryKey: ["progress"] });
+    queryClient.invalidateQueries({ queryKey: ["records"] });
+    queryClient.invalidateQueries({ queryKey: ["servers"] });
+  }, [queryClient]);
+
+  const submitAuth = useCallback(async () => {
+    const username = authUsername.trim();
+    if (username.length < 3) {
+      setAuthMsg("O nome de usuário precisa ter pelo menos 3 caracteres.");
+      return;
+    }
+    if (authPassword.length < 6) {
+      setAuthMsg("A senha precisa ter pelo menos 6 caracteres.");
+      return;
+    }
+    if (authMode === "criar" && authPassword !== authPassword2) {
+      setAuthMsg("As senhas não batem. Confere aí e tenta de novo.");
+      return;
+    }
+    setAuthBusy(true);
+    setAuthMsg("");
+    try {
+      const result =
+        authMode === "criar"
+          ? await registerAccount({
+              username,
+              password: authPassword,
+              currentClientId: clientId,
+              linkCode: authLinkCode.trim() || undefined,
+            })
+          : await loginAccount({ username, password: authPassword });
+      setAuthUser(result.user);
+      setAuthStorage(result.storage);
+      setAuthDbReady(result.dbReady);
+      setAuthPassword("");
+      setAuthPassword2("");
+      setAuthLinkCode("");
+      afterAuthChange();
+      setAuthMsg(
+        authMode === "criar"
+          ? `Conta criada, ${result.user?.username}! 🎉 Seu progresso (${result.coins} moedas, ${result.cleared} dificuldade(s) fechada(s)) agora mora na sua conta: entra com usuário e senha em qualquer aparelho que ele vem junto, sem código nenhum.`
+          : `Você entrou, ${result.user?.username}! 🎉 Progresso carregado: ${result.coins} moedas e ${result.cleared} dificuldade(s) fechada(s). Tudo que você ganhar fica salvo na conta automaticamente.`,
+      );
+    } catch (err) {
+      setAuthMsg(err instanceof Error ? err.message : "Não consegui agora. Tenta de novo.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }, [authMode, authUsername, authPassword, authPassword2, authLinkCode, clientId, afterAuthChange]);
+
+  const submitLogout = useCallback(async () => {
+    setAuthBusy(true);
+    try {
+      const state = await logoutAccount();
+      setAuthUser(null);
+      setAuthStorage(state.storage);
+      setAuthDbReady(state.dbReady);
+      afterAuthChange();
+      setAuthMsg("Você saiu da conta neste aparelho. Seu progresso continua salvo nela — é só entrar com usuário e senha de novo, aqui ou em outro aparelho.");
+    } catch {
+      setAuthMsg("Não consegui sair agora. Tenta de novo.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }, [afterAuthChange]);
+
+  const submitLinkCode = useCallback(async () => {
+    if (authLinkCode.trim().length < 6) {
+      setAuthMsg("Cola seu código fixo (AMEBA-XXXX-XXXX) pra vincular.");
+      return;
+    }
+    setAuthBusy(true);
+    setAuthMsg("");
+    try {
+      const result = await linkAccountCode(authLinkCode.trim());
+      setAuthUser(result.user);
+      setAuthStorage(result.storage);
+      setAuthDbReady(result.dbReady);
+      setAuthLinkCode("");
+      afterAuthChange();
+      setAuthMsg(`Código vinculado! 🎉 O progresso dele foi juntado na sua conta: agora são ${result.coins} moedas e ${result.cleared} dificuldade(s) fechada(s), e nada foi apagado.`);
+    } catch (err) {
+      setAuthMsg(err instanceof Error ? err.message : "Não consegui vincular agora. Tenta de novo.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }, [authLinkCode, afterAuthChange]);
 
   const savePreferences = useMutation({
     mutationFn: (args: Parameters<typeof api.savePreferences>[0]) =>
@@ -3813,6 +3943,18 @@ export function App() {
       >
         ✨ {essence} essência · 🌳 {myTalentPoints} talentos
       </button>
+      <button
+        type="button"
+        onClick={() => setMenuTab("progresso")}
+        aria-label={
+          authUser
+            ? `Conta de ${authUser.username}: abrir progresso e conta`
+            : "Entrar ou criar conta: abrir progresso e conta"
+        }
+        className="inline-flex items-center gap-1.5 rounded-full border border-[#38c8ff]/60 bg-black/45 px-3 py-1.5 text-sm font-black text-[#bdeaff] backdrop-blur-sm transition active:scale-95 min-[900px]:px-4 min-[900px]:text-base"
+      >
+        👤 {authUser ? authUser.username : "Entrar"}
+      </button>
       {menuTab !== null && equippedAccessory && (
         <span className="rounded-full border border-white/20 bg-black/45 px-3 py-1.5 text-sm font-bold text-white/85 backdrop-blur-sm">
           Vestindo: {ACCESSORIES.find((a) => a.id === equippedAccessory)?.name}
@@ -4848,8 +4990,248 @@ export function App() {
           <h2 className="text-xl font-black" style={{ color: "#2ee6a8" }}>📱 Seu progresso</h2>
           <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
         </div>
-        <p className="mt-1 text-sm font-bold text-white/60">Um código fixo seu, progresso salvo automaticamente.</p>
-        <section className="mt-3 rounded-3xl border border-[#2ee6a8]/35 bg-black/28 p-5" aria-label="Sua conta e seu progresso">
+        <p className="mt-1 text-sm font-bold text-white/60">Conta com usuário e senha, progresso salvo automaticamente em qualquer aparelho.</p>
+        <section
+          className="mt-3 rounded-3xl border border-[#38c8ff]/40 bg-[linear-gradient(160deg,rgba(10,60,90,0.55),rgba(0,20,40,0.55))] p-5"
+          aria-label="Sua conta com usuário e senha"
+        >
+          {authUser ? (
+            <>
+              <div className="flex flex-wrap items-center gap-3">
+                <span
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[linear-gradient(180deg,#7ae0ff,#1c9fd8)] text-2xl shadow-[0_8px_20px_rgba(56,200,255,0.4)]"
+                  aria-hidden="true"
+                >
+                  👤
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-lg font-black text-white">
+                    {authUser.username}
+                  </p>
+                  <p className="text-sm font-bold text-[#8fc7b8]">
+                    ✅ Logado — progresso salvo na sua conta
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => void submitLogout()}
+                  aria-label="Sair da conta neste aparelho"
+                  className="rounded-full border border-white/30 px-4 py-2.5 text-sm font-black text-white/85 active:scale-95 disabled:opacity-40"
+                >
+                  {authBusy ? "Saindo…" : "Sair"}
+                </button>
+              </div>
+              <p className="mt-3 text-[15px] leading-snug text-[#c8ece0]">
+                Moedas, essência, talentos, acessórios, skins, dificuldades
+                e recordes ficam salvos <strong>na conta</strong> enquanto
+                você joga. Em outro celular ou PC, é só{" "}
+                <strong>entrar com seu usuário e senha</strong> que o
+                progresso vem junto — sem código de sincronização.
+              </p>
+              {authUser.linkedCode ? (
+                <p className="mt-2.5 text-sm font-bold text-[#8fc7b8]">
+                  🔗 Código fixo {authUser.linkedCode} já vinculado a esta
+                  conta.
+                </p>
+              ) : (
+                <div className="mt-4 border-t border-white/10 pt-4">
+                  <h3 className="text-base font-black text-[#7ae0ff]">
+                    🔗 Já jogava com código fixo?
+                  </h3>
+                  <p className="mt-1 text-[15px] leading-snug text-[#c8ece0]">
+                    Vincula ele aqui uma vez: o progresso do código é
+                    juntado na sua conta (o melhor dos dois lados, nada
+                    apaga).
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                    <input
+                      {...FIELDS.auth.linkCode}
+                      value={authLinkCode}
+                      onChange={(e) => setAuthLinkCode(e.target.value.toUpperCase())}
+                      placeholder="Seu código fixo (AMEBA-XXXX-XXXX)"
+                      aria-label="Código fixo para vincular à conta"
+                      autoCapitalize="characters"
+                      autoCorrect="off"
+                      className="min-w-0 basis-full rounded-full border border-white/25 bg-black/40 px-4 py-2.5 font-bold tracking-widest text-white placeholder:text-white/35 sm:basis-auto sm:flex-1"
+                    />
+                    <button
+                      type="button"
+                      disabled={authBusy || authLinkCode.trim().length < 6}
+                      onClick={() => void submitLinkCode()}
+                      aria-label="Vincular meu código fixo à conta"
+                      className="rounded-full bg-[#38c8ff] px-5 py-2.5 text-sm font-black text-[#03253b] active:scale-95 disabled:opacity-40"
+                    >
+                      {authBusy ? "Vinculando…" : "Vincular"}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <h3 className="text-lg font-black text-white">
+                👤 Sua conta no jogo
+              </h3>
+              <p className="mt-1 text-[15px] leading-snug text-[#c8ece0]">
+                Com <strong>usuário e senha</strong>, seu progresso fica
+                salvo na conta e te segue em qualquer aparelho — sem ficar
+                sincronizando código. Sem conta você continua jogando como
+                convidado, do mesmo jeito de sempre.
+              </p>
+              <div
+                className="mt-3 grid grid-cols-2 gap-1 rounded-full border border-white/15 bg-black/40 p-1"
+                role="tablist"
+                aria-label="Entrar ou criar conta"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authMode === "entrar"}
+                  onClick={() => {
+                    setAuthMode("entrar");
+                    setAuthMsg("");
+                  }}
+                  className={
+                    authMode === "entrar"
+                      ? "rounded-full bg-[#38c8ff] px-4 py-2.5 text-sm font-black text-[#03253b] active:scale-95"
+                      : "rounded-full px-4 py-2.5 text-sm font-black text-white/70 active:scale-95"
+                  }
+                >
+                  Entrar
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authMode === "criar"}
+                  onClick={() => {
+                    setAuthMode("criar");
+                    setAuthMsg("");
+                  }}
+                  className={
+                    authMode === "criar"
+                      ? "rounded-full bg-[#2ee6a8] px-4 py-2.5 text-sm font-black text-[#03251b] active:scale-95"
+                      : "rounded-full px-4 py-2.5 text-sm font-black text-white/70 active:scale-95"
+                  }
+                >
+                  Criar conta
+                </button>
+              </div>
+              <form
+                className="mt-3 flex flex-col gap-2.5"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void submitAuth();
+                }}
+              >
+                <label className="text-sm font-bold text-[#8fc7b8]" htmlFor="auth-username">
+                  Nome de usuário
+                </label>
+                <input
+                  {...FIELDS.auth.username}
+                  id="auth-username"
+                  value={authUsername}
+                  onChange={(e) => setAuthUsername(e.target.value)}
+                  placeholder="Ex.: JulioAmeba"
+                  aria-label="Nome de usuário"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  className="w-full rounded-2xl border border-[#38c8ff]/40 bg-black/40 px-4 py-3 text-base font-bold text-white placeholder:text-white/35 focus:border-[#38c8ff] focus:outline-none"
+                />
+                <label className="text-sm font-bold text-[#8fc7b8]" htmlFor="auth-password">
+                  Senha
+                </label>
+                <input
+                  {...FIELDS.auth.password}
+                  id="auth-password"
+                  type="password"
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="Sua senha (mínimo 6 caracteres)"
+                  aria-label="Senha"
+                  autoComplete={authMode === "criar" ? "new-password" : "current-password"}
+                  className="w-full rounded-2xl border border-[#38c8ff]/40 bg-black/40 px-4 py-3 text-base font-bold text-white placeholder:text-white/35 focus:border-[#38c8ff] focus:outline-none"
+                />
+                {authMode === "criar" && (
+                  <>
+                    <label className="text-sm font-bold text-[#8fc7b8]" htmlFor="auth-password2">
+                      Repete a senha
+                    </label>
+                    <input
+                      {...FIELDS.auth.password}
+                      id="auth-password2"
+                      type="password"
+                      value={authPassword2}
+                      onChange={(e) => setAuthPassword2(e.target.value)}
+                      placeholder="A mesma senha de novo"
+                      aria-label="Repete a senha"
+                      autoComplete="new-password"
+                      className="w-full rounded-2xl border border-[#38c8ff]/40 bg-black/40 px-4 py-3 text-base font-bold text-white placeholder:text-white/35 focus:border-[#38c8ff] focus:outline-none"
+                    />
+                    <label className="text-sm font-bold text-[#8fc7b8]" htmlFor="auth-link-code">
+                      Já jogava com código fixo? (opcional)
+                    </label>
+                    <input
+                      {...FIELDS.auth.linkCode}
+                      id="auth-link-code"
+                      value={authLinkCode}
+                      onChange={(e) => setAuthLinkCode(e.target.value.toUpperCase())}
+                      placeholder="AMEBA-XXXX-XXXX — traz seu progresso pra conta"
+                      aria-label="Código fixo para trazer o progresso para a conta nova"
+                      autoCapitalize="characters"
+                      autoCorrect="off"
+                      className="w-full rounded-2xl border border-white/25 bg-black/40 px-4 py-3 font-bold tracking-widest text-white placeholder:text-white/35 focus:border-[#38c8ff] focus:outline-none"
+                    />
+                    <p className="text-sm leading-snug font-bold text-[#ffe9b3]">
+                      ⚠️ Não pedimos e-mail, então{" "}
+                      <strong>não tem como recuperar a senha</strong> se você
+                      esquecer. Guarda ela bem, tá? O progresso que você já
+                      tem neste aparelho entra na conta nova automaticamente.
+                    </p>
+                  </>
+                )}
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  aria-label={authMode === "criar" ? "Criar minha conta" : "Entrar na minha conta"}
+                  className={
+                    authMode === "criar"
+                      ? "mt-1 w-full rounded-full bg-[linear-gradient(92deg,#12d98a,#2ee6a8)] px-5 py-3.5 text-base font-black text-[#03251b] shadow-[0_10px_30px_rgba(46,230,168,0.35)] active:scale-95 disabled:opacity-40"
+                      : "mt-1 w-full rounded-full bg-[linear-gradient(92deg,#1c9fd8,#38c8ff)] px-5 py-3.5 text-base font-black text-[#03253b] shadow-[0_10px_30px_rgba(56,200,255,0.35)] active:scale-95 disabled:opacity-40"
+                  }
+                >
+                  {authBusy
+                    ? authMode === "criar"
+                      ? "Criando…"
+                      : "Entrando…"
+                    : authMode === "criar"
+                      ? "🎉 Criar conta e salvar meu progresso"
+                      : "🔑 Entrar"}
+                </button>
+              </form>
+            </>
+          )}
+          {authMsg && (
+            <p className="mt-3 text-sm font-bold text-[#ffe9b3]" aria-live="polite">
+              {authMsg}
+            </p>
+          )}
+          {authStorage !== "postgres" ? (
+            <p className="mt-3 rounded-2xl bg-[#5c3a12]/60 px-4 py-2.5 text-sm font-bold text-[#ffd9a0]">
+              ⚠️ O banco na nuvem ainda não está ligado neste servidor
+              (falta a DATABASE_URL no Render): por enquanto conta e
+              progresso ficam no arquivo do servidor e podem resetar num
+              redeploy.
+            </p>
+          ) : !authDbReady ? (
+            <p className="mt-3 rounded-2xl bg-[#5c3a12]/60 px-4 py-2.5 text-sm font-bold text-[#ffd9a0]">
+              ⏳ Conectando no banco na nuvem… se demorar, ele pode estar
+              acordando; o jogo segue normal.
+            </p>
+          ) : null}
+        </section>
+        <section className="mt-3 rounded-3xl border border-[#2ee6a8]/35 bg-black/28 p-5" aria-label="Código fixo e sincronização">
           {progress.data?.signedIn ? (
             <>
               <p className="text-[15px] leading-snug text-[#c8ece0]">
@@ -4935,6 +5317,7 @@ export function App() {
             </p>
           )}
 
+          {!authUser && (
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <input
               {...FIELDS.loginWithCode.code}
@@ -4959,26 +5342,27 @@ export function App() {
               {loginWithCode.isPending ? "Entrando…" : "🔑 Entrar"}
             </button>
           </div>
+          )}
           {loginMsg && <p className="mt-2.5 text-sm font-bold text-[#ffe9b3]">{loginMsg}</p>}
 
           <div className="mt-5 border-t border-white/10 pt-4">
             <h3 className="text-base font-black text-[#ffc24d]">🔄 Trocou de lugar? Sincroniza</h3>
             <p className="mt-1.5 text-[15px] leading-snug text-[#c8ece0]">
-              Sendo bem direto: esta versão do jogo guarda seu progresso
-              no <strong>servidor</strong> e também deixa uma{" "}
-              <strong>cópia neste navegador</strong> — se o servidor
-              reiniciar e perder os dados, o jogo restaura seu progresso
-              sozinho a partir dessa cópia. Já o jogo no{" "}
-              <strong>Muse</strong> guarda o progresso em outro lugar,
-              então entre lá e aqui ele não se sincroniza sozinho. O que dá pra fazer (e é o que
-              o jogo faz): seu <strong>código fixo</strong> te coloca na
-              sua conta em cada lugar, com o progresso salvo
-              automaticamente onde você estiver jogando. Só quando você{" "}
-              <strong>trocar de lugar</strong> e quiser trazer o que ganhou
-              lá, usa o <strong>código de sincronização</strong> comprido:
-              copia aqui, cola lá embaixo no outro lugar (ou o
-              contrário). Ele junta o melhor dos dois lados, nunca apaga
-              nada, e seu código fixo continua o mesmo.
+              Sendo bem direto: <strong>aqui</strong>, com conta de
+              usuário e senha, seu progresso mora no{" "}
+              <strong>banco na nuvem</strong> e te segue em qualquer
+              aparelho sozinho — código nenhum pra sincronizar. Já o jogo
+              no <strong>Muse</strong> guarda o progresso em outro lugar
+              e não conversa com este banco, então entre lá e aqui ele não
+              se sincroniza sozinho. Só quando você{" "}
+              <strong>trocar entre o Muse e aqui</strong> e quiser trazer
+              o que ganhou lá, usa o{" "}
+              <strong>código de sincronização</strong> comprido: copia lá,
+              cola aqui embaixo (ou o contrário). Ele junta o melhor dos
+              dois lados, nunca apaga nada
+              {authUser
+                ? " — e colando aqui logado, cai direto na sua conta."
+                : ", e seu código fixo continua o mesmo."}
             </p>
             <div className="mt-3">
               <div
