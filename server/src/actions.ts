@@ -1345,11 +1345,14 @@ export const Actions = {
   }),
 
   listRecords: defineAction({
-    description: "Lists the best finished runs for the menu ranking, sortable by wave reached, survival time, kills, level or bosses, optionally filtered by solo/co-op.",
+    description: "Lists the best finished runs for the menu ranking, separated by difficulty (each difficulty has its own list), sortable by wave reached, survival time, kills, level or bosses, optionally filtered by solo/co-op or by daily challenge day.",
     request: z.object({
       limit: z.number().int().positive().max(20).default(10),
       sort: z.enum(["wave", "seconds", "kills", "level", "bosses"]).default("wave"),
       mode: z.enum(["all", "solo", "coop"]).default("all"),
+      // Ranking separado por dificuldade: índice em DIFFICULTIES (0=Normal
+      // ... 6=Fim da Evolução). Omitido = todas (só o desafio diário usa).
+      difficulty: z.number().int().min(0).max(6).optional(),
       daily: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       clientId: z.string().min(4).max(64).optional(),
     }),
@@ -1381,12 +1384,24 @@ export const Actions = {
         level: schema.records.level,
         bosses: schema.records.bosses,
       }[args.sort];
+      // Cada dificuldade tem sua própria lista: run longa no Normal não
+      // domina o topo do Pesadelo. O desafio diário ignora a dificuldade
+      // (mesma placa pra todo mundo naquele dia). Recordes antigos, de
+      // antes das dificuldades existirem, têm difficulty=0 e ficam na
+      // lista do Normal — nada é apagado.
+      const conditions = [];
+      if (args.daily) {
+        conditions.push(eq(schema.records.daily, args.daily));
+      } else {
+        if (args.difficulty !== undefined) {
+          conditions.push(eq(schema.records.difficulty, args.difficulty));
+        }
+        if (args.mode !== "all") {
+          conditions.push(eq(schema.records.mode, args.mode));
+        }
+      }
       const base = db.select().from(schema.records);
-      const filtered = args.daily
-        ? base.where(eq(schema.records.daily, args.daily))
-        : args.mode === "all"
-          ? base
-          : base.where(eq(schema.records.mode, args.mode));
+      const filtered = conditions.length > 0 ? base.where(and(...conditions)) : base;
       const rows = await filtered
         .orderBy(desc(primary), desc(schema.records.wave), desc(schema.records.seconds), desc(schema.records.kills))
         .limit(args.limit);
