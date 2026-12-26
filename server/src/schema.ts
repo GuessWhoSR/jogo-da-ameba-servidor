@@ -127,6 +127,8 @@ export const progress = sqliteTable("progress", {
   qualityMode: integer("quality_mode").notNull().default(0),
   preferredStrain: integer("preferred_strain").notNull().default(0),
   discovered: text("discovered").notNull().default("[]"),
+  // Idioma do jogo ("pt"/"en"); null = nunca escolheu.
+  language: text("language"),
   missionsDay: text("missions_day"),
   missionsDone: integer("missions_done").notNull().default(0),
   runSnapshot: text("run_snapshot"),

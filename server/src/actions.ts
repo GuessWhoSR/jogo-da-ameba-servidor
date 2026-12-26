@@ -189,6 +189,8 @@ const preferencesView = z.object({
   qualityMode: z.number(),
   strain: z.number(),
   discovered: z.array(z.string()),
+  // Idioma escolhido ("pt"/"en"); null = nunca escolheu (vale o do aparelho).
+  language: z.enum(["pt", "en"]).nullable(),
 });
 
 type ProgressRow = typeof schema.progress.$inferSelect;
@@ -207,6 +209,7 @@ function toPreferences(row: ProgressRow | undefined): z.infer<typeof preferences
     qualityMode: Math.min(3, Math.max(0, row?.qualityMode ?? 0)),
     strain: Math.min(5, Math.max(0, row?.preferredStrain ?? 0)),
     discovered: parseOwned(row?.discovered).slice(0, 80),
+    language: row?.language === "en" ? "en" : row?.language === "pt" ? "pt" : null,
   };
 }
 
@@ -1613,6 +1616,7 @@ export const Actions = {
       qualityMode: z.number().int().min(0).max(3).optional(),
       strain: z.number().int().min(0).max(5).optional(),
       discoveredCombo: z.string().min(1).max(40).optional(),
+      language: z.enum(["pt", "en"]).optional(),
     }),
     response: z.object({ preferences: preferencesView }),
     async handler(ctx, args) {
@@ -1630,6 +1634,7 @@ export const Actions = {
       if (args.reduceFlash !== undefined) patch.reduceFlash = args.reduceFlash ? 1 : 0;
       if (args.qualityMode !== undefined) patch.qualityMode = args.qualityMode;
       if (args.strain !== undefined) patch.preferredStrain = args.strain;
+      if (args.language !== undefined) patch.language = args.language;
       if (args.discoveredCombo !== undefined) {
         const found = parseOwned(existing?.discovered);
         if (!found.includes(args.discoveredCombo)) {
