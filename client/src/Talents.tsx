@@ -1,9 +1,11 @@
 import { useState, type CSSProperties } from "react";
 import {
+  DIFFICULTIES,
   TALENTS,
   TALENT_BRANCHES,
   TALENT_TIER_POINTS,
   branchPoints,
+  essenceForRun,
   talentCost,
   talentSpent,
   totalTalentPoints,
@@ -30,6 +32,10 @@ export function Talents({ essence, talents, msg, buying, onBuy, onReset, onClose
   const points = totalTalentPoints(talents);
   const maxPoints = TALENTS.reduce((sum, t) => sum + t.maxRank, 0);
   const spent = talentSpent(talents);
+  const treeTotal = TALENTS.reduce(
+    (sum, t) => sum + Array.from({ length: t.maxRank }, (_, r) => talentCost(t, r)).reduce((a, b) => a + b, 0),
+    0,
+  );
 
   return (
     <div
@@ -64,6 +70,9 @@ export function Talents({ essence, talents, msg, buying, onBuy, onReset, onClose
           <span className="rounded-full border border-white/20 bg-black/30 px-3.5 py-1.5 text-sm font-black text-white/85">
             🌳 {points}/{maxPoints} pontos investidos
           </span>
+          <span className="rounded-full border border-[#ffc24d]/50 bg-[#ffc24d]/10 px-3.5 py-1.5 text-sm font-black text-[#ffe9a8]">
+            🏆 Árvore inteira: ✨ {treeTotal.toLocaleString("pt-BR")}
+          </span>
         </div>
 
         <div className="mt-4 rounded-3xl border border-[#c792ff]/40 bg-black/30 p-4 text-[14px] leading-snug text-[#d8c8f5]">
@@ -78,6 +87,43 @@ export function Talents({ essence, talents, msg, buying, onBuy, onReset, onClose
             sem investir, as hordas finais pesam. Invista nos ramos que combinam com
             seu jeito de jogar — pontos num ramo liberam os andares de cima dele, e
             cada ramo fecha com um <strong className="text-[#ffc24d]">talento lendário ★</strong>.
+          </p>
+        </div>
+
+        <div className="mt-3 rounded-3xl border border-[#ffc24d]/45 bg-[#ffc24d]/8 p-4 text-[14px] leading-snug text-[#f5e3b8]">
+          <p>
+            <strong className="text-[#ffe9a8]">📈 Árvore revalorizada:</strong> a base de
+            cada ramo continua barata (✨ 12), mas os andares de cima ficaram bem mais
+            caros — andar 2 a partir de ✨ 34, andar 3 a partir de ✨ 90 e o{" "}
+            <strong className="text-[#ffc24d]">lendário ★ por ✨ 648</strong> (antes era
+            ✨ 180). Fechar a árvore inteira custa ✨ {treeTotal.toLocaleString("pt-BR")}.
+            Talento já comprado continua seu, e o reset devolve pelo custo novo.
+          </p>
+          <p className="mt-2 font-black text-[#ffe9a8]">
+            ✨ Essência de uma run cheia com vitória, por dificuldade:
+          </p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {DIFFICULTIES.map((d, i) => (
+              <span
+                key={d.name}
+                className="rounded-full border px-2.5 py-1 text-xs font-black"
+                style={{ borderColor: `${d.color}88`, color: d.color, background: "rgba(0,0,0,0.35)" }}
+              >
+                {d.name}: ~✨{" "}
+                {essenceForRun({
+                  wave: 20,
+                  kills: 850,
+                  bosses: 4,
+                  victory: true,
+                  difficulty: i,
+                  talents: {},
+                })}
+              </span>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs font-bold text-white/60">
+            Valor de referência (20 hordas, 4 chefões, vitória) — absorver mais e usar
+            desafios que pagam essência aumenta o total.
           </p>
         </div>
 
@@ -141,6 +187,7 @@ export function Talents({ essence, talents, msg, buying, onBuy, onReset, onClose
                           color={branch.color}
                           rank={Math.min(def.maxRank, talents[def.id] ?? 0)}
                           locked={locked}
+                          needed={needed}
                           essence={essence}
                           buying={buying}
                           onBuy={onBuy}
@@ -203,6 +250,7 @@ function TalentCard({
   color,
   rank,
   locked,
+  needed,
   essence,
   buying,
   onBuy,
@@ -211,6 +259,7 @@ function TalentCard({
   color: string;
   rank: number;
   locked: boolean;
+  needed: number;
   essence: number;
   buying: boolean;
   onBuy: (talentId: string) => void;
@@ -262,7 +311,7 @@ function TalentCard({
         </p>
       ) : locked ? (
         <p className="mt-2.5 rounded-full bg-black/40 px-3 py-2 text-center text-sm font-black text-white/55">
-          🔒 Andar bloqueado
+          🔒 ✨ {cost} · libera com {needed} pts no ramo
         </p>
       ) : (
         <button

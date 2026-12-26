@@ -1006,7 +1006,7 @@ function BuildPanel({
                 <p className="mt-1.5 text-[15px] leading-snug">{selected.desc}</p>
                 {selected.kind === "passiva" && (() => {
                   const def = PASSIVE_BY_ID.get(selected.id);
-                  const refund = def ? passiveSellValue(def, selected.lvl, hud.wave) : 0;
+                  const refund = def ? passiveSellValue(def, selected.lvl, hud.wave, hud.difficulty) : 0;
                   const confirming = sellConfirmKey === selected.key;
                   return (
                     <div className="mt-3">
@@ -3347,6 +3347,23 @@ export function App() {
   // ---- between-wave shop actions ----
   const buyPassiveUi = (id: string) => {
     soundRef.current.ensure();
+    // Preço exibido = preço cobrado: a mesma fórmula da compra no núcleo,
+    // COM a dificuldade (sem ela o card mostrava menos do que a compra
+    // cobrava nas dificuldades acima do Normal e parecia faltar moeda).
+    // Se faltar de verdade, avisa quanto falta e nem manda a compra.
+    const def = id === "pocao" ? null : PASSIVE_BY_ID.get(id);
+    const price =
+      id === "pocao"
+        ? potionPrice(hud.wave)
+        : def
+          ? passivePrice(def, hud.passives[id] ?? 0, hud.wave, hud.difficulty)
+          : 0;
+    if (hud.coins < price) {
+      setShopFeedback(
+        `🪙 Faltam ${price - hud.coins} moedas da run pra essa compra (preço 🪙 ${price}, você tem 🪙 ${hud.coins}).`,
+      );
+      return;
+    }
     if (mode !== "solo") {
       setShopFeedback("");
       buySeqRef.current = { id, seq: buySeqRef.current.seq + 1 };
@@ -3356,8 +3373,8 @@ export function App() {
         ok
           ? ""
           : id === "pocao"
-            ? "🧪 Não deu pra usar a poção agora: confere as moedas e se a vida já está cheia."
-            : "🛍️ Não deu pra comprar essa passiva agora: confere as moedas e tenta de novo.",
+            ? "🧪 Sua vida já está cheia — a poção não ia curar nada."
+            : "🛍️ A vitrine mudou antes da compra fechar. Tenta de novo na passiva que está aparecendo agora.",
       );
     }
   };
@@ -3373,12 +3390,19 @@ export function App() {
 
   const rerollUi = () => {
     soundRef.current.ensure();
+    const price = rerollPrice(hud.shopRerolls, hud.wave);
+    if (hud.coins < price) {
+      setShopFeedback(
+        `🪙 Faltam ${price - hud.coins} moedas da run pra roletar (preço 🪙 ${price}, você tem 🪙 ${hud.coins}).`,
+      );
+      return;
+    }
     if (mode !== "solo") {
       setShopFeedback("");
       rerollSeqRef.current += 1;
     } else if (stateRef.current) {
       const ok = rerollShop(stateRef.current, 0);
-      setShopFeedback(ok ? "" : "🎲 Não deu pra roletar agora: confere as moedas e tenta de novo.");
+      setShopFeedback(ok ? "" : "🎲 Não deu pra roletar agora — a vitrine mudou. Tenta de novo.");
     }
   };
 
@@ -4067,7 +4091,7 @@ export function App() {
                     const def = PASSIVE_BY_ID.get(offerId);
                     if (!def) return null;
                     const lvl = hud.passives[def.id] ?? 0;
-                    const price = passivePrice(def, lvl, hud.wave);
+                    const price = passivePrice(def, lvl, hud.wave, hud.difficulty);
                     const afford = hud.coins >= price;
                     const frame = rarityCardProps(def.rarity);
                     return (
@@ -4176,7 +4200,7 @@ export function App() {
                 </div>
               )}
               <p className="mt-2 text-center text-[11px] font-bold text-white/55">
-                Moedas que sobrarem vão pra sua carteira de acessórios no fim da partida.
+                🪙 Moedas da run só valem dentro da partida (passiva, roleta e poção) — o que sobrar não vira carteira. 💰 Moedas da loja de skins caem a cada horda vencida.
                 {!hud.modifiers.includes("sem-loja") && (
                   <>
                     {" "}★★★ {hud.shopPity >= SHOP_PITY_LIMIT
