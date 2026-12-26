@@ -1,7 +1,9 @@
 // Teste de integração do standalone: sobe o serviço de verdade numa
 // porta de teste e exercita cliente estático, ações (progresso,
 // código fixo, sincronização/restauração, ranking, salas, lista
-// pública, Modo Aberto) e o servidor autoritativo do coop com 4
+// pública, Modo Aberto), contas com usuário/senha (criar, entrar,
+// sair, vincular código, progresso seguindo a conta entre aparelhos)
+// e o servidor autoritativo do coop com 4
 // clientes simulados (simulação no servidor, snapshots a 20/s pra
 // todos, inputs a 30/s, criador saindo sem fechar a sala, filtro de
 // nome, ping).
@@ -41,6 +43,33 @@ async function action(name, args) {
   if (!res.ok || body.error) {
     throw new Error(`${name}: ${body.error ?? res.status}`);
   }
+  return body.data;
+}
+
+async function authCall(path, body, cookie) {
+  const res = await fetch(`${BASE}${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers: {
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+      ...(cookie ? { cookie } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return {
+    status: res.status,
+    setCookie: res.headers.get("set-cookie") ?? "",
+    body: await res.json(),
+  };
+}
+
+async function actionWithCookie(name, args, cookie) {
+  const res = await fetch(`${BASE}/actions`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ action: name, args }),
+  });
+  const body = await res.json();
+  if (!res.ok || body.error) throw new Error(`${name}: ${body.error ?? res.status}`);
   return body.data;
 }
 
@@ -149,6 +178,130 @@ try {
   const login = await action("loginWithCode", { clientId: guest, code: hostCode });
   check("entrar com código fixo carrega a conta", login.ok && login.coins === 460 && login.accountCode === hostCode);
 
+  console.log("== contas com usuário e senha ==");
+  const contaGuest = "teste-conta-guest";
+  await action("addCoins", { clientId: contaGuest, amount: 321 });
+  await action("saveRecord", {
+    clientId: contaGuest, name: "ContaTeste", mode: "solo", seconds: 300,
+    kills: 100, level: 10, bosses: 1, difficulty: 0, victory: false, wave: 12,
+  });
+  const registered = await authCall("/auth/register", {
+    username: "ContaTeste",
+    password: "senha123",
+    currentClientId: contaGuest,
+    linkCode: hostCode,
+  });
+  check(
+    "criar conta junta progresso do aparelho + código vinculado",
+    registered.status === 200 &&
+      registered.body.user.username === "ContaTeste" &&
+      registered.body.user.linkedCode === hostCode &&
+      registered.body.coins === 460 &&
+      registered.body.cleared === 1,
+    JSON.stringify(registered.body),
+  );
+  check(
+    "sessão em cookie httpOnly",
+    registered.setCookie.includes("ameba_sessao=") &&
+      registered.setCookie.includes("HttpOnly") &&
+      registered.setCookie.includes("SameSite=Lax"),
+  );
+  const cookie1 = registered.setCookie.split(";")[0];
+  const me = await authCall("/auth/me", undefined, cookie1);
+  check("quem está logado", me.body.user?.username === "ContaTeste" && me.body.storage === "arquivo");
+  const meGuest = await authCall("/auth/me");
+  check("sem cookie, convidado", meGuest.body.user === null);
+  const progOutroAparelho = await actionWithCookie(
+    "getProgress",
+    { clientId: "outro-aparelho-9999" },
+    cookie1,
+  );
+  check(
+    "progresso segue a conta em outro aparelho (sem código)",
+    progOutroAparelho.coins === 460 &&
+      progOutroAparelho.accountUsername === "ContaTeste" &&
+      progOutroAparelho.signedIn === true,
+  );
+  await actionWithCookie("addCoins", { clientId: "outro-aparelho-9999", amount: 40 }, cookie1);
+  const prog500 = await actionWithCookie("getProgress", { clientId: "qualquer-0001" }, cookie1);
+  check("ganhos logado caem na conta", prog500.coins === 500);
+  const rankingConta = await actionWithCookie(
+    "listRecords",
+    { limit: 10, sort: "wave", mode: "all", clientId: "qualquer-0001" },
+    cookie1,
+  );
+  check(
+    "recordes antigos passam a ser da conta no ranking",
+    rankingConta.records.some((r) => r.name === "JulioTeste" && r.isMine) &&
+      rankingConta.records.some((r) => r.name === "ContaTeste" && r.isMine),
+  );
+  const duplicate = await authCall("/auth/register", {
+    username: "contateste",
+    password: "outrasenha",
+  });
+  check("usuário repetido (outra caixa) é recusado", duplicate.status === 409);
+  const offensiveUser = await authCall("/auth/register", {
+    username: "JulioBicha",
+    password: "senha123",
+  });
+  check("usuário 'Julio'+ofensa é recusado", offensiveUser.status === 400);
+  const shortPassword = await authCall("/auth/register", {
+    username: "SenhaCurta",
+    password: "123",
+  });
+  check("senha curta é recusada", shortPassword.status === 400);
+  const wrongLogin = await authCall("/auth/login", {
+    username: "ContaTeste",
+    password: "senha-errada",
+  });
+  const unknownLogin = await authCall("/auth/login", {
+    username: "NaoExiste123",
+    password: "senha-errada",
+  });
+  check(
+    "login errado não revela se o usuário existe",
+    wrongLogin.status === 401 &&
+      unknownLogin.status === 401 &&
+      wrongLogin.body.error === unknownLogin.body.error,
+  );
+  const loggedIn = await authCall("/auth/login", {
+    username: "contateste",
+    password: "senha123",
+  });
+  check(
+    "entrar com usuário e senha carrega a conta",
+    loggedIn.status === 200 && loggedIn.body.coins === 500,
+  );
+  const cookie2 = loggedIn.setCookie.split(";")[0];
+  const second = await authCall("/auth/register", {
+    username: "OutraConta",
+    password: "senha456",
+  });
+  const cookieSecond = second.setCookie.split(";")[0];
+  const relink = await authCall("/auth/link-code", { code: hostCode }, cookieSecond);
+  check("código já vinculado não vincula em outra conta", relink.status === 409);
+  const linkGuest = "teste-link-guest";
+  await action("addCoins", { clientId: linkGuest, amount: 999 });
+  const linkProg = await action("getProgress", { clientId: linkGuest });
+  const linked = await authCall("/auth/link-code", { code: linkProg.code }, cookieSecond);
+  check(
+    "vincular código depois junta o progresso na conta",
+    linked.status === 200 && linked.body.coins === 999 && linked.body.user.linkedCode === linkProg.code,
+  );
+  const loggedOut = await authCall("/auth/logout", {}, cookie2);
+  check("sair limpa a sessão", loggedOut.status === 200 && loggedOut.setCookie.includes("Max-Age=0"));
+  const meAfterLogout = await authCall("/auth/me", undefined, cookie2);
+  check("sessão morta não loga mais", meAfterLogout.body.user === null);
+  const progAfterLogout = await actionWithCookie(
+    "getProgress",
+    { clientId: "depois-do-logout" },
+    cookie2,
+  );
+  check(
+    "depois de sair, volta a ser convidado (sem vazar a conta)",
+    progAfterLogout.coins === 0 && progAfterLogout.accountUsername === null,
+  );
+
   console.log("== salas, lista pública e Modo Aberto (ações) ==");
   const created = await action("createRoom", {
     clientId: host, name: "JulioTeste", difficulty: 1, skin: 0,
@@ -243,6 +396,14 @@ try {
   await waitHealth();
   prog = await action("getProgress", { clientId: host });
   check("progresso sobrevive a reinício (arquivo JSON)", prog.coins === 460 && prog.cleared === 1);
+  const relogin = await authCall("/auth/login", {
+    username: "ContaTeste",
+    password: "senha123",
+  });
+  check(
+    "conta sobrevive a reinício e entra de novo",
+    relogin.status === 200 && relogin.body.coins === 500,
+  );
   server.kill("SIGTERM");
   await new Promise((r) => setTimeout(r, 600));
 
