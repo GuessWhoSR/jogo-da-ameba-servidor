@@ -49,12 +49,20 @@ const space = resolve(process.argv[2] ?? join(root, "..", "ts-spaces", "jogo-da-
 
 const clientFiles = [
   "App.tsx", "Compendium.tsx", "Talents.tsx", "arena.ts", "game.ts",
-  "previews.tsx", "rarity.tsx", "render.ts", "theme.css",
+  "previews.tsx", "rarity.tsx", "render.ts", "theme.css", "globals.d.ts",
 ];
 mkdirSync(join(root, "client", "src"), { recursive: true });
 mkdirSync(join(root, "server", "src"), { recursive: true });
 for (const f of clientFiles) {
   copyFileSync(join(space, "client", "src", f), join(root, "client", "src", f));
+}
+// Artes da tela inicial (fundo do mar microscópico, retrato e paisagem).
+mkdirSync(join(root, "client", "src", "assets"), { recursive: true });
+for (const f of ["menu-bg-tall.webp", "menu-bg-wide.webp"]) {
+  copyFileSync(
+    join(space, "client", "src", "assets", f),
+    join(root, "client", "src", "assets", f),
+  );
 }
 for (const f of ["actions.ts", "schema.ts"]) {
   copyFileSync(join(space, "server", "src", f), join(root, "server", "src", f));
