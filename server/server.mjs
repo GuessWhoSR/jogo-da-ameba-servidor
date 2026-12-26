@@ -3,14 +3,23 @@
 // Um processo Node só, uma porta só:
 //   GET  /            -> o jogo (public/index.html + app.js + app.css)
 //   POST /actions     -> ações do jogo (progresso, ranking, salas,
-//                        lista pública, Modo Aberto) — mesmo código do
-//                        Space, sobre banco em arquivo JSON
+//                        lista pública, Modo Aberto)
+//   POST /auth/*      -> contas com usuário + senha (criar, entrar,
+//                        sair, vincular código fixo) com sessão em
+//                        cookie httpOnly de 30 dias
+//   GET  /auth/me     -> quem está logado neste aparelho
 //   WS   /ws          -> servidor autoritativo do coop (salas por
 //                        código, até 4 jogadores; a partida é simulada
 //                        AQUI no servidor — nenhum celular hospeda — e
 //                        todos recebem os mesmos snapshots, com o
 //                        mesmo ping)
 //   GET  /health      -> saúde pro Render (e pra acordar o plano free)
+//
+// Banco: DATABASE_URL (Postgres externo, Neon gratuito) guarda
+// progresso, ranking, contas e sessões fora do Render — reinício ou
+// redeploy não apaga nada. Sem DATABASE_URL, cai pro arquivo local
+// data/db.json (desenvolvimento/teste). A connection string mora SÓ
+// na variável de ambiente do Render, nunca no código/repositório.
 //
 // Como o cliente mora no mesmo endereço, a conexão é na mesma origem:
 // nada de endereço externo. A simulação das partidas mora em
@@ -25,11 +34,20 @@ import { gzipSync } from "node:zlib";
 import { WebSocketServer, WebSocket } from "ws";
 import {
   Actions,
-  JsonDb,
+  AuthError,
   createCtx,
+  createDb,
   createMatchServer,
+  DbUnavailableError,
   isOffensiveName,
+  linkCodeToAccount,
+  loginAccount,
+  logoutSession,
   OFFENSIVE_NAME_MESSAGE,
+  registerAccount,
+  resolveSession,
+  SESSION_COOKIE,
+  SESSION_TTL_MS,
 } from "../dist/actions.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -38,9 +56,124 @@ const publicDir = join(root, "public");
 const dataDir = process.env.DATA_DIR ?? join(root, "data");
 const PORT = Number(process.env.PORT) || 10000;
 
-const db = new JsonDb(dataDir);
-const ctx = createCtx(db);
-const match = createMatchServer(ctx, Actions);
+const db = createDb({ dataDir, databaseUrl: process.env.DATABASE_URL });
+const baseCtx = createCtx(db);
+const match = createMatchServer(baseCtx, Actions);
+
+// ---------- sessão (cookie httpOnly) ----------
+function parseCookies(req) {
+  const out = {};
+  for (const part of (req.headers.cookie ?? "").split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const name = part.slice(0, idx).trim();
+    const value = part.slice(idx + 1).trim();
+    try {
+      out[name] = decodeURIComponent(value);
+    } catch {
+      out[name] = value;
+    }
+  }
+  return out;
+}
+
+function sessionToken(req) {
+  return parseCookies(req)[SESSION_COOKIE] ?? null;
+}
+
+function isSecureRequest(req) {
+  return (
+    process.env.COOKIE_SECURE === "1" ||
+    (req.headers["x-forwarded-proto"] ?? "").split(",")[0].trim() === "https"
+  );
+}
+
+function sessionCookie(req, token) {
+  const attrs = [
+    `${SESSION_COOKIE}=${encodeURIComponent(token)}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`,
+  ];
+  if (isSecureRequest(req)) attrs.push("Secure");
+  return attrs.join("; ");
+}
+
+function clearedSessionCookie(req) {
+  const attrs = [
+    `${SESSION_COOKIE}=`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    "Max-Age=0",
+  ];
+  if (isSecureRequest(req)) attrs.push("Secure");
+  return attrs.join("; ");
+}
+
+// Cache curto da sessão resolvida: o Modo Aberto sincroniza várias
+// vezes por segundo e não precisa bater no banco em toda chamada.
+// Logout e login invalidam na hora.
+const sessionCache = new Map(); // token -> { user, until }
+const SESSION_CACHE_MS = 60_000;
+
+async function resolveUser(req) {
+  const token = sessionToken(req);
+  if (!token) return null;
+  const cached = sessionCache.get(token);
+  if (cached && cached.until > Date.now()) return cached.user;
+  const user = await resolveSession(db, token);
+  if (user) {
+    sessionCache.set(token, { user, until: Date.now() + SESSION_CACHE_MS });
+    if (sessionCache.size > 5000) sessionCache.clear();
+  } else {
+    sessionCache.delete(token);
+  }
+  return user;
+}
+
+function rememberSession(token, user) {
+  sessionCache.set(token, { user, until: Date.now() + SESSION_CACHE_MS });
+}
+
+function forgetSession(token) {
+  if (token) sessionCache.delete(token);
+}
+
+// ---------- limite de tentativas (força bruta) ----------
+const rateBuckets = new Map(); // chave -> { count, resetAt }
+
+function rateLimited(key, max, windowMs) {
+  const now = Date.now();
+  const bucket = rateBuckets.get(key);
+  if (!bucket || bucket.resetAt <= now) return false;
+  return bucket.count >= max;
+}
+
+function rateHit(key, windowMs) {
+  const now = Date.now();
+  const bucket = rateBuckets.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+  } else {
+    bucket.count += 1;
+  }
+  if (rateBuckets.size > 10000) {
+    for (const [k, v] of rateBuckets) {
+      if (v.resetAt <= now) rateBuckets.delete(k);
+    }
+  }
+}
+
+function rateClear(key) {
+  rateBuckets.delete(key);
+}
+
+function clientIp(req) {
+  const forwarded = (req.headers["x-forwarded-for"] ?? "").split(",")[0].trim();
+  return forwarded || req.socket.remoteAddress || "desconhecido";
+}
 
 // ---------- arquivos do jogo ----------
 const MIME = {
@@ -95,16 +228,17 @@ async function serveStatic(req, res, urlPath) {
   }
 }
 
-// ---------- ações do jogo ----------
-const MAX_ACTION_BODY = 512 * 1024; // snapshot do coop cabe folgado
+// ---------- JSON ----------
+const MAX_BODY = 512 * 1024; // snapshot do coop cabe folgado
+const MAX_AUTH_BODY = 16 * 1024;
 
-function readBody(req) {
+function readBody(req, max = MAX_BODY) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
     req.on("data", (chunk) => {
       size += chunk.length;
-      if (size > MAX_ACTION_BODY) {
+      if (size > max) {
         reject(new Error("body_too_large"));
         req.destroy();
         return;
@@ -116,11 +250,155 @@ function readBody(req) {
   });
 }
 
+function sendJson(res, status, obj, extraHeaders = {}) {
+  res.writeHead(status, {
+    "Content-Type": "application/json",
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-store",
+    ...extraHeaders,
+  });
+  res.end(JSON.stringify(obj));
+}
+
+function publicUser(user) {
+  return user
+    ? { username: user.username, linkedCode: user.linkedCode ?? null }
+    : null;
+}
+
+function storageInfo() {
+  const status = db.status();
+  return { storage: status.kind, dbReady: status.ready };
+}
+
+// ---------- contas (usuário + senha) ----------
+async function handleAuth(req, res, url) {
+  const send = (status, obj, headers) => sendJson(res, status, obj, headers);
+  try {
+    if (req.method === "GET" && url === "/auth/me") {
+      const user = await resolveUser(req);
+      return send(200, { user: publicUser(user), ...storageInfo() });
+    }
+    if (req.method !== "POST") {
+      return send(404, { error: "Rota desconhecida." });
+    }
+    // Exigir JSON aqui também é proteção: formulário de outro site
+    // não consegue mandar application/json sem preflight (sem CORS,
+    // o navegador bloqueia), e o cookie é SameSite=Lax.
+    if (!/\bapplication\/json\b/.test(req.headers["content-type"] ?? "")) {
+      return send(400, { error: "Pedido inválido." });
+    }
+    let body;
+    try {
+      body = JSON.parse(await readBody(req, MAX_AUTH_BODY));
+    } catch {
+      return send(400, { error: "Pedido inválido." });
+    }
+    const ip = clientIp(req);
+
+    if (url === "/auth/register") {
+      const key = `register:${ip}`;
+      if (rateLimited(key, 20, 60 * 60 * 1000)) {
+        return send(429, {
+          error: "Muitas contas criadas daqui em pouco tempo. Espera um pouco e tenta de novo.",
+        });
+      }
+      rateHit(key, 60 * 60 * 1000);
+      const result = await registerAccount(db, body ?? {});
+      rememberSession(result.token, result.user);
+      return send(
+        200,
+        {
+          user: publicUser(result.user),
+          coins: result.coins,
+          cleared: result.cleared,
+          ...storageInfo(),
+        },
+        { "Set-Cookie": sessionCookie(req, result.token) },
+      );
+    }
+
+    if (url === "/auth/login") {
+      const usernameKey =
+        typeof body?.username === "string"
+          ? body.username.trim().normalize("NFKC").toLowerCase()
+          : "";
+      const key = `login:${ip}:${usernameKey}`;
+      if (rateLimited(key, 10, 15 * 60 * 1000)) {
+        return send(429, {
+          error: "Muitas tentativas de entrar. Espera uns minutos e tenta de novo.",
+        });
+      }
+      try {
+        const result = await loginAccount(db, body ?? {});
+        rateClear(key);
+        rememberSession(result.token, result.user);
+        return send(
+          200,
+          {
+            user: publicUser(result.user),
+            coins: result.coins,
+            cleared: result.cleared,
+            ...storageInfo(),
+          },
+          { "Set-Cookie": sessionCookie(req, result.token) },
+        );
+      } catch (err) {
+        if (err instanceof AuthError && err.status === 401) {
+          rateHit(key, 15 * 60 * 1000);
+        }
+        throw err;
+      }
+    }
+
+    if (url === "/auth/logout") {
+      const token = sessionToken(req);
+      forgetSession(token);
+      await logoutSession(db, token).catch(() => {});
+      return send(
+        200,
+        { ok: true, user: null, ...storageInfo() },
+        { "Set-Cookie": clearedSessionCookie(req) },
+      );
+    }
+
+    if (url === "/auth/link-code") {
+      const user = await resolveUser(req);
+      if (!user) {
+        return send(401, { error: "Entra na sua conta primeiro pra vincular o código." });
+      }
+      const key = `link:${user.id}`;
+      if (rateLimited(key, 20, 60 * 60 * 1000)) {
+        return send(429, { error: "Muitas tentativas de vincular. Espera um pouco e tenta de novo." });
+      }
+      rateHit(key, 60 * 60 * 1000);
+      const result = await linkCodeToAccount(db, user, body?.code);
+      const token = sessionToken(req);
+      if (token) rememberSession(token, result.user);
+      return send(200, {
+        user: publicUser(result.user),
+        coins: result.coins,
+        cleared: result.cleared,
+        ...storageInfo(),
+      });
+    }
+
+    return send(404, { error: "Rota desconhecida." });
+  } catch (err) {
+    if (err instanceof AuthError) {
+      return send(err.status, { error: err.message });
+    }
+    if (err instanceof DbUnavailableError) {
+      return send(503, { error: err.message });
+    }
+    console.error(`Erro em ${url}`, err);
+    return send(500, { error: "Algo deu errado no servidor. Tenta de novo." });
+  }
+}
+
+// ---------- ações do jogo ----------
 async function handleActions(req, res) {
-  const send = (status, obj) => {
-    res.writeHead(status, { "Content-Type": "application/json" });
-    res.end(JSON.stringify(obj));
-  };
+  const send = (status, obj) => sendJson(res, status, obj);
   let payload;
   try {
     payload = JSON.parse(await readBody(req));
@@ -149,7 +427,10 @@ async function handleActions(req, res) {
     return send(400, { error: "Dados inválidos. Atualiza a página e tenta de novo." });
   }
   try {
-    const data = await def.handler(ctx, parsed.data);
+    // Logado com usuário/senha: a ação age na conta, seja qual for o
+    // clientId do aparelho. Sem login: convidado/código, como antes.
+    const user = await resolveUser(req);
+    const data = await def.handler(createCtx(db, user), parsed.data);
     const checked = def.response.safeParse(data);
     if (!checked.success) {
       console.error(`Resposta fora do esquema em ${payload.action}`, checked.error);
@@ -157,6 +438,9 @@ async function handleActions(req, res) {
     }
     return send(200, { data: checked.data });
   } catch (err) {
+    if (err instanceof DbUnavailableError) {
+      return send(503, { error: err.message });
+    }
     console.error(`Erro na ação ${payload.action}`, err);
     return send(500, {
       error:
@@ -174,7 +458,9 @@ async function handleActions(req, res) {
 //                        player_joined / player_left / start /
 //                        snapshot / rewards / pong / error
 // Quem simula é o servidor (match.ts): clientes só mandam input e
-// renderizam snapshot. Criador da sala é só o jogador 1.
+// renderizam snapshot. Criador da sala é só o jogador 1. O cookie de
+// sessão viaja no upgrade: logado, a vaga e as recompensas são da
+// conta.
 const MAX_PAYLOAD_BYTES = 64 * 1024;
 const HEARTBEAT_MS = 25 * 1000;
 const RATE_WINDOW_MS = 1000;
@@ -236,14 +522,18 @@ function handleMessage(conn, raw) {
 const server = createServer((req, res) => {
   const url = (req.url || "/").split("?")[0];
   if (req.method === "GET" && url === "/health") {
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        ok: true,
-        rooms: match.roomCount(),
-        uptime: Math.round(process.uptime()),
-      }),
-    );
+    // ok mesmo com o banco externo fora: o jogo e o coop seguem no
+    // ar; o estado do banco vai no corpo pra diagnóstico.
+    sendJson(res, 200, {
+      ok: true,
+      rooms: match.roomCount(),
+      uptime: Math.round(process.uptime()),
+      ...storageInfo(),
+    });
+    return;
+  }
+  if (url.startsWith("/auth/")) {
+    void handleAuth(req, res, url);
     return;
   }
   if (req.method === "POST" && url === "/actions") {
@@ -266,17 +556,31 @@ server.on("upgrade", (req, socket, head) => {
     socket.destroy();
     return;
   }
-  wss.handleUpgrade(req, socket, head, (ws) => {
-    wss.emit("connection", ws, req);
-  });
+  // Resolve a conta do cookie antes de aceitar: se o banco estiver
+  // fora, entra como convidado e o coop continua (recompensa dessa
+  // partida cai na identidade do aparelho, como antes das contas).
+  resolveUser(req)
+    .catch((err) => {
+      console.error("WS: não consegui resolver a sessão; entrando como convidado.", err?.message ?? err);
+      return null;
+    })
+    .then((user) => {
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        ws._amebaUser = user;
+        wss.emit("connection", ws, req);
+      });
+    });
 });
 
 wss.on("connection", (ws) => {
+  const user = ws._amebaUser ?? null;
   const conn = {
     id: nextPlayerId++,
     ws,
     room: null,
     player: null,
+    accountKey: user?.playerKey ?? null,
+    accountUsername: user?.username ?? null,
     rateWindowStart: Date.now(),
     rateCount: 0,
     rateWarned: false,
@@ -321,7 +625,10 @@ const heartbeat = setInterval(() => {
 }, HEARTBEAT_MS);
 
 server.listen(PORT, () => {
-  console.log(`Jogo da Ameba (standalone) ouvindo na porta ${PORT}`);
+  const status = db.status();
+  console.log(
+    `Jogo da Ameba (standalone) ouvindo na porta ${PORT} — banco: ${status.kind}${status.kind === "postgres" && !status.ready ? " (conectando…)" : ""}`,
+  );
 });
 
 function shutdown() {
@@ -329,7 +636,9 @@ function shutdown() {
   match.shutdown();
   db.saveNow();
   for (const ws of wss.clients) ws.terminate();
-  server.close(() => process.exit(0));
+  server.close(() => {
+    void db.close().finally(() => process.exit(0));
+  });
   setTimeout(() => process.exit(0), 3000).unref();
 }
 process.on("SIGTERM", shutdown);
