@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { tr, tf, useLang, setLang, getLang, numLocale, type Lang } from "./i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
@@ -195,12 +196,60 @@ const DEFAULT_OPTIONS: GameOptions = {
   qualityMode: 0,
 };
 
+// Seletor de idioma: português / inglês, troca na hora e a escolha
+// fica salva no progresso do jogador. Os nomes dos idiomas aparecem
+// sempre nos dois, pra qualquer pessoa achar o seu.
+function LanguageSelector({
+  onChange,
+  wide = false,
+}: {
+  onChange: (next: Lang) => void;
+  wide?: boolean;
+}) {
+  const lang = useLang();
+  const options: { id: Lang; flag: string; short: string; name: string }[] = [
+    { id: "pt", flag: "🇧🇷", short: "PT", name: "Português" },
+    { id: "en", flag: "🇺🇸", short: "EN", name: "English" },
+  ];
+  return (
+    <div
+      role="radiogroup"
+      aria-label={tr("Idioma / Language")}
+      className={`inline-flex items-center gap-1 rounded-full border border-white/25 bg-black/45 p-1 backdrop-blur-sm ${wide ? "w-full" : ""}`}
+    >
+      {options.map((opt) => {
+        const active = lang === opt.id;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            aria-label={opt.name}
+            onClick={() => onChange(opt.id)}
+            className={`${wide ? "flex-1" : ""} inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-black transition active:scale-95 ${
+              active
+                ? "bg-[#2ee6a8] text-[#03251b] shadow-[0_4px_16px_rgba(46,230,168,0.45)]"
+                : "text-white/75 hover:text-white"
+            }`}
+          >
+            <span aria-hidden="true">{opt.flag}</span>
+            {wide ? opt.name : opt.short}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function OptionsPanel({
   options,
   onChange,
+  onLanguage,
 }: {
   options: GameOptions;
   onChange: (patch: Partial<GameOptions>) => void;
+  onLanguage: (next: Lang) => void;
 }) {
   const toggle = (
     label: string,
@@ -212,7 +261,7 @@ function OptionsPanel({
       type="button"
       role="switch"
       aria-checked={value}
-      aria-label={`${label}: ${desc}`}
+      aria-label={tf("{0}: {1}", label, desc)}
       onClick={() => apply(!value)}
       className="flex w-full items-center gap-3 rounded-2xl bg-black/30 px-4 py-3 text-left active:scale-[0.99]"
     >
@@ -225,37 +274,40 @@ function OptionsPanel({
           value ? "bg-[#2ee6a8] text-[#03251b]" : "bg-white/12 text-white/60"
         }`}
       >
-        {value ? "Ligado" : "Desligado"}
+        {value ? tr("Ligado") : tr("Desligado")}
       </span>
     </button>
   );
   return (
     <div className="space-y-2">
+      <div className="rounded-2xl bg-black/30 px-4 py-3">
+        <span className="mb-2 block font-black">{tr("🌐 Idioma / Language")}</span>
+        <LanguageSelector onChange={onLanguage} wide />
+      </div>
       <label className="block rounded-2xl bg-black/30 px-4 py-3">
         <span className="flex items-center justify-between font-black">
-          <span>✨ Opacidade dos efeitos</span>
+          <span>{tr("✨ Opacidade dos efeitos")}</span>
           <span className="text-[#2ee6a8]">{options.fxOpacity}%</span>
         </span>
         <span className="block text-xs font-bold text-white/60">
-          Efeito mais transparente = perigo mais visível no meio do caos.
-        </span>
+          {tr("Efeito mais transparente = perigo mais visível no meio do caos.")}</span>
         <input
           type="range"
           min={25}
           max={100}
           step={5}
           value={options.fxOpacity}
-          aria-label="Opacidade dos efeitos"
+          aria-label={tr("Opacidade dos efeitos")}
           onChange={(e) => onChange({ fxOpacity: Number(e.target.value) })}
           className="mt-2 w-full accent-[#2ee6a8]"
         />
       </label>
-      {toggle("🔢 Números de dano", "Mostra o dano dos seus golpes flutuando.", options.damageNumbers, (v) =>
+      {toggle(tr("🔢 Números de dano"), tr("Mostra o dano dos seus golpes flutuando."), options.damageNumbers, (v) =>
         onChange({ damageNumbers: v }),
       )}
       <label className="block rounded-2xl bg-black/30 px-4 py-3">
         <span className="flex items-center justify-between font-black">
-          <span>🔠 Tamanho dos números</span>
+          <span>{tr("🔠 Tamanho dos números")}</span>
           <span className="text-[#2ee6a8]">{options.damageSize}%</span>
         </span>
         <input
@@ -264,21 +316,20 @@ function OptionsPanel({
           max={160}
           step={10}
           value={options.damageSize}
-          aria-label="Tamanho dos números de dano"
+          aria-label={tr("Tamanho dos números de dano")}
           onChange={(e) => onChange({ damageSize: Number(e.target.value) })}
           className="mt-2 w-full accent-[#2ee6a8]"
         />
       </label>
-      {toggle("🌙 Reduzir flash", "Menos tremida, menos brilho e menos piscada na tela.", options.reduceFlash, (v) =>
+      {toggle(tr("🌙 Reduzir flash"), tr("Menos tremida, menos brilho e menos piscada na tela."), options.reduceFlash, (v) =>
         onChange({ reduceFlash: v }),
       )}
       <div className="rounded-2xl bg-black/30 px-4 py-3">
-        <p className="font-black">📱 Qualidade gráfica</p>
+        <p className="font-black">{tr("📱 Qualidade gráfica")}</p>
         <p className="text-xs font-bold text-white/60">
-          Automática mede o FPS e alivia partículas/entidades se o aparelho sofrer — sem mudar a dificuldade.
-        </p>
-        <div className="mt-2 grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="Qualidade gráfica">
-          {["Automática", "Alta", "Média", "Baixa"].map((label, i) => (
+          {tr("Automática mede o FPS e alivia partículas/entidades se o aparelho sofrer — sem mudar a dificuldade.")}</p>
+        <div className="mt-2 grid grid-cols-4 gap-1.5" role="radiogroup" aria-label={tr("Qualidade gráfica")}>
+          {[tr("Automática"), tr("Alta"), tr("Média"), tr("Baixa")].map((label, i) => (
             <button
               key={label}
               type="button"
@@ -504,7 +555,7 @@ function PlayerAmebaBubble({
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`Sua ameba atual: ${playerName}, skin ${skinName}${accessoryName ? `, vestindo ${accessoryName}` : ""}. Abrir skins`}
+      aria-label={tf("Sua ameba atual: {0}, skin {1}{2}. Abrir skins", playerName, tr(skinName), accessoryName ? tf(", vestindo {0}", tr(accessoryName)) : "")}
       className="group block w-full text-center transition active:scale-95"
     >
       <span className="hero-float relative block aspect-square w-full">
@@ -533,8 +584,8 @@ function PlayerAmebaBubble({
           {playerName}
         </span>
         <span className="block text-[11px] leading-tight font-bold text-[#9fe8ff] min-[900px]:text-sm">
-          {skinName}
-          {accessoryName ? <span className="block">{accessoryName}</span> : null}
+          {tr(skinName)}
+          {accessoryName ? <span className="block">{tr(accessoryName)}</span> : null}
         </span>
       </span>
     </button>
@@ -809,7 +860,9 @@ interface BuildEntry {
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const bonusPct = (mul: number) => `${mul >= 1 ? "+" : ""}${Math.round((mul - 1) * 100)}%`;
-const num1 = (v: number) => v.toFixed(1).replace(".", ",");
+const num1 = (v: number) =>
+  getLang() === "en" ? v.toFixed(1) : v.toFixed(1).replace(".", ",");
+const dec = (s: string) => (getLang() === "en" ? s : s.replace(".", ","));
 
 function BuildPanel({
   hud,
@@ -820,6 +873,7 @@ function BuildPanel({
   onSellPassive,
   options,
   onOptions,
+  onLanguage,
 }: {
   hud: Hud;
   synergies: ReturnType<typeof activeSynergies>;
@@ -829,6 +883,7 @@ function BuildPanel({
   onSellPassive: (id: string) => void;
   options: GameOptions;
   onOptions: (patch: Partial<GameOptions>) => void;
+  onLanguage: (next: Lang) => void;
 }) {
   const powers: BuildEntry[] = [
     ...MUTATIONS.filter((d) => (hud.muts[d.id] ?? 0) > 0).map((d) => {
@@ -875,7 +930,7 @@ function BuildPanel({
     { icon: "🎯", label: "Crítico", value: `${pct(st.crit)} · ×${num1(st.critMul)}` },
     { icon: "🍃", label: "Esquiva", value: pct(st.dodge) },
     { icon: "🌿", label: "Regen", value: `${num1(st.regen)}/s` },
-    { icon: "🩸", label: "Roubo de vida", value: `${(st.lifesteal * 100).toFixed(2).replace(".", ",")}%` },
+    { icon: "🩸", label: "Roubo de vida", value: `${dec((st.lifesteal * 100).toFixed(2))}%` },
     { icon: "🧲", label: "Ímã de DNA", value: bonusPct(st.magnet / 118) },
     { icon: "🧬", label: "DNA ganho", value: bonusPct(st.xpMul) },
     { icon: "🔭", label: "Alcance", value: bonusPct(st.rangeMul) },
@@ -898,7 +953,7 @@ function BuildPanel({
               key={e.key}
               type="button"
               onClick={() => { setSelectedKey(e.key); setSellConfirmKey(null); }}
-              aria-label={`${e.name}, ${e.kindLabel}, nível ${e.lvl} de ${e.max}: ${e.desc}`}
+              aria-label={tf("{0}, {1}, nível {2} de {3}: {4}", tr(e.name), tr(e.kindLabel), e.lvl, e.max, tr(e.desc))}
               aria-pressed={isSel}
               className={`flex flex-col items-center rounded-2xl border-2 bg-black/35 px-1 py-2 transition active:scale-95 ${
                 isSel ? "ring-2 ring-white" : ""
@@ -919,7 +974,7 @@ function BuildPanel({
                 ))}
               </span>
               <span className="mt-1 text-[10px] leading-none font-black" style={{ color: e.color }}>
-                {e.lvl >= e.max ? "MAX" : `Nv ${e.lvl}`}
+                {e.lvl >= e.max ? tr("MAX") : tf("Nv {0}", e.lvl)}
               </span>
             </button>
           );
@@ -931,22 +986,21 @@ function BuildPanel({
     <div
       className="absolute inset-0 z-40 overflow-y-auto bg-[#02090e]/90 backdrop-blur-sm"
       role="dialog"
-      aria-label={guest ? "Sua build" : "Jogo pausado: status e build"}
+      aria-label={guest ? tr("Sua build") : tr("Jogo pausado: status e build")}
     >
       <div className="mx-auto w-full max-w-lg px-4 pt-safe pb-safe">
         <div className="flex items-center gap-3 pt-4">
           <AmebaPreview muts={hud.muts} colorIdx={hud.skin} size={62} />
           <div className="min-w-0 flex-1">
-            <h2 className="text-2xl font-black">{guest ? "Sua build" : "Pausado"}</h2>
+            <h2 className="text-2xl font-black">{guest ? tr("Sua build") : tr("Pausado")}</h2>
             <p className="text-sm font-bold text-white/70">
-              Nv {hud.level} · 🌊 Horda {hud.wave}
+              {tr("Nv")}{" "}{hud.level} {" "}{tr("· 🌊 Horda")}{" "}{hud.wave}
               {hud.wave > hud.totalWaves ? " ∞" : `/${hud.totalWaves}`} ·{" "}
-              {formatTime(hud.t)} · {hud.kills} absorvidos
-            </p>
+              {formatTime(hud.t)} · {hud.kills} {" "}{tr("absorvidos")}</p>
             <p className="text-[13px] font-bold text-[#8fc7b8]">
               {guest
-                ? "⚠ O jogo continua rodando pros outros enquanto você olha."
-                : "Respira. Sua build inteira tá aqui embaixo."}
+                ? tr("⚠ O jogo continua rodando pros outros enquanto você olha.")
+                : tr("Respira. Sua build inteira tá aqui embaixo.")}
             </p>
           </div>
         </div>
@@ -956,33 +1010,33 @@ function BuildPanel({
           onClick={onClose}
           className="mt-3 w-full rounded-full bg-[#2ee6a8] px-8 py-2.5 text-base font-black text-[#03251b] transition active:scale-95"
         >
-          {guest ? "Voltar pro jogo" : "Continuar nadando"}
+          {guest ? tr("Voltar pro jogo") : tr("Continuar nadando")}
         </button>
 
-        <h3 className="mt-4 text-base font-black text-[#2ee6a8]">📊 Seus status</h3>
-        <ul className="mt-1.5 grid grid-cols-2 gap-x-4 rounded-2xl bg-black/35 px-3 py-1.5" aria-label="Seus status">
+        <h3 className="mt-4 text-base font-black text-[#2ee6a8]">{tr("📊 Seus status")}</h3>
+        <ul className="mt-1.5 grid grid-cols-2 gap-x-4 rounded-2xl bg-black/35 px-3 py-1.5" aria-label={tr("Seus status")}>
           {tiles.map((t) => (
             <li key={t.label} className="flex items-center gap-1.5 border-b border-white/5 py-1 text-[13px] last:border-b-0">
               <span className="text-[13px] leading-none" aria-hidden="true">{t.icon}</span>
-              <span className="min-w-0 flex-1 truncate font-bold text-white/60">{t.label}</span>
+              <span className="min-w-0 flex-1 truncate font-bold text-white/60">{tr(t.label)}</span>
               <span className="font-black tabular-nums">{t.value}</span>
             </li>
           ))}
         </ul>
 
         <h3 className="mt-4 text-base font-black text-[#ffc24d]">
-          🧬 Poderes ({powers.length})
+          {tr("🧬 Poderes (")}{powers.length})
         </h3>
-        {iconGrid(powers, "Nenhum poder ainda — absorve DNA dourado e sobe de nível!")}
+        {iconGrid(powers, tr("Nenhum poder ainda — absorve DNA dourado e sobe de nível!"))}
 
         <h3 className="mt-4 text-base font-black text-[#38c8ff]">
-          🛍️ Passivas ({passives.length})
+          {tr("🛍️ Passivas (")}{passives.length})
         </h3>
-        {iconGrid(passives, "Nenhuma passiva ainda — termina uma horda e passa na lojinha!")}
+        {iconGrid(passives, tr("Nenhuma passiva ainda — termina uma horda e passa na lojinha!"))}
 
         {selected ? (
           <section
-            aria-label={`Detalhe de ${selected.name}`}
+            aria-label={tf("Detalhe de {0}", tr(selected.name))}
             className="rise-in mt-4 rounded-[1.6rem] border-2 bg-black/40 p-4"
             style={{ borderColor: selected.color }}
           >
@@ -992,18 +1046,18 @@ function BuildPanel({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <RarityBadge rarity={selected.rarity} small />
                   <span className="rounded-full bg-white/12 px-2 py-0.5 text-[10px] font-black tracking-widest text-white/85 uppercase">
-                    {selected.kindLabel}
+                    {tr(selected.kindLabel)}
                   </span>
                   <span className="rounded-full bg-white/12 px-2 py-0.5 text-[10px] font-black tracking-widest text-white/85 uppercase">
-                    Nv {selected.lvl}/{selected.max}
-                    {selected.lvl >= selected.max ? " · MAX 👑" : ""}
+                    {tr("Nv")}{" "}{selected.lvl}/{selected.max}
+                    {selected.lvl >= selected.max ? tr(" · MAX 👑") : ""}
                   </span>
                 </div>
                 <h4 className="mt-1.5 text-xl leading-tight font-black" style={{ color: selected.color }}>
-                  {selected.name}
+                  {tr(selected.name)}
                 </h4>
-                <p className="text-sm font-bold text-white/60">{selected.tagline}</p>
-                <p className="mt-1.5 text-[15px] leading-snug">{selected.desc}</p>
+                <p className="text-sm font-bold text-white/60">{tr(selected.tagline)}</p>
+                <p className="mt-1.5 text-[15px] leading-snug">{tr(selected.desc)}</p>
                 {selected.kind === "passiva" && (() => {
                   const def = PASSIVE_BY_ID.get(selected.id);
                   const refund = def ? passiveSellValue(def, selected.lvl, hud.wave, hud.difficulty) : 0;
@@ -1014,8 +1068,8 @@ function BuildPanel({
                         type="button"
                         aria-label={
                           confirming
-                            ? `Confirmar venda de 1 nível de ${selected.name} por ${refund} moedas`
-                            : `Vender 1 nível de ${selected.name} por ${refund} moedas`
+                            ? tf("Confirmar venda de 1 nível de {0} por {1} moedas", tr(selected.name), refund)
+                            : tf("Vender 1 nível de {0} por {1} moedas", tr(selected.name), refund)
                         }
                         onClick={() => {
                           if (!confirming) {
@@ -1032,12 +1086,11 @@ function BuildPanel({
                         }`}
                       >
                         {confirming
-                          ? `Confirmar? Vender 1 nível por 🪙 ${refund}`
-                          : `Vender 1 nível · +🪙 ${refund}`}
+                          ? tf("Confirmar? Vender 1 nível por 🪙 {0}", refund)
+                          : tf("Vender 1 nível · +🪙 {0}", refund)}
                       </button>
                       <p className="mt-1.5 text-[12px] font-bold text-white/55">
-                        Mexeu na build: vendeu, as moedas voltam pra lojinha da próxima horda (ou pra carteira no fim da partida).
-                      </p>
+                        {tr("Mexeu na build: vendeu, as moedas voltam pra lojinha da próxima horda (ou pra carteira no fim da partida).")}</p>
                     </div>
                   );
                 })()}
@@ -1046,33 +1099,30 @@ function BuildPanel({
           </section>
         ) : (
           <p className="mt-4 text-center text-sm font-bold text-white/55">
-            Toque num ícone pra ver o que ele faz.
-          </p>
+            {tr("Toque num ícone pra ver o que ele faz.")}</p>
         )}
 
         <h3 className="mt-6 text-lg font-black text-[#ffc24d]">
-          ★ Combos ativos ({synergies.length})
+          {tr("★ Combos ativos (")}{synergies.length})
         </h3>
         {synergies.length === 0 ? (
           <p className="mt-2 rounded-2xl bg-black/30 px-4 py-3 text-sm font-bold text-white/60">
-            Nenhum combo ainda — combina poderes que se conversam (espinhos + toxina, flagelo + garra…) pra acender um ★.
-          </p>
+            {tr("Nenhum combo ainda — combina poderes que se conversam (espinhos + toxina, flagelo + garra…) pra acender um ★.")}</p>
         ) : (
           <ul className="mt-2 space-y-1.5">
             {synergies.map((syn) => (
               <li key={syn.id} className="rounded-2xl border border-[#ffc24d]/50 bg-[#ffc24d]/10 px-4 py-2.5">
-                <span className="font-black text-[#ffc24d]">★ {syn.name}</span>
-                <span className="block text-sm font-bold text-white/80">{syn.desc}</span>
+                <span className="font-black text-[#ffc24d]">★ {tr(syn.name)}</span>
+                <span className="block text-sm font-bold text-white/80">{tr(syn.desc)}</span>
               </li>
             ))}
           </ul>
         )}
 
         <h3 className="mt-6 text-lg font-black text-[#38c8ff]">
-          ⚙️ Clareza e performance
-        </h3>
+          {tr("⚙️ Clareza e performance")}</h3>
         <div className="mt-2">
-          <OptionsPanel options={options} onChange={onOptions} />
+          <OptionsPanel options={options} onChange={onOptions} onLanguage={onLanguage} />
         </div>
 
         <div className="mt-7 flex flex-col gap-2.5 pb-6">
@@ -1081,15 +1131,14 @@ function BuildPanel({
             onClick={onClose}
             className="w-full rounded-full bg-[#2ee6a8] px-8 py-3.5 text-lg font-black text-[#03251b] transition active:scale-95"
           >
-            {guest ? "Voltar pro jogo" : "Continuar nadando"}
+            {guest ? tr("Voltar pro jogo") : tr("Continuar nadando")}
           </button>
           <button
             type="button"
             onClick={onLeave}
             className="w-full rounded-full border border-white/30 px-8 py-3 font-bold transition active:scale-95"
           >
-            Sair para o menu
-          </button>
+            {tr("Sair para o menu")}</button>
         </div>
       </div>
     </div>
@@ -1098,6 +1147,10 @@ function BuildPanel({
 
 export function App() {
   const queryClient = useQueryClient();
+  const lang = useLang();
+  useEffect(() => {
+    document.title = lang === "en" ? "Amoeba Game" : "Jogo da Ameba";
+  }, [lang]);
   const [clientId, setClientId] = useState(getClientId);
   const [name, setName] = useState("");
   const [screen, setScreen] = useState<Screen>("menu");
@@ -1336,7 +1389,7 @@ export function App() {
 
   const myIdx = mode === "solo" ? 0 : mySlot;
   myIdxRef.current = myIdx;
-  const myName = name.trim() || "Ameba";
+  const myName = name.trim() || tr("Ameba");
 
   const records = useQuery({
     queryKey: ["records", rankSort, rankMode, rankDifficulty, clientId],
@@ -1672,6 +1725,9 @@ export function App() {
         reduceFlash: prefs.reduceFlash,
         qualityMode: prefs.qualityMode,
       });
+    }
+    if (!dirty.has("language") && prefs.language) {
+      setLang(prefs.language);
     }
     if (!dirty.has("strain")) {
       setStrain(Math.min(STRAINS.length - 1, Math.max(0, prefs.strain)));
@@ -2203,9 +2259,9 @@ export function App() {
     const st = styles[netTransport];
     const label =
       netTransport === "relay"
-        ? `🛰️ Servidor da sala${netPing !== null ? ` · ping ${netPing} ms` : ""}`
+        ? tf("🛰️ Servidor da sala{0}", netPing !== null ? tf(" · ping {0} ms", netPing) : "")
         : netTransport === "slow"
-          ? "👥 Coop online"
+          ? tr("👥 Coop online")
           : netMessage;
     if (!label) return null;
     return (
@@ -2217,7 +2273,7 @@ export function App() {
         } ${extraClass}`}
         style={{ color: st.color, borderColor: st.border, background: st.bg }}
       >
-        {label}
+        {tr(label)}
       </p>
     );
   };
@@ -3470,6 +3526,12 @@ export function App() {
   };
 
 
+  const changeLanguage = (next: Lang) => {
+    setLang(next);
+    prefsDirtyRef.current.add("language");
+    persistPreferences({ language: next });
+  };
+
   const toggleMute = () => {
     const next = !muted;
     setMuted(next);
@@ -3510,11 +3572,11 @@ export function App() {
   };
 
   const menuLabels = [
-    "Você começa assim: uma bolinha indefesa.",
-    "Um bracinho musculoso… já dá pra socar.",
-    "Dois braços, garra e amebinhas orbitando. Agora sim.",
-    "Fogo, gelo, vento e flor com borboletas: 38 mutações pra combinar.",
-    "20 hordas, 4 chefões, lojinha de passivas e modo infinito. Chama os amigos e evolui junto!",
+    tr("Você começa assim: uma bolinha indefesa."),
+    tr("Um bracinho musculoso… já dá pra socar."),
+    tr("Dois braços, garra e amebinhas orbitando. Agora sim."),
+    tr("Fogo, gelo, vento e flor com borboletas: 38 mutações pra combinar."),
+    tr("20 hordas, 4 chefões, lojinha de passivas e modo infinito. Chama os amigos e evolui junto!"),
   ];
 
 
@@ -3522,7 +3584,7 @@ export function App() {
     const myRankRow = arenaHud.ranking.find((r) => r.id === arenaMyIdRef.current);
     return (
       <div className="fixed inset-0 overflow-hidden bg-[#04141c] text-[#e6fff5]">
-        <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-label="Placa pública do Modo Aberto" />
+        <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-label={tr("Placa pública do Modo Aberto")} />
         <div
           className="absolute inset-0 touch-none"
           onPointerDown={onPointerDown}
@@ -3530,7 +3592,7 @@ export function App() {
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
           role="application"
-          aria-label="Área de movimento: arraste para nadar"
+          aria-label={tr("Área de movimento: arraste para nadar")}
         />
         {joyVis && (
           <>
@@ -3550,11 +3612,11 @@ export function App() {
           <div className="px-3 pt-2.5">
             <div className="flex items-center gap-2">
               <span className="rounded-full bg-[#c792ff] px-2 py-0.5 text-xs font-black text-[#2b0f5c]">
-                Nv {arenaHud.level}
+                {tr("Nv")}{" "}{arenaHud.level}
               </span>
               <span className="text-sm font-bold drop-shadow">{myName}</span>
               <span className="rounded-full bg-black/55 px-2 py-0.5 text-xs font-black text-[#ffc24d]">
-                #{arenaHud.rank} de {arenaHud.total}
+                #{arenaHud.rank} {" "}{tr("de")}{" "}{arenaHud.total}
               </span>
             </div>
             <div className="mt-1.5 h-4 w-40 overflow-hidden rounded-full border border-white/25 bg-black/55">
@@ -3564,22 +3626,20 @@ export function App() {
               />
             </div>
             <div className="mt-0.5 text-xs font-bold text-white/90 drop-shadow">
-              {arenaHud.hp} / {arenaHud.maxHp} de vida
-            </div>
+              {arenaHud.hp} / {arenaHud.maxHp} {" "}{tr("de vida")}</div>
             <div className="mt-1 text-[26px] leading-7 font-black tabular-nums drop-shadow-[0_2px_8px_rgba(0,0,0,0.7)]">
               🍽️ {arenaHud.score}
             </div>
             <div className="text-[11px] font-bold text-white/80 drop-shadow">
-              💀 {arenaHud.kills} absorvidos · comeu {arenaHud.eaten}
+              💀 {arenaHud.kills} {" "}{tr("absorvidos · comeu")}{" "}{arenaHud.eaten}
             </div>
             <div className="text-[11px] font-bold text-white/75 drop-shadow">
-              🌐 {arenaHud.realCount} de verdade
-              {arenaHud.realCount < arenaHud.total ? ` + ${arenaHud.total - arenaHud.realCount} bots` : ""}
+              🌐 {arenaHud.realCount} {" "}{tr("de verdade")}{arenaHud.realCount < arenaHud.total ? tf(" + {0} bots", arenaHud.total - arenaHud.realCount) : ""}
             </div>
             <div className="pointer-events-auto mt-2 flex gap-2">
               <button
                 type="button"
-                aria-label={muted ? "Ativar som" : "Silenciar"}
+                aria-label={muted ? tr("Ativar som") : tr("Silenciar")}
                 onClick={toggleMute}
                 className="flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-black/45 text-lg backdrop-blur"
               >
@@ -3590,8 +3650,7 @@ export function App() {
                 onClick={() => void leaveOpenArena()}
                 className="rounded-full border border-white/30 bg-black/45 px-4 py-2 text-sm font-black backdrop-blur active:scale-95"
               >
-                Sair da placa
-              </button>
+                {tr("Sair da placa")}</button>
             </div>
           </div>
         </div>
@@ -3600,8 +3659,7 @@ export function App() {
         <div className="pointer-events-none absolute top-0 right-0 pt-safe">
           <div className="mt-2.5 mr-2.5 w-44 rounded-3xl border border-[#ffc24d]/40 bg-[#04141c]/78 p-2.5 shadow-xl backdrop-blur sm:w-52">
             <div className="text-center text-xs font-black tracking-widest text-[#ffc24d]">
-              🏆 RANKING AO VIVO
-            </div>
+              {tr("🏆 RANKING AO VIVO")}</div>
             <ol className="mt-1.5 space-y-0.5">
               {arenaHud.ranking.map((row, i) => {
                 const mine = row.id === arenaMyIdRef.current;
@@ -3616,7 +3674,7 @@ export function App() {
                     <span className="min-w-0 flex-1 truncate font-bold">
                       {row.name}
                       {row.bot ? <span className="text-white/45"> 🤖</span> : ""}
-                      {mine ? " (você)" : ""}
+                      {mine ? tr(" (você)") : ""}
                     </span>
                     <span className="shrink-0 font-black tabular-nums">{row.score}</span>
                   </li>
@@ -3626,7 +3684,7 @@ export function App() {
             {!myRankRow && (
               <div className="mt-1 flex items-center gap-1.5 rounded-xl bg-[#2ee6a8]/25 px-2 py-1 text-xs font-black text-[#a8ffd9]">
                 <span className="w-6 shrink-0 text-center text-[#ffc24d]">{arenaHud.rank}º</span>
-                <span className="min-w-0 flex-1 truncate">{myName} (você)</span>
+                <span className="min-w-0 flex-1 truncate">{myName} {" "}{tr("(você)")}</span>
                 <span className="shrink-0 tabular-nums">{arenaHud.score}</span>
               </div>
             )}
@@ -3642,7 +3700,7 @@ export function App() {
               style={{ color: f.color, opacity: 1 - i * 0.18 }}
               role="status"
             >
-              {f.text}
+              {tr(f.text)}
             </div>
           ))}
         </div>
@@ -3667,7 +3725,7 @@ export function App() {
         {/* Boost (hold): faster, but sheds size as food */}
         <button
           type="button"
-          aria-label="Turbo: segure para acelerar gastando tamanho"
+          aria-label={tr("Turbo: segure para acelerar gastando tamanho")}
           className="absolute right-5 bottom-10 flex h-20 w-20 items-center justify-center rounded-full border-2 border-[#c792ff] bg-[#c792ff]/25 text-3xl backdrop-blur transition-transform active:scale-90 pb-safe"
           onPointerDown={(e) => {
             e.stopPropagation();
@@ -3681,22 +3739,18 @@ export function App() {
           🚀
         </button>
         <div className="pointer-events-none absolute right-5 bottom-4 w-20 text-center text-[11px] font-bold text-white/80 pb-safe">
-          TURBO (segura)
-        </div>
+          {tr("TURBO (segura)")}</div>
 
         {arenaHud.respawnT > 0 && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#02090e]/55 px-4">
             <div className="rise-in w-full max-w-sm rounded-[2rem] border border-[#ff5c5c]/50 bg-[#0a2a33]/95 p-6 text-center shadow-2xl">
               <div className="text-5xl" aria-hidden="true">💀</div>
-              <h2 className="mt-2 text-2xl font-black">Você foi absorvido!</h2>
+              <h2 className="mt-2 text-2xl font-black">{tr("Você foi absorvido!")}</h2>
               <p className="mt-1.5 text-[#c8ece0]">
-                Seu corpo virou comida pra placa inteira. Renasce como bolinha em{" "}
-                <strong className="text-[#2ee6a8]">{Math.ceil(arenaHud.respawnT)}s</strong> —
-                come bastante, foge dos grandões e volta pra briga.
-              </p>
+                {tr("Seu corpo virou comida pra placa inteira. Renasce como bolinha em")}{" "}
+                <strong className="text-[#2ee6a8]">{Math.ceil(arenaHud.respawnT)}{tr("s")}</strong> {" "}{tr("— come bastante, foge dos grandões e volta pra briga.")}</p>
               <p className="mt-2 text-sm font-bold text-white/70">
-                💀 {arenaHud.kills} absorvidos por você · caiu {arenaHud.deaths}x
-              </p>
+                💀 {arenaHud.kills} {" "}{tr("absorvidos por você · caiu")}{" "}{arenaHud.deaths}{tr("x")}</p>
             </div>
           </div>
         )}
@@ -3733,7 +3787,7 @@ export function App() {
     const ownedActives = ACTIVES.filter((a) => (hud.actives[a.id] ?? 0) > 0);
     return (
       <div className="fixed inset-0 overflow-hidden bg-[#04141c] text-[#e6fff5]">
-        <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-label="Placa de Petri do jogo" />
+        <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-label={tr("Placa de Petri do jogo")} />
         {/* touch layer */}
         <div
           className="absolute inset-0 touch-none"
@@ -3742,7 +3796,7 @@ export function App() {
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
           role="application"
-          aria-label="Área de movimento: arraste para nadar"
+          aria-label={tr("Área de movimento: arraste para nadar")}
         />
         {joyVis && (
           <>
@@ -3769,7 +3823,7 @@ export function App() {
                 <div
                   className="relative mt-1.5 h-6 overflow-hidden rounded-lg border border-white/35 bg-black/75 shadow-[inset_0_2px_6px_rgba(0,0,0,0.8)]"
                   role="progressbar"
-                  aria-label={`Vida: ${Math.ceil(hud.hp)} de ${hud.maxHp}`}
+                  aria-label={tf("Vida: {0} de {1}", Math.ceil(hud.hp), hud.maxHp)}
                   aria-valuenow={Math.ceil(hud.hp)}
                   aria-valuemin={0}
                   aria-valuemax={hud.maxHp}
@@ -3780,18 +3834,18 @@ export function App() {
                   />
                   <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-white/20" aria-hidden="true" />
                   <span className="absolute inset-0 flex items-center justify-between px-1.5 text-[11px] font-black text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.9)]">
-                    <span>❤️ VIDA</span>
+                    <span>{tr("❤️ VIDA")}</span>
                     <span className="tabular-nums">{Math.ceil(hud.hp)}/{hud.maxHp}</span>
                   </span>
                 </div>
                 <div className="mt-1.5 flex items-center gap-1.5">
                   <span className="shrink-0 rounded-md bg-[#ffc24d] px-1.5 py-0.5 text-[11px] leading-none font-black text-[#3a2703] shadow-[0_0_10px_rgba(255,194,77,0.55)]">
-                    Nv {hud.level}
+                    {tr("Nv")}{" "}{hud.level}
                   </span>
                   <div
                     className="relative h-4 min-w-0 flex-1 overflow-hidden rounded-md border border-[#ffc24d]/60 bg-black/75 shadow-[inset_0_2px_5px_rgba(0,0,0,0.8)]"
                     role="progressbar"
-                    aria-label={`XP do nível ${hud.level}: ${Math.floor(hud.xp)} de ${hud.xpNext}`}
+                    aria-label={tf("XP do nível {0}: {1} de {2}", hud.level, Math.floor(hud.xp), hud.xpNext)}
                     aria-valuenow={Math.floor(hud.xp)}
                     aria-valuemin={0}
                     aria-valuemax={hud.xpNext}
@@ -3801,7 +3855,7 @@ export function App() {
                       style={{ width: `${Math.min(100, (hud.xp / Math.max(1, hud.xpNext)) * 100)}%` }}
                     />
                     <span className="absolute inset-0 flex items-center justify-center text-[10px] leading-none font-black text-white tabular-nums [text-shadow:0_1px_3px_rgba(0,0,0,0.95)]">
-                      XP {Math.floor(hud.xp)}/{hud.xpNext}
+                      {tr("XP")}{" "}{Math.floor(hud.xp)}/{hud.xpNext}
                     </span>
                   </div>
                 </div>
@@ -3810,9 +3864,9 @@ export function App() {
               {hud.partners.map((partner) => (
                 <div key={partner.name} className="mt-1.5">
                   <div className="text-xs font-bold text-[#a8e2ff] drop-shadow">
-                    {partner.name} · Nv {partner.level}
-                    {partner.down ? " · CAÍDO!" : ""}
-                    {hud.wavePhase === "shop" && partner.ready ? " · pronto ✓" : ""}
+                    {partner.name} {" "}{tr("· Nv")}{" "}{partner.level}
+                    {partner.down ? tr(" · CAÍDO!") : ""}
+                    {hud.wavePhase === "shop" && partner.ready ? tr(" · pronto ✓") : ""}
                   </div>
                   <div className="mt-0.5 h-2.5 w-32 overflow-hidden rounded-full border border-white/25 bg-black/55">
                     <div
@@ -3825,10 +3879,10 @@ export function App() {
             </div>
             <div className="min-w-0 flex-1 px-1 text-center">
               <div className="text-[11px] font-black tracking-[0.2em] text-[#38c8ff] drop-shadow">
-                {hud.wave > hud.totalWaves ? "MODO INFINITO" : diffDef.name.toUpperCase()}
+                {hud.wave > hud.totalWaves ? tr("MODO INFINITO") : tr(diffDef.name).toUpperCase()}
               </div>
               <div className="text-[19px] leading-6 font-black whitespace-nowrap tabular-nums drop-shadow-[0_2px_8px_rgba(0,0,0,0.7)] sm:text-[26px] sm:leading-7">
-                <span className="hidden sm:inline">🌊 </span>Horda {hud.wave}
+                <span className="hidden sm:inline">🌊 </span>{tr("Horda")}{" "}{hud.wave}
                 <span className="text-base text-white/70">
                   {hud.wave > hud.totalWaves ? " ∞" : `/${hud.totalWaves}`}
                 </span>
@@ -3844,26 +3898,24 @@ export function App() {
                     />
                   </div>
                   <div className="mt-0.5 text-[11px] font-black text-white/85 drop-shadow">
-                    faltam {hud.waveLeft} bicho{hud.waveLeft === 1 ? "" : "s"}
+                    {hud.waveLeft === 1 ? tf("falta {0} bicho", hud.waveLeft) : tf("faltam {0} bichos", hud.waveLeft)}
                   </div>
                 </>
               )}
               {hud.wavePhase === "shop" && (
                 <div className="mt-0.5 text-[11px] font-black text-[#2ee6a8] drop-shadow">
-                  🛍️ lojinha aberta
-                  {isBossWave(hud.wave + 1) ? ` · ⚠ chefão na horda ${hud.wave + 1}!` : ""}
+                  {tr("🛍️ lojinha aberta")}{isBossWave(hud.wave + 1) ? tf(" · ⚠ chefão na horda {0}!", hud.wave + 1) : ""}
                 </div>
               )}
               <div className="mt-0.5 text-[11px] font-bold text-white/75 drop-shadow">
-                {formatTime(hud.t)} · {hud.kills} absorvidos
-                {hud.bosses > 0 ? ` · ${hud.bosses} ${hud.bosses > 1 ? "chefões" : "chefão"}` : ""}
-                {" · "}{(MAPS[hud.map] ?? MAPS[0]!).name}
+                {formatTime(hud.t)} · {hud.kills} {" "}{tr("absorvidos")}{hud.bosses > 0 ? ` · ${hud.bosses} ${hud.bosses > 1 ? tr("chefões") : tr("chefão")}` : ""}
+                {" · "}{tr((MAPS[hud.map] ?? MAPS[0]!).name)}
               </div>
             </div>
             <div className="pointer-events-auto flex shrink-0 gap-2">
               <button
                 type="button"
-                aria-label={muted ? "Ativar som" : "Silenciar"}
+                aria-label={muted ? tr("Ativar som") : tr("Silenciar")}
                 onClick={toggleMute}
                 className="flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-black/45 text-lg backdrop-blur"
               >
@@ -3873,10 +3925,10 @@ export function App() {
                 type="button"
                 aria-label={
                   paused
-                    ? "Continuar"
+                    ? tr("Continuar")
                     : mode === "guest"
-                      ? "Ver minha build e status"
-                      : "Pausar e ver minha build e status"
+                      ? tr("Ver minha build e status")
+                      : tr("Pausar e ver minha build e status")
                 }
                 onClick={() => setPaused((p) => !p)}
                 className="flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-black/45 text-lg backdrop-blur"
@@ -3888,7 +3940,7 @@ export function App() {
           {hud.bossHp !== null && (
             <div className="mx-auto mt-1 w-[min(520px,86vw)]">
               <div className="text-center text-xs font-black tracking-widest text-[#ff8ab5] drop-shadow">
-                👹 {hud.bossName.toUpperCase()} · HORDA {hud.wave}
+                👹 {tr(hud.bossName).toUpperCase()} {" "}{tr("· HORDA")}{" "}{hud.wave}
               </div>
               <div className="mt-1 h-4 overflow-hidden rounded-full border border-[#ff4d8d]/60 bg-black/60">
                 <div
@@ -3909,19 +3961,17 @@ export function App() {
               style={{ borderColor: toast.color }}
               role="status"
             >
-              <div className="font-black" style={{ color: toast.color }}>{toast.title}</div>
-              {toast.body && <div className="text-sm text-white/90">{toast.body}</div>}
+              <div className="font-black" style={{ color: toast.color }}>{tr(toast.title)}</div>
+              {toast.body && <div className="text-sm text-white/90">{tr(toast.body)}</div>}
             </div>
           ))}
           {hud.pendingPartner && !hud.pendingMine && (
             <div className="rounded-full bg-black/55 px-4 py-1.5 text-sm font-bold text-[#a8e2ff] backdrop-blur">
-              Um parceiro está evoluindo…
-            </div>
+              {tr("Um parceiro está evoluindo…")}</div>
           )}
           {hud.down && !hud.over && (
             <div className="rounded-full bg-[#5c1220]/85 px-4 py-1.5 text-sm font-black text-[#ffb3b3] backdrop-blur">
-              Você caiu! Um parceiro precisa ficar perto para te reviver.
-            </div>
+              {tr("Você caiu! Um parceiro precisa ficar perto para te reviver.")}</div>
           )}
         </div>
 
@@ -3939,7 +3989,7 @@ export function App() {
                 <button
                   key={def.id}
                   type="button"
-                  aria-label={`${def.name}${ready ? "" : `, recarregando ${Math.ceil(cd)} segundos`}`}
+                  aria-label={tf("{0}{1}", tr(def.name), ready ? "" : tf(", recarregando {0} segundos", Math.ceil(cd)))}
                   className="relative flex h-16 w-16 flex-col items-center justify-center rounded-full border-2 backdrop-blur transition-transform active:scale-90"
                   style={{
                     borderColor: ready ? def.color : "rgba(255,255,255,0.25)",
@@ -3967,7 +4017,7 @@ export function App() {
         {/* Dash button */}
         <button
           type="button"
-          aria-label="Impulso"
+          aria-label={tr("Impulso")}
           className="absolute right-5 bottom-10 flex h-20 w-20 items-center justify-center rounded-full border-2 text-3xl backdrop-blur transition-transform active:scale-90 pb-safe"
           style={{
             borderColor: hud.dashReady >= 1 ? "#2ee6a8" : "rgba(255,255,255,0.25)",
@@ -3982,18 +4032,16 @@ export function App() {
           💨
         </button>
         <div className="pointer-events-none absolute right-5 bottom-4 w-20 text-center text-[11px] font-bold text-white/80 pb-safe">
-          IMPULSO
-        </div>
+          {tr("IMPULSO")}</div>
 
         {mode === "solo" && !hud.over && (
           <button
             type="button"
             onClick={cycleSpeed}
-            aria-label={`Velocidade do jogo: ${gameSpeed} vezes. Toque pra mudar.`}
+            aria-label={tf("Velocidade do jogo: {0} vezes. Toque pra mudar.", gameSpeed)}
             className="absolute bottom-10 left-4 z-30 rounded-full border border-white/25 bg-black/45 px-3.5 py-2 text-sm font-black text-white backdrop-blur-sm active:scale-95 pb-safe"
           >
-            ⏩ {String(gameSpeed).replace(".", ",")}x
-          </button>
+            ⏩ {dec(String(gameSpeed))}{tr("x")}</button>
         )}
 
         {/* Pause: status + build icons (guest: build only, game runs on) */}
@@ -4007,6 +4055,7 @@ export function App() {
             onSellPassive={sellPassiveUi}
             options={options}
             onOptions={changeOptions}
+            onLanguage={changeLanguage}
           />
         )}
 
@@ -4017,14 +4066,12 @@ export function App() {
               <div className="flex items-end justify-between gap-2">
                 <div>
                   <div className="text-sm font-black tracking-widest text-[#2ee6a8]">
-                    ✅ HORDA {hud.wave} VENCIDA!
-                  </div>
-                  <h2 className="text-xl font-black sm:text-2xl">🛍️ Lojinha de passivas</h2>
+                    {tr("✅ HORDA")}{" "}{hud.wave} {" "}{tr("VENCIDA!")}</div>
+                  <h2 className="text-xl font-black sm:text-2xl">{tr("🛍️ Lojinha de passivas")}</h2>
                   <p className="text-xs font-bold text-white/65">
-                    3 passivas sorteadas de {PASSIVES.length} — não curtiu? Roleta!
-                    {isBossWave(hud.wave + 1)
-                      ? ` ⚠ A horda ${hud.wave + 1} tem chefão!`
-                      : ` Próxima: horda ${hud.wave + 1}${hud.wave + 1 > hud.totalWaves ? " ∞" : ""}.`}
+                    {tr("3 passivas sorteadas de")}{" "}{PASSIVES.length} {" "}{tr("— não curtiu? Roleta!")}{isBossWave(hud.wave + 1)
+                      ? tf(" ⚠ A horda {0} tem chefão!", hud.wave + 1)
+                      : tf(" Próxima: horda {0}{1}.", hud.wave + 1, hud.wave + 1 > hud.totalWaves ? " ∞" : "")}
                   </p>
                 </div>
                 <div className="shrink-0 rounded-full bg-[#ffc24d]/18 px-3.5 py-1.5 text-lg font-black text-[#ffc24d]">
@@ -4033,15 +4080,15 @@ export function App() {
               </div>
               {shopFeedback && (
                 <p role="status" className="mt-2.5 rounded-2xl border border-[#ff5c5c]/60 bg-[#5c1220]/90 px-3 py-2 text-center text-sm font-black text-[#ffb3b3]">
-                  {shopFeedback}
+                  {tr(shopFeedback)}
                 </p>
               )}
               {hud.pendingEvent && (
                 <div className="mt-3 rounded-3xl border border-[#38c8ff]/50 bg-[#06222e]/95 px-3 py-2.5 sm:px-3.5 sm:py-3">
                   <p className="text-center font-black text-[#a8e2ff]">
                     {hud.pendingEvent.kind === "rumo"
-                      ? "🧭 ESCOLHA DE RUMO — muda seu estilo daqui pra frente"
-                      : "🧫 EVENTO DA PLACA — risco e recompensa, só pra você"}
+                      ? tr("🧭 ESCOLHA DE RUMO — muda seu estilo daqui pra frente")
+                      : tr("🧫 EVENTO DA PLACA — risco e recompensa, só pra você")}
                   </p>
                   <div className="mt-2 grid grid-cols-3 gap-2">
                     {hud.pendingEvent.options.map((id) => {
@@ -4052,16 +4099,16 @@ export function App() {
                           key={id}
                           type="button"
                           onClick={() => chooseEventUi(id)}
-                          aria-label={`${def.name}: ${def.desc}`}
+                          aria-label={tf("{0}: {1}", tr(def.name), tr(def.desc))}
                           className="rounded-2xl border-2 bg-black/35 px-2 py-2.5 text-center active:scale-95"
                           style={{ borderColor: def.color }}
                         >
                           <span className="text-2xl leading-none" aria-hidden="true">{def.icon}</span>
                           <span className="mt-1 block text-[13px] leading-tight font-black" style={{ color: def.color }}>
-                            {def.name}
+                            {tr(def.name)}
                           </span>
                           <span className="mt-0.5 block text-[11px] leading-tight font-bold text-white/80">
-                            {def.desc}
+                            {tr(def.desc)}
                           </span>
                         </button>
                       );
@@ -4072,19 +4119,15 @@ export function App() {
                     onClick={() => chooseEventUi("__skip")}
                     className="mt-2 w-full rounded-full border border-white/25 py-2 text-sm font-black text-white/75 active:scale-95"
                   >
-                    Pular (sem risco, sem recompensa)
-                  </button>
+                    {tr("Pular (sem risco, sem recompensa)")}</button>
                 </div>
               )}
               {hud.modifiers.includes("sem-loja") ? (
                 <p className="mt-4 rounded-3xl bg-[#0a2a33]/95 px-4 py-5 text-center font-black text-[#ffc24d]">
-                  🚫 Desafio Sem Lojinha: nada de passivas — raridade alta vem mais
-                  fácil nas evoluções e cada horda paga 🪙 bônus.
-                </p>
+                  {tr("🚫 Desafio Sem Lojinha: nada de passivas — raridade alta vem mais fácil nas evoluções e cada horda paga 🪙 bônus.")}</p>
               ) : hud.shopOffers.length === 0 ? (
                 <p className="mt-4 rounded-3xl bg-[#0a2a33]/95 px-4 py-5 text-center font-black text-[#ffc24d]">
-                  👑 Você já maximizou todas as {PASSIVES.length} passivas!
-                </p>
+                  {tr("👑 Você já maximizou todas as")}{" "}{PASSIVES.length} {" "}{tr("passivas!")}</p>
               ) : (
                 <div className="mt-3 grid grid-cols-3 gap-2">
                   {hud.shopOffers.map((offerId) => {
@@ -4104,13 +4147,13 @@ export function App() {
                           type="button"
                           disabled={!afford}
                           onClick={() => buyPassiveUi(def.id)}
-                          aria-label={`Comprar ${def.name} (${powerRarityDef(def.rarity).name}) nível ${lvl + 1} por ${price} moedas: ${def.desc}`}
+                          aria-label={tf("Comprar {0} ({1}) nível {2} por {3} moedas: {4}", tr(def.name), tr(powerRarityDef(def.rarity).name), lvl + 1, price, tr(def.desc))}
                           className="flex flex-1 flex-col items-center px-1.5 pt-2.5 pb-2.5 text-center transition-transform active:scale-95 disabled:opacity-45 sm:px-2 sm:pt-3"
                         >
                           <RarityBadge rarity={def.rarity} small />
                           <span className="mt-1.5 text-[30px] leading-none sm:text-[34px]" aria-hidden="true">{def.icon}</span>
                           <span className="mt-1.5 text-[13px] leading-tight font-black break-words sm:text-sm" style={{ color: def.color }}>
-                            {def.name}
+                            {tr(def.name)}
                           </span>
                           <span className="mt-1 flex gap-1" aria-hidden="true">
                             {Array.from({ length: def.max }, (_, i) => (
@@ -4122,11 +4165,11 @@ export function App() {
                             ))}
                           </span>
                           <span className="mt-1.5 mb-2 text-[11px] leading-snug font-bold text-white/85 sm:text-xs">
-                            {def.desc}
+                            {tr(def.desc)}
                           </span>
                           {!afford && (
                             <span className="mt-0.5 text-[10px] font-black text-[#ffb3b3]">
-                              faltam 🪙 {price - hud.coins}
+                              {tr("faltam 🪙")}{" "}{price - hud.coins}
                             </span>
                           )}
                           <span
@@ -4149,30 +4192,30 @@ export function App() {
                   onClick={rerollUi}
                   aria-label={
                     rerollPrice(hud.shopRerolls, hud.wave) === 0
-                      ? "Roletar as 3 passivas de graça"
-                      : `Roletar as 3 passivas por ${rerollPrice(hud.shopRerolls, hud.wave)} moedas`
+                      ? tr("Roletar as 3 passivas de graça")
+                      : tf("Roletar as 3 passivas por {0} moedas", rerollPrice(hud.shopRerolls, hud.wave))
                   }
                   className="flex-1 rounded-full border-2 border-[#ffc24d] bg-[#ffc24d]/15 px-4 py-3 font-black text-[#ffc24d] transition-transform active:scale-95 disabled:opacity-45"
                 >
-                  🎲 Roletar{" "}
+                  {tr("🎲 Roletar")}{" "}
                   {rerollPrice(hud.shopRerolls, hud.wave) === 0
-                    ? "· GRÁTIS"
+                    ? tr("· GRÁTIS")
                     : `· 🪙 ${rerollPrice(hud.shopRerolls, hud.wave)}`}
                   <span className="block text-[10px] font-bold text-white/60">
                     {hud.shopRerolls === 0
-                      ? `1ª roleta grátis · a próxima custa 🪙 ${rerollPrice(1, hud.wave)}`
-                      : `próxima roleta: 🪙 ${rerollPrice(hud.shopRerolls + 1, hud.wave)}`}
+                      ? tf("1ª roleta grátis · a próxima custa 🪙 {0}", rerollPrice(1, hud.wave))
+                      : tf("próxima roleta: 🪙 {0}", rerollPrice(hud.shopRerolls + 1, hud.wave))}
                   </span>
                 </button>
                 <button
                   type="button"
                   disabled={hud.coins < potionPrice(hud.wave) || hud.hp >= hud.maxHp}
                   onClick={() => buyPassiveUi("pocao")}
-                  aria-label={`Comprar poção de cura por ${potionPrice(hud.wave)} moedas: recupera 32% da vida`}
+                  aria-label={tf("Comprar poção de cura por {0} moedas: recupera 32% da vida", potionPrice(hud.wave))}
                   className="rounded-full border border-[#3ce88a]/60 bg-[#3ce88a]/12 px-4 py-3 font-black text-[#3ce88a] transition-transform active:scale-95 disabled:opacity-45"
                 >
-                  🧪 Poção · 🪙 {potionPrice(hud.wave)}
-                  <span className="block text-[10px] font-bold text-white/60">recupera 32% da vida</span>
+                  {tr("🧪 Poção · 🪙")}{" "}{potionPrice(hud.wave)}
+                  <span className="block text-[10px] font-bold text-white/60">{tr("recupera 32% da vida")}</span>
                 </button>
               </div>
               {hud.shopOffers.length > 0 && hud.bansUsed < MAX_BANS + hud.bonusBans && !hud.modifiers.includes("sem-loja") && (
@@ -4188,24 +4231,23 @@ export function App() {
                         onClick={() => banUi(id)}
                         aria-label={
                           owned
-                            ? `${def?.name ?? id} já é sua, não dá pra banir`
-                            : `Banir ${def?.name ?? id} pelo resto desta run`
+                            ? tf("{0} já é sua, não dá pra banir", def?.name ?? id)
+                            : tf("Banir {0} pelo resto desta run", def?.name ?? id)
                         }
                         className="min-h-10 rounded-full border border-[#ff5c5c]/55 bg-[#ff5c5c]/10 px-2 py-2 text-xs font-black text-[#ffb3b3] active:scale-95 disabled:opacity-35"
                       >
-                        🚫 Banir{owned ? " (já é sua)" : ""}
+                        {tr("🚫 Banir")}{owned ? tr(" (já é sua)") : ""}
                       </button>
                     );
                   })}
                 </div>
               )}
               <p className="mt-2 text-center text-[11px] font-bold text-white/55">
-                🪙 Moedas da run só valem dentro da partida (passiva, roleta e poção) — o que sobrar não vira carteira. 💰 Moedas da loja de skins caem a cada horda vencida.
-                {!hud.modifiers.includes("sem-loja") && (
+                {tr("🪙 Moedas da run só valem dentro da partida (passiva, roleta e poção) — o que sobrar não vira carteira. 💰 Moedas da loja de skins caem a cada horda vencida.")}{!hud.modifiers.includes("sem-loja") && (
                   <>
                     {" "}★★★ {hud.shopPity >= SHOP_PITY_LIMIT
-                      ? "épico+ garantido na próxima vitrine!"
-                      : `épico+ garantido em ${Math.max(1, SHOP_PITY_LIMIT - hud.shopPity)} vitrine${SHOP_PITY_LIMIT - hud.shopPity === 1 ? "" : "s"}.`}
+                      ? tr("épico+ garantido na próxima vitrine!")
+                      : tf("épico+ garantido em {0} vitrine{1}.", Math.max(1, SHOP_PITY_LIMIT - hud.shopPity), SHOP_PITY_LIMIT - hud.shopPity === 1 ? "" : tr("s"))}
                   </>
                 )}
               </p>
@@ -4215,8 +4257,7 @@ export function App() {
                   onClick={() => setShopMinimized(true)}
                   className="rounded-full border border-white/30 px-5 py-3.5 font-bold active:scale-95"
                 >
-                  Coletar DNA primeiro
-                </button>
+                  {tr("Coletar DNA primeiro")}</button>
                 <button
                   type="button"
                   onClick={nextWaveUi}
@@ -4224,14 +4265,14 @@ export function App() {
                 >
                   {mode !== "solo"
                     ? hud.readyMine
-                      ? "✓ Pronto! Esperando os outros…"
-                      : `Estou pronto pra horda ${hud.wave + 1} ▶`
-                    : `▶ Começar a horda ${hud.wave + 1}${isBossWave(hud.wave + 1) ? " 👹" : ""}`}
+                      ? tr("✓ Pronto! Esperando os outros…")
+                      : tf("Estou pronto pra horda {0} ▶", hud.wave + 1)
+                    : tf("▶ Começar a horda {0}{1}", hud.wave + 1, isBossWave(hud.wave + 1) ? " 👹" : "")}
                 </button>
               </div>
               {mode !== "solo" && hud.partners.length > 0 && (
                 <p className="pb-1 text-center text-xs font-bold text-[#a8e2ff]">
-                  {hud.partners.map((partner) => `${partner.name}: ${partner.ready ? "pronto ✓" : "comprando…"}`).join(" · ")}
+                  {hud.partners.map((partner) => tf("{0}: {1}", partner.name, partner.ready ? tr("pronto ✓") : tr("comprando…"))).join(" · ")}
                 </p>
               )}
             </div>
@@ -4245,7 +4286,7 @@ export function App() {
                 onClick={() => setShopMinimized(false)}
                 className="rounded-full border-2 border-[#ffc24d] bg-black/70 px-6 py-3.5 font-black text-[#ffc24d] backdrop-blur active:scale-95"
               >
-                🛍️ Lojinha · 🪙 {hud.coins}
+                {tr("🛍️ Lojinha · 🪙")}{" "}{hud.coins}
               </button>
               <button
                 type="button"
@@ -4254,9 +4295,9 @@ export function App() {
               >
                 {mode !== "solo"
                   ? hud.readyMine
-                    ? "✓ Pronto!"
-                    : `Pronto pra horda ${hud.wave + 1} ▶`
-                  : `▶ Horda ${hud.wave + 1}`}
+                    ? tr("✓ Pronto!")
+                    : tf("Pronto pra horda {0} ▶", hud.wave + 1)
+                  : tf("▶ Horda {0}", hud.wave + 1)}
               </button>
             </div>
           </div>
@@ -4270,12 +4311,11 @@ export function App() {
             <div className="rise-in mx-auto flex min-h-full w-full max-w-2xl flex-col justify-end pt-3 pb-3">
               <div className="text-center">
                 <div className="text-xs font-black tracking-widest text-[#ffc24d]">
-                  🧬 DNA ABSORVIDO! · NÍVEL {hud.level}
+                  {tr("🧬 DNA ABSORVIDO! · NÍVEL")}{" "}{hud.level}
                 </div>
-                <h2 className="text-xl font-black sm:text-2xl">Escolha sua evolução</h2>
+                <h2 className="text-xl font-black sm:text-2xl">{tr("Escolha sua evolução")}</h2>
                 <p className="mt-0.5 text-[11px] font-bold text-white/60">
-                  Toque pra ver a descrição · confirme no botão verde
-                </p>
+                  {tr("Toque pra ver a descrição · confirme no botão verde")}</p>
               </div>
               <div
                 className="mt-2.5 grid gap-2 sm:gap-3"
@@ -4305,7 +4345,7 @@ export function App() {
                       onClick={() => setSelectedChoice(id)}
                       onMouseEnter={() => setSelectedChoice(id)}
                       onFocus={() => setSelectedChoice(id)}
-                      aria-label={`Ver descrição de ${def.name}, poder ${rarityDef.name} de ${rarityDef.stars} estrela${rarityDef.stars > 1 ? "s" : ""}, nível ${lvl}${activeDef ? ", habilidade ativa" : ""}${combo ? `, completa o combo ${combo.name}` : ""}: ${def.desc(lvl)}`}
+                      aria-label={tf("Ver descrição de {0}, poder {1} de {2} estrela{3}, nível {4}{5}{6}: {7}", tr(def.name), tr(rarityDef.name), rarityDef.stars, rarityDef.stars > 1 ? tr("s") : "", lvl, activeDef ? tr(", habilidade ativa") : "", combo ? tf(", completa o combo {0}", tr(combo.name)) : "", tr(def.desc(lvl)))}
                       className={`relative flex min-w-0 flex-col items-center rounded-[1.4rem] border px-1 pt-2 pb-2 text-center shadow-xl transition-all duration-150 active:scale-95 sm:px-2 sm:pt-2.5 ${
                         selected ? "z-10 scale-[1.04]" : "opacity-75"
                       } ${frame.className}`}
@@ -4336,16 +4376,13 @@ export function App() {
                       <span className="mt-1 flex h-5 items-center" aria-hidden="true">
                         {activeDef ? (
                           <span className="rounded-full px-2 py-0.5 text-[9px] font-black tracking-widest text-[#03251b]" style={{ background: def.color }}>
-                            ⚡ ATIVA
-                          </span>
+                            {tr("⚡ ATIVA")}</span>
                         ) : lvl >= def.max ? (
                           <span className="rounded-full bg-[#ffc24d] px-2 py-0.5 text-[9px] font-black tracking-widest text-[#3a2703]">
-                            👑 MÁXIMO!
-                          </span>
+                            {tr("👑 MÁXIMO!")}</span>
                         ) : lvl === 1 ? (
                           <span className="rounded-full bg-[#2ee6a8] px-2 py-0.5 text-[9px] font-black tracking-widest text-[#03251b]">
-                            ✨ NOVO!
-                          </span>
+                            {tr("✨ NOVO!")}</span>
                         ) : null}
                       </span>
                       <AmebaPreview muts={previewMuts} colorIdx={hud.skin} size={64} />
@@ -4353,10 +4390,10 @@ export function App() {
                         className="mt-0.5 flex min-h-8 items-center text-[13px] leading-tight font-black break-words sm:text-base"
                         style={{ color: def.color }}
                       >
-                        {activeDef ? `${activeDef.icon} ` : ""}{def.name}
+                        {activeDef ? `${activeDef.icon} ` : ""}{tr(def.name)}
                       </span>
                       <span className="mt-0.5 flex items-center gap-1.5 text-[11px] font-black text-white/70">
-                        Nv {lvl}
+                        {tr("Nv")}{" "}{lvl}
                         <span className="flex gap-1" aria-hidden="true">
                           {Array.from({ length: def.max }, (_, i) => (
                             <span
@@ -4385,34 +4422,32 @@ export function App() {
                   <>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="font-black" style={{ color: selectedDef.color }}>
-                        {selectedActiveDef ? `${selectedActiveDef.icon} ` : ""}{selectedDef.name}
+                        {selectedActiveDef ? `${selectedActiveDef.icon} ` : ""}{tr(selectedDef.name)}
                       </span>
                       <span
                         className="text-[11px] font-black tracking-wider uppercase"
                         style={{ color: powerRarityDef(selectedDef.rarity).color }}
                       >
                         {"★".repeat(powerRarityDef(selectedDef.rarity).stars)}{" "}
-                        {powerRarityDef(selectedDef.rarity).name} · Nv {selectedLvl}
+                        {tr(powerRarityDef(selectedDef.rarity).name)} {" "}{tr("· Nv")}{" "}{selectedLvl}
                       </span>
                       {selectedActiveDef && (
                         <span className="text-[11px] font-bold text-white/60">
-                          botão próprio · recarga {Math.round(selectedActiveDef.cooldown(selectedLvl))}s
-                        </span>
+                          {tr("botão próprio · recarga")}{" "}{Math.round(selectedActiveDef.cooldown(selectedLvl))}{tr("s")}</span>
                       )}
                       {selectedCombo && (
                         <span className="rounded-full bg-[#ffc24d] px-2 py-0.5 text-[11px] font-black text-[#3a2703]">
-                          ★ Combo: {selectedCombo.name}
+                          {tr("★ Combo:")}{" "}{tr(selectedCombo.name)}
                         </span>
                       )}
                     </div>
                     <p className="mt-1 text-[13px] leading-snug font-bold text-white/90 sm:text-sm">
-                      {selectedDef.desc(selectedLvl)}
+                      {tr(selectedDef.desc(selectedLvl))}
                     </p>
                   </>
                 ) : (
                   <p className="text-center text-sm font-bold text-white/70">
-                    Toque numa opção acima pra ver o que ela faz.
-                  </p>
+                    {tr("Toque numa opção acima pra ver o que ela faz.")}</p>
                 )}
               </div>
               <button
@@ -4423,12 +4458,12 @@ export function App() {
                 }}
                 aria-label={
                   selectedDef
-                    ? `Confirmar evolução: ${selectedDef.name}, nível ${selectedLvl}`
-                    : "Confirmar evolução"
+                    ? tf("Confirmar evolução: {0}, nível {1}", tr(selectedDef.name), selectedLvl)
+                    : tr("Confirmar evolução")
                 }
                 className="pulse-glow mt-2.5 w-full rounded-full bg-[#2ee6a8] px-6 py-3.5 text-lg font-black text-[#03251b] transition-transform active:scale-[0.98] disabled:opacity-45"
               >
-                ✅ Evoluir{selectedDef ? `: ${selectedDef.name}` : ""}
+                {tr("✅ Evoluir")}{selectedDef ? tf(": {0}", tr(selectedDef.name)) : ""}
               </button>
               <div className="mt-2 flex gap-2">
                 <button
@@ -4437,14 +4472,14 @@ export function App() {
                   disabled={hud.coins < choiceRerollPrice(hud.choiceRerollsUsed, hud.bonusChoiceRerolls)}
                   aria-label={
                     hud.choiceRerollsUsed < FREE_CHOICE_REROLLS + hud.bonusChoiceRerolls
-                      ? `Roletar as opções de evolução de graça (${FREE_CHOICE_REROLLS + hud.bonusChoiceRerolls - hud.choiceRerollsUsed} grátis restantes)`
-                      : `Roletar as opções de evolução por ${choiceRerollPrice(hud.choiceRerollsUsed, hud.bonusChoiceRerolls)} moedas da run`
+                      ? tf("Roletar as opções de evolução de graça ({0} grátis restantes)", FREE_CHOICE_REROLLS + hud.bonusChoiceRerolls - hud.choiceRerollsUsed)
+                      : tf("Roletar as opções de evolução por {0} moedas da run", choiceRerollPrice(hud.choiceRerollsUsed, hud.bonusChoiceRerolls))
                   }
                   className="flex-1 rounded-full border-2 border-[#ffc24d] bg-[#ffc24d]/15 px-4 py-2.5 font-black text-[#ffc24d] active:scale-95 disabled:opacity-45"
                 >
-                  🎲 Roletar{" "}
+                  {tr("🎲 Roletar")}{" "}
                   {hud.choiceRerollsUsed < FREE_CHOICE_REROLLS + hud.bonusChoiceRerolls
-                    ? `· GRÁTIS (${FREE_CHOICE_REROLLS + hud.bonusChoiceRerolls - hud.choiceRerollsUsed})`
+                    ? tf("· GRÁTIS ({0})", FREE_CHOICE_REROLLS + hud.bonusChoiceRerolls - hud.choiceRerollsUsed)
                     : `· 🪙 ${choiceRerollPrice(hud.choiceRerollsUsed, hud.bonusChoiceRerolls)}`}
                 </button>
                 <button
@@ -4459,25 +4494,22 @@ export function App() {
                   }}
                   aria-label={
                     selectedDef && selectedChoiceId && (build[selectedChoiceId] ?? 0) > 0
-                      ? `${selectedDef.name} já é seu, não dá pra banir`
-                      : `Banir ${selectedDef?.name ?? "a opção destacada"} pelo resto desta run`
+                      ? tf("{0} já é seu, não dá pra banir", tr(selectedDef.name))
+                      : tf("Banir {0} pelo resto desta run", selectedDef?.name ?? tr("a opção destacada"))
                   }
                   className="flex-1 rounded-full border border-[#ff5c5c]/55 bg-[#ff5c5c]/10 px-4 py-2.5 text-sm font-black text-[#ffb3b3] active:scale-95 disabled:opacity-35"
                 >
-                  🚫 Banir esta
-                  {selectedChoiceId && (build[selectedChoiceId] ?? 0) > 0 ? " (já é sua)" : ""}
+                  {tr("🚫 Banir esta")}{selectedChoiceId && (build[selectedChoiceId] ?? 0) > 0 ? tr(" (já é sua)") : ""}
                 </button>
               </div>
               <p className="mt-1.5 text-center text-[11px] font-bold text-white/55">
                 {hud.pity >= PITY_LIMIT
-                  ? "★★★ Épico+ garantido nesta escolha!"
-                  : `★★★ Épico+ garantido em ${Math.max(1, PITY_LIMIT - hud.pity)} escolha${PITY_LIMIT - hud.pity === 1 ? "" : "s"}`}
-                {" · "}🚫 Banimentos restantes: {MAX_BANS + hud.bonusBans - hud.bansUsed}
+                  ? tr("★★★ Épico+ garantido nesta escolha!")
+                  : tf("★★★ Épico+ garantido em {0} escolha{1}", Math.max(1, PITY_LIMIT - hud.pity), PITY_LIMIT - hud.pity === 1 ? "" : tr("s"))}
+                {" · "}{tr("🚫 Banimentos restantes:")}{" "}{MAX_BANS + hud.bonusBans - hud.bansUsed}
               </p>
               <p className="mt-1 hidden text-center text-xs text-white/60 sm:block">
-                O tempo desacelera enquanto você escolhe. Poder que você já tem
-                aparece mais pra upar — e absorver muito um bicho atrai a mutação dele.
-              </p>
+                {tr("O tempo desacelera enquanto você escolhe. Poder que você já tem aparece mais pra upar — e absorver muito um bicho atrai a mutação dele.")}</p>
             </div>
           </div>
         )}
@@ -4488,15 +4520,13 @@ export function App() {
             <div className="rise-in w-full max-w-md rounded-[2rem] border-2 border-[#ffc24d] bg-[#0a2a33]/95 p-6 text-center shadow-2xl">
               <div className="text-5xl" aria-hidden="true">🏆</div>
               <h2 className="mt-2 text-3xl font-black text-[#ffc24d]">
-                Você venceu as {hud.totalWaves} hordas no {diffDef.name}!
+                {tr("Você venceu as")}{" "}{hud.totalWaves} {" "}{tr("hordas no")}{" "}{tr(diffDef.name)}!
               </h2>
               <p className="mt-2 text-[#c8ece0]">
-                {formatTime(hud.t)} de batalha, {hud.kills} inimigos absorvidos e{" "}
-                {hud.bosses} chefões derrotados. O Devorador Primordial caiu!
-              </p>
+                {formatTime(hud.t)} {" "}{tr("de batalha,")}{" "}{hud.kills} {" "}{tr("inimigos absorvidos e")}{" "}
+                {hud.bosses} {" "}{tr("chefões derrotados. O Devorador Primordial caiu!")}</p>
               <p className="mt-2 font-black text-[#ffc24d]">
-                💰 +{hud.shopCoins} moedas da loja pelas hordas vencidas (as 🪙 {hud.coins} da run são só pra passiva)
-              </p>
+                💰 +{hud.shopCoins} {" "}{tr("moedas da loja pelas hordas vencidas (as 🪙")}{" "}{hud.coins} {" "}{tr("da run são só pra passiva)")}</p>
               <p className="mt-1.5 font-black text-[#e3ccff]">
                 ✨ +
                 {Math.round(essenceForRun({
@@ -4509,25 +4539,18 @@ export function App() {
                   modifiers: hud.modifiers,
                   totalWaves: hud.totalWaves,
                 }) * (STRAINS[hud.strain]?.id === "primordial" ? 1.1 : 1) * (essenceBoostRuns > 0 ? 2 : 1))}{" "}
-                de essência pra árvore de talentos
-                {" "}(e sobe se continuar no infinito)
-              </p>
+                {tr("de essência pra árvore de talentos")}{" "}{tr("(e sobe se continuar no infinito)")}</p>
               <p className="mt-2 text-sm font-bold text-white/80">
-                E agora? Continue nas hordas infinitas — 21, 22, 23… cada vez
-                mais fortes — pra ver até onde sua evolução aguenta, ou volte
-                ao menu com a glória.
-              </p>
+                {tr("E agora? Continue nas hordas infinitas — 21, 22, 23… cada vez mais fortes — pra ver até onde sua evolução aguenta, ou volte ao menu com a glória.")}</p>
               <div className="mt-4 space-y-1.5 text-left text-sm font-bold">
                 {DIFFICULTIES[hud.difficulty + 1] && (
                   <p className="rounded-2xl bg-black/30 px-4 py-2.5">
-                    🔓 Dificuldade <span style={{ color: DIFFICULTIES[hud.difficulty + 1]!.color }}>{DIFFICULTIES[hud.difficulty + 1]!.name}</span> liberada
-                    {" "}(DNA ×{DIFFICULTIES[hud.difficulty + 1]!.xpMul})
+                    {tr("🔓 Dificuldade")}{" "}<span style={{ color: DIFFICULTIES[hud.difficulty + 1]!.color }}>{tr(DIFFICULTIES[hud.difficulty + 1]!.name)}</span> {" "}{tr("liberada")}{" "}{tr("(DNA ×")}{DIFFICULTIES[hud.difficulty + 1]!.xpMul})
                   </p>
                 )}
                 {SKINS.filter((sk) => sk.clearedReq === hud.difficulty + 1).map((sk) => (
                   <p key={sk.id} className="rounded-2xl bg-black/30 px-4 py-2.5">
-                    🔓 Skin <span style={{ color: sk.body }}>{sk.name}</span> liberada
-                  </p>
+                    {tr("🔓 Skin")}{" "}<span style={{ color: sk.body }}>{tr(sk.name)}</span> {" "}{tr("liberada")}</p>
                 ))}
                 {Object.entries(LOCKED_BY)
                   .filter(([, req]) => req === hud.difficulty)
@@ -4535,8 +4558,7 @@ export function App() {
                     const def = MUTATION_BY_ID.get(id) ?? ACTIVE_BY_ID.get(id);
                     return def ? (
                       <p key={id} className="rounded-2xl bg-black/30 px-4 py-2.5">
-                        🔓 Poder <span style={{ color: def.color }}>{def.name}</span> entra nas escolhas
-                      </p>
+                        {tr("🔓 Poder")}{" "}<span style={{ color: def.color }}>{tr(def.name)}</span> {" "}{tr("entra nas escolhas")}</p>
                     ) : null;
                   })}
               </div>
@@ -4546,15 +4568,13 @@ export function App() {
                   onClick={continueEndlessUi}
                   className="pulse-glow rounded-full bg-[#ffc24d] px-8 py-4 text-lg font-black text-[#3a2703] active:scale-95"
                 >
-                  ♾️ Continuar: horda {hud.totalWaves + 1} e além!
-                </button>
+                  {tr("♾️ Continuar: horda")}{" "}{hud.totalWaves + 1} {" "}{tr("e além!")}</button>
                 <button
                   type="button"
                   onClick={() => void leaveToMenu()}
                   className="rounded-full border border-white/30 px-8 py-3.5 font-bold active:scale-95"
                 >
-                  Voltar ao menu e testar os desbloqueios
-                </button>
+                  {tr("Voltar ao menu e testar os desbloqueios")}</button>
               </div>
             </div>
           </div>
@@ -4566,23 +4586,23 @@ export function App() {
             <div className="rise-in w-full max-w-md rounded-[2rem] border border-[#2ee6a8]/40 bg-[#0a2a33]/95 p-6 text-center shadow-2xl">
               <AmebaPreview muts={build} colorIdx={hud.skin} size={130} accessory={equippedAccessory} />
               <h2 className="mt-1 text-3xl font-black">
-                {hud.victory ? "🏆 Fechou e foi longe!" : mode === "solo" ? "Você foi absorvido" : "Vocês foram absorvidos"}
+                {hud.victory ? tr("🏆 Fechou e foi longe!") : mode === "solo" ? tr("Você foi absorvido") : tr("Vocês foram absorvidos")}
               </h2>
               <p className="mt-1 font-black" style={{ color: diffDef.color }}>
-                Dificuldade {diffDef.name} · {(MAPS[hud.map] ?? MAPS[0]!).name}
+                {tr("Dificuldade")}{" "}{tr(diffDef.name)} · {tr((MAPS[hud.map] ?? MAPS[0]!).name)}
               </p>
               <p className="mt-1 text-[#8fc7b8]">
                 {hud.victory
-                  ? `Fechou as ${hud.totalWaves} hordas e caiu na horda ${hud.wave} do infinito. Lenda!`
-                  : `Caiu na horda ${hud.wave} de ${hud.totalWaves}. Mas olha a criatura que você montou!`}
+                  ? tf("Fechou as {0} hordas e caiu na horda {1} do infinito. Lenda!", hud.totalWaves, hud.wave)
+                  : tf("Caiu na horda {0} de {1}. Mas olha a criatura que você montou!", hud.wave, hud.totalWaves)}
               </p>
               <div className="mt-5 grid grid-cols-5 gap-2 text-center">
                 {[
-                  [`🌊 ${hud.wave}`, "horda"],
-                  [formatTime(hud.t), "tempo"],
-                  [String(hud.kills), "absorvidos"],
-                  [`Nv ${hud.level}`, "evolução"],
-                  [String(hud.bosses), "chefões"],
+                  [`🌊 ${hud.wave}`, tr("horda")],
+                  [formatTime(hud.t), tr("tempo")],
+                  [String(hud.kills), tr("absorvidos")],
+                  [tf("Nv {0}", hud.level), tr("evolução")],
+                  [String(hud.bosses), tr("chefões")],
                 ].map(([value, label]) => (
                   <div key={label} className="rounded-2xl bg-black/30 px-1 py-3">
                     <div className="text-lg font-black text-[#2ee6a8]">{value}</div>
@@ -4591,8 +4611,7 @@ export function App() {
                 ))}
               </div>
               <p className="mt-4 rounded-2xl bg-[#ffc24d]/15 px-4 py-2.5 font-black text-[#ffc24d]">
-                💰 +{hud.shopCoins} moedas da loja pelas hordas vencidas!
-              </p>
+                💰 +{hud.shopCoins} {" "}{tr("moedas da loja pelas hordas vencidas!")}</p>
               <p className="mt-2 rounded-2xl bg-[#c792ff]/15 px-4 py-2.5 font-black text-[#e3ccff]">
                 ✨ +
                 {Math.round(essenceForRun({
@@ -4605,11 +4624,10 @@ export function App() {
                   modifiers: hud.modifiers,
                   totalWaves: hud.totalWaves,
                 }) * (STRAINS[hud.strain]?.id === "primordial" ? 1.1 : 1) * (essenceBoostRuns > 0 ? 2 : 1))}{" "}
-                de essência — gasta na 🌳 árvore de talentos do menu!
-              </p>
+                {tr("de essência — gasta na 🌳 árvore de talentos do menu!")}</p>
               {synergies.length > 0 && (
                 <p className="mt-4 text-sm font-bold text-[#ffc24d]">
-                  Combos ativados: {synergies.map((s) => s.name).join(" · ")}
+                  {tr("Combos ativados:")}{" "}{synergies.map((s) => tr(s.name)).join(" · ")}
                 </p>
               )}
               {(() => {
@@ -4621,7 +4639,7 @@ export function App() {
                 const total = rows.reduce((acc, [, v]) => acc + v, 0) || 1;
                 return (
                   <div className="mt-4 rounded-3xl bg-black/35 px-4 py-3.5 text-left">
-                    <h3 className="font-black text-[#ffc24d]">⚔️ Quem fez o estrago</h3>
+                    <h3 className="font-black text-[#ffc24d]">{tr("⚔️ Quem fez o estrago")}</h3>
                     <ul className="mt-2 space-y-1.5">
                       {rows.map(([id, v]) => {
                         const def =
@@ -4631,10 +4649,10 @@ export function App() {
                           <li key={id}>
                             <span className="flex items-baseline justify-between text-sm font-black">
                               <span style={{ color: def?.color ?? "#fff" }}>
-                                {def?.icon ?? "🧬"} {def?.name ?? id}
+                                {def?.icon ?? "🧬"} {tr(def?.name) ?? id}
                               </span>
                               <span className="text-white/75">
-                                {Math.round(v).toLocaleString("pt-BR")} · {share}%
+                                {Math.round(v).toLocaleString(numLocale())} · {share}%
                               </span>
                             </span>
                             <span className="mt-0.5 block h-2 overflow-hidden rounded-full bg-white/12">
@@ -4657,16 +4675,15 @@ export function App() {
                   className="pulse-glow rounded-full bg-[#2ee6a8] px-8 py-4 text-lg font-black text-[#03251b] active:scale-95"
                 >
                   {mode === "solo"
-                    ? "Nascer de novo como bolinha"
-                    : "▶ Jogar de novo na mesma sala"}
+                    ? tr("Nascer de novo como bolinha")
+                    : tr("▶ Jogar de novo na mesma sala")}
                 </button>
                 <button
                   type="button"
                   onClick={() => void leaveToMenu()}
                   className="rounded-full border border-white/30 px-8 py-3.5 font-bold active:scale-95"
                 >
-                  Voltar ao menu
-                </button>
+                  {tr("Voltar ao menu")}</button>
               </div>
             </div>
           </div>
@@ -4710,9 +4727,7 @@ export function App() {
               borderColor: (DIFFICULTIES[roomDifficulty] ?? DIFFICULTIES[0]!).color,
             }}
           >
-            {(DIFFICULTIES[roomDifficulty] ?? DIFFICULTIES[0]!).name} · {TOTAL_WAVES} hordas ·
-            chefão a cada 5 · até 4 jogadores
-          </p>
+            {tr((DIFFICULTIES[roomDifficulty] ?? DIFFICULTIES[0]!).name)} · {TOTAL_WAVES} {" "}{tr("hordas · chefão a cada 5 · até 4 jogadores")}</p>
           <p
             className="mt-2 rounded-full border px-4 py-1.5 text-sm font-black"
             style={
@@ -4722,30 +4737,30 @@ export function App() {
             }
           >
             {roomIsPublic
-              ? "🌐 Servidor público — está na lista da aba Multijogador"
-              : "🔒 Sala privada — só entra quem tiver o código"}
+              ? tr("🌐 Servidor público — está na lista da aba Multijogador")
+              : tr("🔒 Sala privada — só entra quem tiver o código")}
           </p>
           {netStatusBadge("mt-2")}
           {mode === "host" ? (
             <>
               <h1 className="mt-4 text-3xl font-black">
-                {roomServerName ? `“${roomServerName}” está no ar` : "Sua sala está pronta"}
+                {roomServerName ? tf("“{0}” está no ar", roomServerName) : tr("Sua sala está pronta")}
               </h1>
               <p className="mt-2 text-[#8fc7b8]">
                 {roomIsPublic
-                  ? "Qualquer jogador pode entrar pela lista de servidores da aba Multijogador. Quer chamar alguém direto? Manda esse código — a pessoa abre o Jogo da Ameba, vai na aba Multijogador, toca em entrar com código e digita:"
-                  : "Manda esse código pros seus amigos — celular ou computador, de qualquer lugar. Cada um abre o Jogo da Ameba, vai na aba Multijogador, toca em entrar com código e digita:"}
+                  ? tr("Qualquer jogador pode entrar pela lista de servidores da aba Multijogador. Quer chamar alguém direto? Manda esse código — a pessoa abre o Jogo da Ameba, vai na aba Multijogador, toca em entrar com código e digita:")
+                  : tr("Manda esse código pros seus amigos — celular ou computador, de qualquer lugar. Cada um abre o Jogo da Ameba, vai na aba Multijogador, toca em entrar com código e digita:")}
               </p>
               <div
                 className="mt-5 rounded-3xl border-2 border-dashed border-[#2ee6a8] bg-black/35 px-10 py-4 text-5xl font-black tracking-[0.3em] text-[#2ee6a8]"
-                aria-label={`Código da sala: ${roomCode.split("").join(" ")}`}
+                aria-label={tf("Código da sala: {0}", roomCode.split("").join(" "))}
               >
                 {roomCode}
               </div>
               <button
                 type="button"
                 className="mt-3 rounded-full border border-[#2ee6a8]/60 px-5 py-2 text-sm font-black text-[#2ee6a8] active:scale-95"
-                aria-label="Copiar código da sala"
+                aria-label={tr("Copiar código da sala")}
                 onClick={() => {
                   void navigator.clipboard
                     .writeText(roomCode)
@@ -4753,23 +4768,21 @@ export function App() {
                     .catch(() => setRoomCodeCopied(false));
                 }}
               >
-                {roomCodeCopied ? "Código copiado! ✓ Manda pros amigos" : "📋 Copiar código"}
+                {roomCodeCopied ? tr("Código copiado! ✓ Manda pros amigos") : tr("📋 Copiar código")}
               </button>
             </>
           ) : (
             <>
               <h1 className="mt-4 text-3xl font-black">
-                {roomServerName ? `Você entrou em “${roomServerName}”!` : "Você entrou na sala!"}
+                {roomServerName ? tf("Você entrou em “{0}”!", roomServerName) : tr("Você entrou na sala!")}
               </h1>
               <p className="mt-2 text-[#8fc7b8]">
-                {hostName} vai começar a partida. Vocês nascem como bolinhas
-                indefesas na mesma placa de Petri — e evoluem juntos pelas{" "}
-                {TOTAL_WAVES} hordas.
-              </p>
+                {hostName} {" "}{tr("vai começar a partida. Vocês nascem como bolinhas indefesas na mesma placa de Petri — e evoluem juntos pelas")}{" "}
+                {TOTAL_WAVES} {" "}{tr("hordas.")}</p>
               <button
                 type="button"
                 className="mt-3 rounded-full border border-[#38c8ff]/60 px-5 py-2 text-sm font-black text-[#a8e2ff] active:scale-95"
-                aria-label={`Copiar código da sala: ${roomCode.split("").join(" ")}`}
+                aria-label={tf("Copiar código da sala: {0}", roomCode.split("").join(" "))}
                 onClick={() => {
                   void navigator.clipboard
                     .writeText(roomCode)
@@ -4778,8 +4791,8 @@ export function App() {
                 }}
               >
                 {roomCodeCopied
-                  ? "Código copiado! ✓ Chama mais um"
-                  : `📋 Código da sala: ${roomCode} — copiar`}
+                  ? tr("Código copiado! ✓ Chama mais um")
+                  : tf("📋 Código da sala: {0} — copiar", roomCode)}
               </button>
             </>
           )}
@@ -4805,10 +4818,10 @@ export function App() {
                   />
                   <span className="font-bold">
                     {player
-                      ? `${player.name}${isMe ? " (você)" : ""}${player.leader ? " · líder" : ""}${player.connected === false ? " · desconectado" : ""}`
+                      ? `${player.name}${isMe ? tr(" (você)") : ""}${player.leader ? tr(" · líder") : ""}${player.connected === false ? tr(" · desconectado") : ""}`
                       : slot === 1
-                        ? "Esperando um amigo entrar…"
-                        : "Vaga livre — chama mais um!"}
+                        ? tr("Esperando um amigo entrar…")
+                        : tr("Vaga livre — chama mais um!")}
                   </span>
                 </div>
               );
@@ -4822,21 +4835,19 @@ export function App() {
               className="mt-7 w-full rounded-full bg-[#2ee6a8] px-8 py-4 text-lg font-black text-[#03251b] transition active:scale-95 disabled:opacity-40"
             >
               {roster.filter((pl) => pl.connected !== false).length < 2
-                ? "Aguardando pelo menos 1 amigo…"
-                : `▶ Começar com ${roster.filter((pl) => pl.connected !== false).length} jogadores!`}
+                ? tr("Aguardando pelo menos 1 amigo…")
+                : tf("▶ Começar com {0} jogadores!", roster.filter((pl) => pl.connected !== false).length)}
             </button>
           ) : (
             <p className="mt-7 animate-pulse font-black text-[#38c8ff]">
-              Aguardando {hostName || "o líder da sala"} começar…
-            </p>
+              {tr("Aguardando")}{" "}{hostName || tr("o líder da sala")} {" "}{tr("começar…")}</p>
           )}
           <button
             type="button"
             onClick={() => void leaveToMenu()}
             className="mt-6 rounded-full border border-white/30 px-8 py-3 font-bold active:scale-95"
           >
-            Voltar
-          </button>
+            {tr("Voltar")}</button>
         </main>
       </div>
     );
@@ -4849,42 +4860,40 @@ export function App() {
   // item abre a seção; "← Menu" volta pra cá.
   const menuChips = (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#ffc24d]/50 bg-black/45 px-3 py-1.5 text-sm font-black text-[#ffc24d] backdrop-blur-sm min-[900px]:px-4 min-[900px]:text-base" title="Moedas da loja: ganhas por horda vencida, compram acessórios">
-        💰 {coins} da loja
-      </span>
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#ffc24d]/50 bg-black/45 px-3 py-1.5 text-sm font-black text-[#ffc24d] backdrop-blur-sm min-[900px]:px-4 min-[900px]:text-base" title={tr("Moedas da loja: ganhas por horda vencida, compram acessórios")}>
+        💰 {coins} {" "}{tr("da loja")}</span>
       <button
         type="button"
         onClick={() => setMenuTab("loja")}
-        aria-label={`Abrir a lojinha de Fragmentos: você tem ${fragments} Fragmentos Primordiais`}
+        aria-label={tf("Abrir a lojinha de Fragmentos: você tem {0} Fragmentos Primordiais", fragments)}
         className="inline-flex items-center gap-1.5 rounded-full border border-[#c792ff]/60 bg-black/45 px-3 py-1.5 text-sm font-black text-[#e3ccff] backdrop-blur-sm transition active:scale-95 min-[900px]:px-4 min-[900px]:text-base"
       >
-        🔮 {fragments} fragmentos
-      </button>
+        🔮 {fragments} {" "}{tr("fragmentos")}</button>
       <button
         type="button"
         onClick={() => setShowTalents(true)}
-        aria-label={`Abrir a árvore de talentos: você tem ${essence} de essência e ${myTalentPoints} pontos investidos`}
+        aria-label={tf("Abrir a árvore de talentos: você tem {0} de essência e {1} pontos investidos", essence, myTalentPoints)}
         className="inline-flex items-center gap-1.5 rounded-full border border-[#c792ff]/60 bg-black/45 px-3 py-1.5 text-sm font-black text-[#e3ccff] backdrop-blur-sm transition active:scale-95 min-[900px]:px-4 min-[900px]:text-base"
       >
-        ✨ {essence} essência · 🌳 {myTalentPoints} talentos
-      </button>
+        ✨ {essence} {" "}{tr("essência · 🌳")}{" "}{myTalentPoints} {" "}{tr("talentos")}</button>
       <button
         type="button"
         onClick={() => setMenuTab("progresso")}
         aria-label={
           authUser
-            ? `Conta de ${authUser.username}: abrir progresso e conta`
-            : "Entrar ou criar conta: abrir progresso e conta"
+            ? tf("Conta de {0}: abrir progresso e conta", authUser.username)
+            : tr("Entrar ou criar conta: abrir progresso e conta")
         }
         className="inline-flex items-center gap-1.5 rounded-full border border-[#38c8ff]/60 bg-black/45 px-3 py-1.5 text-sm font-black text-[#bdeaff] backdrop-blur-sm transition active:scale-95 min-[900px]:px-4 min-[900px]:text-base"
       >
-        👤 {authUser ? authUser.username : "Entrar"}
+        👤 {authUser ? authUser.username : tr("Entrar")}
       </button>
       {menuTab !== null && equippedAccessory && (
         <span className="rounded-full border border-white/20 bg-black/45 px-3 py-1.5 text-sm font-bold text-white/85 backdrop-blur-sm">
-          Vestindo: {ACCESSORIES.find((a) => a.id === equippedAccessory)?.name}
+          {tr("Vestindo:")}{" "}{tr(ACCESSORIES.find((a) => a.id === equippedAccessory)?.name)}
         </span>
       )}
+      <LanguageSelector onChange={changeLanguage} />
     </div>
   );
 
@@ -4922,11 +4931,9 @@ export function App() {
             <div className="rise-in">
               <h1 className="menu-title font-black tracking-tight uppercase italic">
                 <span className="block text-[22px] leading-none text-white min-[900px]:text-4xl">
-                  Jogo da
-                </span>
+                  {lang === "en" ? "Amoeba" : "Jogo da"}</span>
                 <span className="menu-title-ameba block text-[56px] leading-[0.95] min-[900px]:text-[104px]">
-                  Ameba
-                </span>
+                  {lang === "en" ? "Game" : "Ameba"}</span>
               </h1>
               <p
                 className="mt-1.5 min-h-8 max-w-[230px] text-[13px] leading-snug font-bold text-white/90 [text-shadow:0_2px_10px_rgba(0,10,30,0.9)] min-[900px]:max-w-sm min-[900px]:text-base"
@@ -4938,7 +4945,7 @@ export function App() {
 
             <nav
               className="mt-3 flex w-[74%] max-w-[330px] flex-col gap-1 min-[900px]:mt-8 min-[900px]:gap-2 min-[900px]:w-full min-[900px]:max-w-[430px] min-[900px]:gap-2"
-              aria-label="Menu principal"
+              aria-label={tr("Menu principal")}
             >
               {MENU_TABS.map((tab, i) => {
                 const isPlay = tab.id === "jogar";
@@ -4946,7 +4953,7 @@ export function App() {
                   <button
                     key={tab.id}
                     type="button"
-                    aria-label={`Abrir ${tab.label}`}
+                    aria-label={tf("Abrir {0}", tr(tab.label))}
                     onClick={() => setMenuTab(tab.id)}
                     className={
                       isPlay
@@ -4973,7 +4980,7 @@ export function App() {
                           : "flex-1 text-lg font-black tracking-wide text-white uppercase italic [text-shadow:0_2px_8px_rgba(0,10,30,0.9)] min-[900px]:text-2xl"
                       }
                     >
-                      {tab.label}
+                      {tr(tab.label)}
                     </span>
                     <span
                       className={isPlay ? "text-xl font-black text-white/90" : "font-black text-white/45"}
@@ -4994,18 +5001,16 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setMenuTab(null)}
-                aria-label="Voltar ao menu principal"
+                aria-label={tr("Voltar ao menu principal")}
                 className="menu-item flex min-h-11 items-center gap-2 rounded-full border border-white/25 bg-[#03182e]/65 px-5 font-black tracking-wide uppercase italic backdrop-blur-sm"
               >
-                ← Menu
-              </button>
+                {tr("← Menu")}</button>
               <span className="menu-title text-xl font-black tracking-tight uppercase italic min-[900px]:text-2xl">
-                Jogo da <span className="menu-title-ameba">Ameba</span>
+                {lang === "en" ? "Amoeba" : "Jogo da"}{" "}<span className="menu-title-ameba">{lang === "en" ? "Game" : "Ameba"}</span>
               </span>
               <span className="inline-flex items-center gap-1.5 border border-[#ff2d2d]/60 bg-black/60 px-2.5 py-1 text-[10px] font-black tracking-[0.2em] text-[#ffb3b3] uppercase">
                 <span className="lab-alert-dot inline-block h-1.5 w-1.5 rounded-full bg-[#ff2d2d]" aria-hidden="true" />
-                ☣ Setor de contenção
-              </span>
+                {tr("☣ Setor de contenção")}</span>
             </div>
             <div className="mt-4">{menuChips}</div>
           </>
@@ -5021,8 +5026,7 @@ export function App() {
         {menuTab === "jogar" && (
           <>
         <label className="mt-6 block text-sm font-bold text-[#8fc7b8]" htmlFor="player-name">
-          Seu nome no jogo
-        </label>
+          {tr("Seu nome no jogo")}</label>
         <input
           {...FIELDS.createRoom.name}
           id="player-name"
@@ -5032,7 +5036,7 @@ export function App() {
             setName(e.target.value);
           }}
           onBlur={() => persistPreferences({ name: name.trim() })}
-          placeholder="Ex.: Julio"
+          placeholder={tr("Ex.: Julio")}
           autoComplete="off"
           className="mt-1.5 w-full rounded-2xl border border-[#2ee6a8]/40 bg-black/35 px-4 py-3.5 text-lg font-bold text-white placeholder:text-white/35 focus:border-[#2ee6a8] focus:outline-none"
         />
@@ -5043,16 +5047,16 @@ export function App() {
         )}
 
         <div className="mt-6 flex items-center gap-3">
-          <h2 className="text-xl font-black" style={{ color: "#2ee6a8" }}>🎮 Jogar</h2>
+          <h2 className="text-xl font-black" style={{ color: "#2ee6a8" }}>{tr("🎮 Jogar")}</h2>
           <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
         </div>
-        <p className="mt-1 text-sm font-bold text-white/60">Escolha a dificuldade e bora pra placa — solo aqui, e com a galera no 👥 Multijogador.</p>
+        <p className="mt-1 text-sm font-bold text-white/60">{tr("Escolha a dificuldade e bora pra placa — solo aqui, e com a galera no 👥 Multijogador.")}</p>
         {/* Difficulty selector: clear one to unlock the next, right
             above the play buttons so choosing flows into playing */}
         <h3 className="mt-4 text-sm font-black tracking-wide text-[#8fc7b8]">
-          1 · ESCOLHA A DIFICULDADE {cleared > 0 ? `· ${Math.min(cleared, DIFFICULTIES.length)}/${DIFFICULTIES.length} fechadas` : ""}
+          {tr("1 · ESCOLHA A DIFICULDADE")}{" "}{cleared > 0 ? tf("· {0}/{1} fechadas", Math.min(cleared, DIFFICULTIES.length), DIFFICULTIES.length) : ""}
         </h3>
-        <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Dificuldade">
+        <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label={tr("Dificuldade")}>
           {DIFFICULTIES.map((d, i) => {
             const locked = i > maxDifficulty;
             const selected = selDifficulty === i;
@@ -5065,8 +5069,8 @@ export function App() {
                 disabled={locked}
                 aria-label={
                   locked
-                    ? `${d.name}, bloqueada: feche no ${DIFFICULTIES[i - 1]?.name} para liberar`
-                    : `${d.name}, ${TOTAL_WAVES} hordas com chefão a cada 5, DNA vezes ${d.xpMul}`
+                    ? tf("{0}, bloqueada: feche no {1} para liberar", tr(d.name), tr(DIFFICULTIES[i - 1]?.name))
+                    : tf("{0}, {1} hordas com chefão a cada 5, DNA vezes {2}", tr(d.name), TOTAL_WAVES, d.xpMul)
                 }
                 onClick={() => {
                   setDifficulty(i);
@@ -5080,21 +5084,21 @@ export function App() {
                 }}
               >
                 <span className="flex items-center gap-1.5 font-black" style={{ color: d.color }}>
-                  {locked ? "🔒 " : cleared > i ? "🏆 " : ""}{d.name}
+                  {locked ? "🔒 " : cleared > i ? "🏆 " : ""}{tr(d.name)}
                 </span>
                 <span className="mt-0.5 block text-[10px] font-black tracking-[0.18em] text-[#ffb3b3] uppercase">
-                  ☣ Nível de ameaça {i + 1}/{DIFFICULTIES.length}
+                  {tr("☣ Nível de ameaça")}{" "}{i + 1}/{DIFFICULTIES.length}
                 </span>
                 <span className="mt-0.5 block text-xs leading-snug text-white/75">
                   {locked
-                    ? `Feche no ${DIFFICULTIES[i - 1]?.name} para liberar`
-                    : `${d.tagline} · ${TOTAL_WAVES} hordas · chefão a cada 5 · DNA ×${d.xpMul}`}
+                    ? tf("Feche no {0} para liberar", tr(DIFFICULTIES[i - 1]?.name))
+                    : tf("{0} · {1} hordas · chefão a cada 5 · DNA ×{2}", tr(d.tagline), TOTAL_WAVES, d.xpMul)}
                 </span>
                 {!locked && (
                   <span className="mt-1 block text-[11px] leading-snug font-black text-[#e3ccff]">
                     {d.recommendedTalents > 0
-                      ? `🌳 ~${d.recommendedTalents} pontos de talento recomendados · ✨ essência ×${String(ESSENCE_DIFFICULTY_MUL[i] ?? 0.72).replace(".", ",")} · 💰 ${shopCoinsForCampaign(i)} da loja na run cheia${d.sustainMul < 1 ? ` · 🩸 cura rende ${Math.round(d.sustainMul * 100)}%` : ""}`
-                      : `🌳 Fecha sem talentos · ✨ essência ×0,72 (farmar aqui rende pouco!) · 💰 ${shopCoinsForCampaign(i)} da loja na run cheia`}
+                      ? tf("🌳 ~{0} pontos de talento recomendados · ✨ essência ×{1} · 💰 {2} da loja na run cheia{3}", d.recommendedTalents, dec(String(ESSENCE_DIFFICULTY_MUL[i] ?? 0.72)), shopCoinsForCampaign(i), d.sustainMul < 1 ? tf(" · 🩸 cura rende {0}%", Math.round(d.sustainMul * 100)) : "")
+                      : tf("🌳 Fecha sem talentos · ✨ essência ×0,72 (farmar aqui rende pouco!) · 💰 {0} da loja na run cheia", shopCoinsForCampaign(i))}
                   </span>
                 )}
               </button>
@@ -5103,17 +5107,15 @@ export function App() {
         </div>
 
         <p className="mt-2.5 text-center text-sm font-bold text-white/70">
-          🗺️ Mapas do {(DIFFICULTIES[selDifficulty] ?? DIFFICULTIES[0]!).name}:{" "}
+          {tr("🗺️ Mapas do")}{" "}{tr((DIFFICULTIES[selDifficulty] ?? DIFFICULTIES[0]!).name)}:{" "}
           {(MAP_POOLS[selDifficulty] ?? MAP_POOLS[0]!)
-            .map((i) => (MAPS[i] ?? MAPS[0]!).name)
+            .map((i) => tr((MAPS[i] ?? MAPS[0]!).name))
             .join(" · ")}{" "}
-          — um é sorteado a cada partida.
-        </p>
+          {tr("— um é sorteado a cada partida.")}</p>
 
         <h3 className="mt-5 text-sm font-black tracking-wide text-[#8fc7b8]">
-          2 · ESCOLHA SUA CEPA
-        </h3>
-        <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Cepa inicial">
+          {tr("2 · ESCOLHA SUA CEPA")}</h3>
+        <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label={tr("Cepa inicial")}>
           {STRAINS.map((st, i) => {
             const locked = !strainUnlocked(i);
             return (
@@ -5123,7 +5125,7 @@ export function App() {
               role="radio"
               aria-checked={selStrain === i}
               disabled={locked}
-              aria-label={locked ? `Cepa ${st.name}, bloqueada: desbloqueie na lojinha de Fragmentos por 90 fragmentos` : `Cepa ${st.name}: ${st.desc}`}
+              aria-label={locked ? tf("Cepa {0}, bloqueada: desbloqueie na lojinha de Fragmentos por 90 fragmentos", tr(st.name)) : tf("Cepa {0}: {1}", tr(st.name), tr(st.desc))}
               onClick={() => {
                 setStrain(i);
                 prefsDirtyRef.current.add("strain");
@@ -5136,10 +5138,10 @@ export function App() {
               }}
             >
               <span className="font-black" style={{ color: st.color }}>
-                {locked ? "🔒 " : ""}{st.icon} {st.name}
+                {locked ? "🔒 " : ""}{st.icon} {tr(st.name)}
               </span>
               <span className="mt-0.5 block text-xs leading-snug text-white/75">
-                {locked ? "Cepa rara: desbloqueie na lojinha de Fragmentos 🔮 (90) na aba Loja." : st.desc}
+                {locked ? tr("Cepa rara: desbloqueie na lojinha de Fragmentos 🔮 (90) na aba Loja.") : tr(st.desc)}
               </span>
             </button>
             );
@@ -5147,9 +5149,8 @@ export function App() {
         </div>
 
         <h3 className="mt-5 text-sm font-black tracking-wide text-[#8fc7b8]">
-          3 · FORMATO E DESAFIOS (OPCIONAL)
-        </h3>
-        <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Formato da partida">
+          {tr("3 · FORMATO E DESAFIOS (OPCIONAL)")}</h3>
+        <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label={tr("Formato da partida")}>
           {[
             { short: false, label: "🌊 Run cheia", desc: "20 hordas, 4 chefões. Desbloqueia dificuldades." },
             { short: true, label: "⏱️ Run curta", desc: "10 hordas, 2 chefões. Sessão rapidinha, essência proporcional." },
@@ -5166,8 +5167,8 @@ export function App() {
                   : "border-white/16 bg-black/28"
               }`}
             >
-              <span className="font-black">{f.label}</span>
-              <span className="mt-0.5 block text-xs leading-snug text-white/75">{f.desc}</span>
+              <span className="font-black">{tr(f.label)}</span>
+              <span className="mt-0.5 block text-xs leading-snug text-white/75">{tr(f.desc)}</span>
             </button>
           ))}
         </div>
@@ -5180,7 +5181,7 @@ export function App() {
                 type="button"
                 role="switch"
                 aria-checked={active}
-                aria-label={`Desafio ${m.name}: ${m.desc} Essência extra de ${Math.round(m.essenceBonus * 100)}%.`}
+                aria-label={tf("Desafio {0}: {1} Essência extra de {2}%.", tr(m.name), tr(m.desc), Math.round(m.essenceBonus * 100))}
                 onClick={() =>
                   setSelModifiers((prev) =>
                     active ? prev.filter((id) => id !== m.id) : [...prev, m.id],
@@ -5193,10 +5194,10 @@ export function App() {
                 }}
               >
                 <span className="font-black" style={{ color: m.color }}>
-                  {active ? "✓ " : ""}{m.icon} {m.name}
+                  {active ? "✓ " : ""}{m.icon} {tr(m.name)}
                 </span>
                 <span className="mt-0.5 block text-xs leading-snug text-white/75">
-                  {m.desc} <strong className="text-[#e3ccff]">✨ +{Math.round(m.essenceBonus * 100)}%</strong>
+                  {tr(m.desc)} <strong className="text-[#e3ccff]">✨ +{Math.round(m.essenceBonus * 100)}%</strong>
                 </span>
               </button>
             );
@@ -5204,23 +5205,21 @@ export function App() {
         </div>
 
         <div className="mt-4 rounded-3xl border border-[#c792ff]/45 bg-[#c792ff]/10 px-4 py-3.5">
-          <p className="font-black text-[#e3ccff]">📅 Desafio do dia · {todayKey().split("-").reverse().join("/")}</p>
+          <p className="font-black text-[#e3ccff]">{tr("📅 Desafio do dia ·")}{" "}{todayKey().split("-").reverse().join("/")}</p>
           <p className="mt-0.5 text-sm font-bold text-white/75">
-            Mesma placa, mesmos eventos e mesmas ofertas pra todo mundo hoje, com o mutador{" "}
+            {tr("Mesma placa, mesmos eventos e mesmas ofertas pra todo mundo hoje, com o mutador")}{" "}
             <strong>
               {MODIFIERS.find((m) => m.id === dailyModifier(todayKey()))?.icon}{" "}
-              {MODIFIERS.find((m) => m.id === dailyModifier(todayKey()))?.name}
+              {tr(MODIFIERS.find((m) => m.id === dailyModifier(todayKey()))?.name)}
             </strong>
-            . Ranking do dia na aba 🏆.
-          </p>
+            {tr(". Ranking do dia na aba 🏆.")}</p>
           <button
             type="button"
             onClick={() => playSolo(todayKey())}
             className="mt-2.5 w-full rounded-full bg-[#c792ff] px-6 py-3 font-black text-[#2a0a4a] transition active:scale-95"
           >
-            📅 Jogar o desafio de hoje
-          </button>
-          <p className="mt-3 text-sm font-black text-[#e3ccff]">🎯 Missões de hoje · ✨ 18 + 🔮 6 fragmentos cada · fechar as 3 paga +🔮 10 de bônus</p>
+            {tr("📅 Jogar o desafio de hoje")}</button>
+          <p className="mt-3 text-sm font-black text-[#e3ccff]">{tr("🎯 Missões de hoje · ✨ 18 + 🔮 6 fragmentos cada · fechar as 3 paga +🔮 10 de bônus")}</p>
           <ul className="mt-1 space-y-1 text-sm font-bold text-white/80">
             {missionsForDay(todayKey()).map((mission, i) => {
               const done =
@@ -5228,8 +5227,8 @@ export function App() {
                 ((progress.data?.missionsDone ?? 0) & (1 << i)) !== 0;
               return (
                 <li key={mission.id} className={done ? "text-[#2ee6a8]" : ""}>
-                  {done ? "✅" : mission.icon} {mission.text}
-                  {done ? " · feita!" : ""}
+                  {done ? "✅" : mission.icon} {tr(mission.text)}
+                  {done ? tr(" · feita!") : ""}
                 </li>
               );
             })}
@@ -5242,8 +5241,7 @@ export function App() {
             onClick={() => void resumeSolo()}
             className="mt-3 w-full rounded-full border-2 border-[#ffc24d] bg-[#ffc24d]/15 px-6 py-3.5 font-black text-[#ffc24d] transition active:scale-95"
           >
-            ▶️ Retomar a run salva (da lojinha onde você parou)
-          </button>
+            {tr("▶️ Retomar a run salva (da lojinha onde você parou)")}</button>
         )}
 
         <button
@@ -5252,37 +5250,31 @@ export function App() {
           aria-expanded={showOptions}
           className="mt-3 w-full rounded-full border border-white/25 px-6 py-3 font-black transition active:scale-95"
         >
-          ⚙️ Opções de clareza e performance {showOptions ? "▲" : "▼"}
+          {tr("⚙️ Opções de clareza e performance")}{" "}{showOptions ? "▲" : "▼"}
         </button>
         {showOptions && (
           <div className="mt-2">
-            <OptionsPanel options={options} onChange={changeOptions} />
+            <OptionsPanel options={options} onChange={changeOptions} onLanguage={changeLanguage} />
           </div>
         )}
 
         <h3 className="mt-5 text-sm font-black tracking-wide text-[#8fc7b8]">
-          4 · BORA JOGAR
-        </h3>
+          {tr("4 · BORA JOGAR")}</h3>
         <button
           type="button"
           onClick={() => playSolo()}
           className="pulse-glow mt-2 w-full rounded-full bg-[#2ee6a8] px-8 py-4.5 text-xl font-black text-[#03251b] transition active:scale-95"
         >
-          ▶ Jogar sozinho
-        </button>
+          {tr("▶ Jogar sozinho")}</button>
         <button
           type="button"
           onClick={() => setMenuTab("multi")}
-          aria-label="Abrir o Multijogador: criar sala no servidor, entrar com código ou escolher uma sala da lista"
+          aria-label={tr("Abrir o Multijogador: criar sala no servidor, entrar com código ou escolher uma sala da lista")}
           className="mt-3 w-full rounded-full border-2 border-[#38c8ff] bg-[#38c8ff]/15 px-8 py-4 text-lg font-black text-[#a8e2ff] transition active:scale-95"
         >
-          👥 Multijogador — servidores e salas
-        </button>
+          {tr("👥 Multijogador — servidores e salas")}</button>
         <p className="mt-2 text-center text-sm font-bold text-white/70">
-          Crie uma sala no servidor do jogo pra galera entrar, entre com o
-          código de um amigo ou escolha uma sala aberta na lista. E tem a
-          placa pública do Modo Aberto, pra até 30 amebas!
-        </p>
+          {tr("Crie uma sala no servidor do jogo pra galera entrar, entre com o código de um amigo ou escolha uma sala aberta na lista. E tem a placa pública do Modo Aberto, pra até 30 amebas!")}</p>
 
           </>
         )}
@@ -5290,21 +5282,16 @@ export function App() {
         {menuTab === "multi" && (
           <>
         <div className="mt-6 flex items-center gap-3">
-          <h2 className="text-xl font-black" style={{ color: "#38c8ff" }}>👥 Multijogador</h2>
+          <h2 className="text-xl font-black" style={{ color: "#38c8ff" }}>{tr("👥 Multijogador")}</h2>
           <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
         </div>
         <p className="mt-1 text-sm font-bold text-white/60">
-          Crie uma sala no servidor do jogo pra galera entrar, entre com o
-          código de um amigo ou escolha uma sala aberta na lista — até 4
-          amebas por partida. A partida roda no servidor, não no celular de
-          ninguém: todo mundo joga com o mesmo ping.
-        </p>
+          {tr("Crie uma sala no servidor do jogo pra galera entrar, entre com o código de um amigo ou escolha uma sala aberta na lista — até 4 amebas por partida. A partida roda no servidor, não no celular de ninguém: todo mundo joga com o mesmo ping.")}</p>
 
         {netStatusBadge("mt-3 text-center")}
 
         <label className="mt-5 block text-sm font-bold text-[#8fc7b8]" htmlFor="player-name-multi">
-          Seu nome no jogo
-        </label>
+          {tr("Seu nome no jogo")}</label>
         <input
           {...FIELDS.createRoom.name}
           id="player-name-multi"
@@ -5314,7 +5301,7 @@ export function App() {
             setName(e.target.value);
           }}
           onBlur={() => persistPreferences({ name: name.trim() })}
-          placeholder="Ex.: Julio"
+          placeholder={tr("Ex.: Julio")}
           autoComplete="off"
           className="mt-1.5 w-full rounded-2xl border border-[#38c8ff]/40 bg-black/35 px-4 py-3.5 text-lg font-bold text-white placeholder:text-white/35 focus:border-[#38c8ff] focus:outline-none"
         />
@@ -5326,23 +5313,22 @@ export function App() {
 
         {lobbyError && (
           <p role="alert" className="mt-3 rounded-2xl bg-[#5c1220]/70 px-4 py-3 text-center font-bold text-[#ffb3b3]">
-            {lobbyError}
+            {tr(lobbyError)}
           </p>
         )}
 
         <h3 className="mt-6 text-sm font-black tracking-wide text-[#8fc7b8]">
-          🛰️ CRIAR SALA NO SERVIDOR
-        </h3>
-        <section className="mt-2 rounded-3xl bg-black/28 p-4" aria-label="Criar sala no servidor">
+          {tr("🛰️ CRIAR SALA NO SERVIDOR")}</h3>
+        <section className="mt-2 rounded-3xl bg-black/28 p-4" aria-label={tr("Criar sala no servidor")}>
           <label className="block text-sm font-bold text-[#8fc7b8]" htmlFor="server-name">
-            Nome da sala <span className="font-bold text-white/45">(opcional)</span>
+            {tr("Nome da sala")}{" "}<span className="font-bold text-white/45">{tr("(opcional)")}</span>
           </label>
           <input
             {...FIELDS.createRoom.serverName}
             id="server-name"
             value={serverName}
             onChange={(e) => setServerName(e.target.value)}
-            placeholder={`Sala do ${myName}`}
+            placeholder={tf("Sala do {0}", myName)}
             autoComplete="off"
             className="mt-1.5 w-full rounded-2xl border border-white/25 bg-black/35 px-4 py-3 text-base font-bold text-white placeholder:text-white/35 focus:border-[#38c8ff] focus:outline-none"
           />
@@ -5352,8 +5338,8 @@ export function App() {
             </p>
           )}
 
-          <p className="mt-4 text-sm font-bold text-[#8fc7b8]">Dificuldade da partida</p>
-          <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Dificuldade do servidor">
+          <p className="mt-4 text-sm font-bold text-[#8fc7b8]">{tr("Dificuldade da partida")}</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label={tr("Dificuldade do servidor")}>
             {DIFFICULTIES.map((d, i) => {
               const locked = i > maxDifficulty;
               const selected = selDifficulty === i;
@@ -5366,8 +5352,8 @@ export function App() {
                   disabled={locked}
                   aria-label={
                     locked
-                      ? `${d.name}, bloqueada: feche no ${DIFFICULTIES[i - 1]?.name} para liberar`
-                      : `Dificuldade ${d.name}`
+                      ? tf("{0}, bloqueada: feche no {1} para liberar", tr(d.name), tr(DIFFICULTIES[i - 1]?.name))
+                      : tf("Dificuldade {0}", tr(d.name))
                   }
                   onClick={() => {
                     setDifficulty(i);
@@ -5381,19 +5367,19 @@ export function App() {
                     color: selected ? d.color : "rgba(255,255,255,0.8)",
                   }}
                 >
-                  {locked ? "🔒 " : cleared > i ? "🏆 " : ""}{d.name}
+                  {locked ? "🔒 " : cleared > i ? "🏆 " : ""}{tr(d.name)}
                 </button>
               );
             })}
           </div>
 
-          <p className="mt-4 text-sm font-bold text-[#8fc7b8]">Quem pode entrar?</p>
-          <div className="mt-1.5 grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Visibilidade do servidor">
+          <p className="mt-4 text-sm font-bold text-[#8fc7b8]">{tr("Quem pode entrar?")}</p>
+          <div className="mt-1.5 grid grid-cols-2 gap-1.5" role="radiogroup" aria-label={tr("Visibilidade do servidor")}>
             <button
               type="button"
               role="radio"
               aria-checked={hostPublic}
-              aria-label="Servidor público: aparece na lista de servidores para qualquer jogador entrar"
+              aria-label={tr("Servidor público: aparece na lista de servidores para qualquer jogador entrar")}
               onClick={() => setHostPublic(true)}
               className="rounded-2xl border-2 px-3 py-2.5 font-black transition active:scale-95"
               style={{
@@ -5402,14 +5388,13 @@ export function App() {
                 color: hostPublic ? "#a8e2ff" : "rgba(255,255,255,0.75)",
               }}
             >
-              🌐 Público
-              <span className="block text-xs font-bold opacity-80">aparece na lista abaixo</span>
+              {tr("🌐 Público")}<span className="block text-xs font-bold opacity-80">{tr("aparece na lista abaixo")}</span>
             </button>
             <button
               type="button"
               role="radio"
               aria-checked={!hostPublic}
-              aria-label="Sala privada: só entra quem tiver o código"
+              aria-label={tr("Sala privada: só entra quem tiver o código")}
               onClick={() => setHostPublic(false)}
               className="rounded-2xl border-2 px-3 py-2.5 font-black transition active:scale-95"
               style={{
@@ -5418,14 +5403,13 @@ export function App() {
                 color: !hostPublic ? "#ffc24d" : "rgba(255,255,255,0.75)",
               }}
             >
-              🔒 Privado
-              <span className="block text-xs font-bold opacity-80">só com o código</span>
+              {tr("🔒 Privado")}<span className="block text-xs font-bold opacity-80">{tr("só com o código")}</span>
             </button>
           </div>
           <p className="mt-2 text-sm font-bold text-white/65">
             {hostPublic
-              ? "Seu servidor fica visível na lista enquanto você espera na sala — qualquer jogador pode entrar, sem precisar do código."
-              : "Sua sala não aparece na lista. Você copia o código na sala e manda só pra quem você quer chamar."}
+              ? tr("Seu servidor fica visível na lista enquanto você espera na sala — qualquer jogador pode entrar, sem precisar do código.")
+              : tr("Sua sala não aparece na lista. Você copia o código na sala e manda só pra quem você quer chamar.")}
           </p>
 
           <button
@@ -5434,21 +5418,20 @@ export function App() {
             onClick={() => void createRoom()}
             className="mt-3 w-full rounded-full bg-[#38c8ff] px-8 py-4 text-lg font-black text-[#04263b] transition active:scale-95 disabled:opacity-50"
           >
-            {hostPublic ? "🌐 Criar sala pública" : "🔒 Criar sala privada"}
+            {hostPublic ? tr("🌐 Criar sala pública") : tr("🔒 Criar sala privada")}
           </button>
         </section>
 
         <h3 className="mt-6 text-sm font-black tracking-wide text-[#8fc7b8]">
-          🔑 ENTRAR COM CÓDIGO
-        </h3>
-        <section className="mt-2 rounded-3xl bg-black/28 p-4" aria-label="Entrar com código">
+          {tr("🔑 ENTRAR COM CÓDIGO")}</h3>
+        <section className="mt-2 rounded-3xl bg-black/28 p-4" aria-label={tr("Entrar com código")}>
           <div className="flex gap-2">
             <input
               {...FIELDS.joinRoom.code}
-              aria-label="Código da sala"
+              aria-label={tr("Código da sala")}
               value={joinCode}
               onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-              placeholder="CÓDIGO"
+              placeholder={tr("CÓDIGO")}
               autoComplete="off"
               autoCapitalize="characters"
               className="min-w-0 flex-1 rounded-2xl border border-white/25 bg-black/35 px-4 py-3.5 text-center text-lg font-black tracking-[0.25em] text-white uppercase placeholder:text-white/30 focus:border-[#38c8ff] focus:outline-none"
@@ -5459,21 +5442,16 @@ export function App() {
               onClick={() => void joinRoom()}
               className="rounded-2xl bg-[#38c8ff] px-6 py-3.5 text-lg font-black text-[#04263b] transition active:scale-95 disabled:opacity-50"
             >
-              Entrar
-            </button>
+              {tr("Entrar")}</button>
           </div>
           <p className="mt-2 text-sm font-bold text-white/65">
-            Quem criou a sala copia o código e te manda — cola aqui e entra
-            direto, sem procurar na lista. Dá pra entrar até no meio da
-            partida, se ainda tiver vaga.
-          </p>
+            {tr("Quem criou a sala copia o código e te manda — cola aqui e entra direto, sem procurar na lista. Dá pra entrar até no meio da partida, se ainda tiver vaga.")}</p>
         </section>
 
         <div className="mt-6 flex items-center gap-3">
           <h3 className="text-sm font-black tracking-wide text-[#8fc7b8]">
-            🌐 SERVIDORES ABERTOS
-            {servers.data && servers.data.servers.length > 0
-              ? ` · ${servers.data.servers.length} esperando jogador`
+            {tr("🌐 SERVIDORES ABERTOS")}{servers.data && servers.data.servers.length > 0
+              ? tf(" · {0} esperando jogador", servers.data.servers.length)
               : ""}
           </h3>
           <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
@@ -5481,47 +5459,39 @@ export function App() {
             type="button"
             onClick={() => void servers.refetch()}
             disabled={servers.isFetching}
-            aria-label="Atualizar lista de servidores"
+            aria-label={tr("Atualizar lista de servidores")}
             className="shrink-0 rounded-full border border-[#38c8ff]/60 px-3.5 py-1.5 text-sm font-black text-[#a8e2ff] transition active:scale-95 disabled:opacity-50"
           >
-            {servers.isFetching ? "⏳ Atualizando…" : "🔄 Atualizar"}
+            {servers.isFetching ? tr("⏳ Atualizando…") : tr("🔄 Atualizar")}
           </button>
         </div>
         <p className="mt-1 text-sm font-bold text-white/60">
-          Salas esperando companhia pra começar. A lista se atualiza
-          sozinha a cada poucos segundos.
-        </p>
+          {tr("Salas esperando companhia pra começar. A lista se atualiza sozinha a cada poucos segundos.")}</p>
 
         {servers.isPending ? (
           <p className="mt-3 rounded-3xl bg-black/28 px-4 py-6 text-center font-bold text-white/70" aria-live="polite">
-            🔎 Procurando servidores abertos…
-          </p>
+            {tr("🔎 Procurando servidores abertos…")}</p>
         ) : servers.isError ? (
           <div className="mt-3 rounded-3xl bg-black/28 px-4 py-6 text-center">
             <p className="font-bold text-[#ffb3b3]">
-              Não consegui carregar a lista de servidores agora.
-            </p>
+              {tr("Não consegui carregar a lista de servidores agora.")}</p>
             <button
               type="button"
               onClick={() => void servers.refetch()}
               className="mt-3 rounded-full bg-[#38c8ff] px-6 py-2.5 font-black text-[#04263b] transition active:scale-95"
             >
-              Tentar de novo
-            </button>
+              {tr("Tentar de novo")}</button>
           </div>
         ) : servers.data.servers.length === 0 ? (
           <div className="mt-3 rounded-3xl bg-black/28 px-4 py-6 text-center">
             <p className="text-3xl" aria-hidden="true">🫧</p>
             <p className="mt-1 font-black text-white/85">
-              Nenhum servidor aberto agora
-            </p>
+              {tr("Nenhum servidor aberto agora")}</p>
             <p className="mt-1 text-sm font-bold text-white/65">
-              A placa tá quietinha… Cria uma sala pública aí em cima e seja
-              o primeiro da lista — ou chama um amigo pelo código!
-            </p>
+              {tr("A placa tá quietinha… Cria uma sala pública aí em cima e seja o primeiro da lista — ou chama um amigo pelo código!")}</p>
           </div>
         ) : (
-          <ul className="mt-3 space-y-2.5" aria-label="Lista de servidores abertos">
+          <ul className="mt-3 space-y-2.5" aria-label={tr("Lista de servidores abertos")}>
             {servers.data.servers.map((s) => {
               const diff = DIFFICULTIES[s.difficulty] ?? DIFFICULTIES[0]!;
               const copied = copiedServerCode === s.code;
@@ -5542,13 +5512,13 @@ export function App() {
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-lg leading-tight font-black">
                         {s.serverName}
-                        {s.isMine && <span className="text-[#38c8ff]"> (seu)</span>}
+                        {s.isMine && <span className="text-[#38c8ff]"> {" "}{tr("(seu)")}</span>}
                       </p>
                       <p className="truncate text-sm font-bold text-white/65">
-                        Criador: {s.hostName}
+                        {tr("Criador:")}{" "}{s.hostName}
                         {s.playerCount > 1
-                          ? ` · na sala: ${s.players.map((pl) => pl.name).join(", ")}`
-                          : " · esperando companhia"}
+                          ? tf(" · na sala: {0}", s.players.map((pl) => pl.name).join(", "))
+                          : tr(" · esperando companhia")}
                       </p>
                     </div>
                   </div>
@@ -5557,13 +5527,12 @@ export function App() {
                       className="rounded-full border px-2.5 py-1"
                       style={{ color: diff.color, borderColor: diff.color }}
                     >
-                      {diff.name}
+                      {tr(diff.name)}
                     </span>
                     <span className="rounded-full border border-white/25 px-2.5 py-1 text-white/85">
-                      👥 {s.playerCount}/{s.maxPlayers} jogadores
-                    </span>
+                      👥 {s.playerCount}/{s.maxPlayers} {" "}{tr("jogadores")}</span>
                     <span className="rounded-full border border-white/25 px-2.5 py-1 text-white/85">
-                      ⏳ esperando há{" "}
+                      {tr("⏳ esperando há")}{" "}
                       {s.waitingSeconds < 60
                         ? `${s.waitingSeconds}s`
                         : `${Math.floor(s.waitingSeconds / 60)}min`}
@@ -5572,7 +5541,7 @@ export function App() {
                   <div className="mt-3 flex gap-2">
                     <button
                       type="button"
-                      aria-label={`Copiar código do servidor ${s.serverName}: ${s.code.split("").join(" ")}`}
+                      aria-label={tf("Copiar código do servidor {0}: {1}", s.serverName, s.code.split("").join(" "))}
                       onClick={() => {
                         void navigator.clipboard
                           .writeText(s.code)
@@ -5581,7 +5550,7 @@ export function App() {
                       }}
                       className="shrink-0 rounded-2xl border border-[#38c8ff]/60 px-4 py-3 font-black tracking-[0.18em] text-[#a8e2ff] transition active:scale-95"
                     >
-                      {copied ? "✓ Copiado" : `📋 ${s.code}`}
+                      {copied ? tr("✓ Copiado") : `📋 ${s.code}`}
                     </button>
                     <button
                       type="button"
@@ -5589,16 +5558,16 @@ export function App() {
                       onClick={() => void joinRoom(s.code)}
                       aria-label={
                         s.isMine
-                          ? `Servidor ${s.serverName} é seu`
-                          : `Entrar na sala ${s.serverName}, criada por ${s.hostName}, ${s.playerCount} de ${s.maxPlayers} jogadores, dificuldade ${diff.name}`
+                          ? tf("Servidor {0} é seu", s.serverName)
+                          : tf("Entrar na sala {0}, criada por {1}, {2} de {3} jogadores, dificuldade {4}", s.serverName, s.hostName, s.playerCount, s.maxPlayers, tr(diff.name))
                       }
                       className="flex-1 rounded-2xl bg-[#38c8ff] px-6 py-3 text-lg font-black text-[#04263b] transition active:scale-95 disabled:opacity-50"
                     >
                       {s.isMine
-                        ? "Seu servidor"
+                        ? tr("Seu servidor")
                         : s.alreadyIn
-                          ? "Voltar pra sala"
-                          : "Entrar ▶"}
+                          ? tr("Voltar pra sala")
+                          : tr("Entrar ▶")}
                     </button>
                   </div>
                 </li>
@@ -5608,27 +5577,19 @@ export function App() {
         )}
 
         <h3 className="mt-6 text-sm font-black tracking-wide text-[#8fc7b8]">
-          🌐 PLACA PÚBLICA
-        </h3>
+          {tr("🌐 PLACA PÚBLICA")}</h3>
         <button
           type="button"
           disabled={busy}
           onClick={() => void joinOpenArena()}
           className="mt-2 w-full rounded-full border-2 border-[#c792ff] bg-[#c792ff]/18 px-8 py-4 text-lg font-black text-[#e3ccff] transition active:scale-95 disabled:opacity-50"
         >
-          🌐 Modo Aberto — placa pública (até 30)
-          {servers.data && servers.data.arenaCount > 0
-            ? ` · ${servers.data.arenaCount} ${servers.data.arenaCount === 1 ? "ameba" : "amebas"} lá agora`
+          {tr("🌐 Modo Aberto — placa pública (até 30)")}{servers.data && servers.data.arenaCount > 0
+            ? tf(" · {0} {1} lá agora", servers.data.arenaCount, servers.data.arenaCount === 1 ? "ameba" : "amebas")
             : ""}
         </button>
         <p className="mt-2 text-center text-sm font-bold text-white/70">
-          Sem hordas e sem fim: comida farta brotando no chão, mobs pra farmar XP,
-          PvP pra absorver os rivais e ranking ao vivo de quem está mais fidado.
-          Bots completam a placa até 30 — chama a galera pelo link do jogo!
-          (O Modo Aberto ainda roda no aparelho de quem entra primeiro na
-          placa, então pode ter um atrasinho; as salas do coop já rodam no
-          servidor.)
-        </p>
+          {tr("Sem hordas e sem fim: comida farta brotando no chão, mobs pra farmar XP, PvP pra absorver os rivais e ranking ao vivo de quem está mais fidado. Bots completam a placa até 30 — chama a galera pelo link do jogo! (O Modo Aberto ainda roda no aparelho de quem entra primeiro na placa, então pode ter um atrasinho; as salas do coop já rodam no servidor.)")}</p>
 
           </>
         )}
@@ -5636,32 +5597,24 @@ export function App() {
         {menuTab === "talentos" && (
           <>
         <div className="mt-6 flex items-center gap-3">
-          <h2 className="text-xl font-black" style={{ color: "#c792ff" }}>🌳 Evolução permanente</h2>
+          <h2 className="text-xl font-black" style={{ color: "#c792ff" }}>{tr("🌳 Evolução permanente")}</h2>
           <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
         </div>
-        <p className="mt-1 text-sm font-bold text-white/60">Essência ✨ vira talento, e talento fica pra sempre.</p>
+        <p className="mt-1 text-sm font-bold text-white/60">{tr("Essência ✨ vira talento, e talento fica pra sempre.")}</p>
 
         <button
           type="button"
           onClick={() => setShowTalents(true)}
-          aria-label="Abrir a árvore de talentos permanentes"
+          aria-label={tr("Abrir a árvore de talentos permanentes")}
           className="rarity-glow mt-3 w-full rounded-full border-2 border-[#c792ff] bg-[#c792ff]/18 px-8 py-4 text-lg font-black text-[#e3ccff] transition active:scale-95"
           style={{ ["--rarity" as string]: "#c792ff" } as CSSProperties}
         >
-          🌳 Árvore de Talentos — upgrades permanentes
-        </button>
+          {tr("🌳 Árvore de Talentos — upgrades permanentes")}</button>
         <p className="mt-2 text-center text-sm font-bold text-white/70">
-          ✨ {essence} de essência pra gastar · {myTalentPoints} pontos já investidos.
-          Segunda Chance, Matador de Chefões, Mente Primordial e mais 21 talentos
-          que ficam no seu personagem pra sempre.
-        </p>
+          ✨ {essence} {" "}{tr("de essência pra gastar ·")}{" "}{myTalentPoints} {" "}{tr("pontos já investidos. Segunda Chance, Matador de Chefões, Mente Primordial e mais 21 talentos que ficam no seu personagem pra sempre.")}</p>
         {(DIFFICULTIES[selDifficulty] ?? DIFFICULTIES[0]!).recommendedTalents > myTalentPoints && (
           <p className="mt-2 rounded-2xl bg-[#c792ff]/14 px-4 py-2.5 text-center text-sm font-black text-[#e3ccff]">
-            ⚠ Pro {(DIFFICULTIES[selDifficulty] ?? DIFFICULTIES[0]!).name}, o recomendado é
-            ~{(DIFFICULTIES[selDifficulty] ?? DIFFICULTIES[0]!).recommendedTalents} pontos de
-            talento — você tem {myTalentPoints}. Farmar essência nas dificuldades
-            anteriores deixa as hordas finais bem mais saudáveis!
-          </p>
+            {tr("⚠ Pro")}{" "}{tr((DIFFICULTIES[selDifficulty] ?? DIFFICULTIES[0]!).name)}{tr(", o recomendado é ~")}{(DIFFICULTIES[selDifficulty] ?? DIFFICULTIES[0]!).recommendedTalents} {" "}{tr("pontos de talento — você tem")}{" "}{myTalentPoints}{tr(". Farmar essência nas dificuldades anteriores deixa as hordas finais bem mais saudáveis!")}</p>
         )}
 
           </>
@@ -5670,39 +5623,35 @@ export function App() {
         {menuTab === "skins" && (
           <>
         <div className="mt-6 flex items-center gap-3">
-          <h2 className="text-xl font-black" style={{ color: "#ff8ad8" }}>🎨 Sua ameba</h2>
+          <h2 className="text-xl font-black" style={{ color: "#ff8ad8" }}>{tr("🎨 Sua ameba")}</h2>
           <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
         </div>
-        <p className="mt-1 text-sm font-bold text-white/60">Escolha a skin que vai pra placa com você.</p>
+        <p className="mt-1 text-sm font-bold text-white/60">{tr("Escolha a skin que vai pra placa com você.")}</p>
         {/* Skin selector */}
         <p className="mt-2 text-[13px] font-bold text-white/60">
-          👹 {bossesTotal} chefões absorvidos no total — absorva mais pra liberar skins novas.
-        </p>
+          👹 {bossesTotal} {" "}{tr("chefões absorvidos no total — absorva mais pra liberar skins novas.")}</p>
         <p className="mt-1 text-[13px] font-bold text-white/60">
-          As <span className="font-black text-[#ff4dd8]">míticas ★★★★★</span> têm efeito vivo:
-          chamas, raios, anéis neon e luz se mexendo. Absorva chefões pra liberar!
-        </p>
-        <div className="lab-hero mt-3 rounded-[1.75rem] px-4 pt-7 pb-4 text-center" aria-label={`Pré-visualização da skin ${(SKINS[selSkin] ?? selSkinDef).name}`}>
+          {tr("As")}{" "}<span className="font-black text-[#ff4dd8]">{tr("míticas ★★★★★")}</span> {" "}{tr("têm efeito vivo: chamas, raios, anéis neon e luz se mexendo. Absorva chefões pra liberar!")}</p>
+        <div className="lab-hero mt-3 rounded-[1.75rem] px-4 pt-7 pb-4 text-center" aria-label={tf("Pré-visualização da skin {0}", tr((SKINS[selSkin] ?? selSkinDef).name))}>
           <p className="relative z-[2] flex items-center justify-center gap-2 text-[11px] font-black tracking-[0.22em] text-[#ffb3b3] uppercase">
             <span className="lab-alert-dot inline-block h-2 w-2 rounded-full bg-[#ff2d2d]" aria-hidden="true" />
-            ☣ Câmara de contenção · espécime selecionado
-          </p>
+            {tr("☣ Câmara de contenção · espécime selecionado")}</p>
           <div className="relative z-[2] flex justify-center">
             <AmebaPreview muts={{ garra: 1, olho: 1 }} colorIdx={selSkin} size={196} accessory={equippedAccessory} />
           </div>
           <p className="relative z-[2] text-2xl font-black tracking-wide uppercase italic" style={{ color: (SKINS[selSkin] ?? selSkinDef).body }}>
-            {(SKINS[selSkin] ?? selSkinDef).name}
+            {tr((SKINS[selSkin] ?? selSkinDef).name)}
           </p>
           <p className="relative z-[2] mt-0.5 text-sm font-bold text-white/70">
             {(SKINS[selSkin] ?? selSkinDef).mythic
-              ? "★★★★★ Mítica, com efeito vivo na placa"
-              : "É assim que sua ameba entra na placa"}
+              ? tr("★★★★★ Mítica, com efeito vivo na placa")
+              : tr("É assim que sua ameba entra na placa")}
             {equippedAccessory
-              ? ` · vestindo ${ACCESSORIES.find((a) => a.id === equippedAccessory)?.name ?? ""}`
+              ? tf(" · vestindo {0}", tr(ACCESSORIES.find((a) => a.id === equippedAccessory)?.name))
               : ""}
           </p>
         </div>
-        <div className="mt-2 grid grid-cols-4 gap-2" role="radiogroup" aria-label="Skin da ameba">
+        <div className="mt-2 grid grid-cols-4 gap-2" role="radiogroup" aria-label={tr("Skin da ameba")}>
           {SKINS.map((sk, i) => {
             const locked = !skinUnlocked(sk, cleared, bossesTotal) && !fragmentItems.includes(sk.id);
             const selected = selSkin === i;
@@ -5716,10 +5665,10 @@ export function App() {
                 disabled={locked}
                 aria-label={
                   locked
-                    ? `${sk.name}${mythic ? ", skin mítica com efeito animado" : ""}, bloqueada: ${sk.unlockText}`
-                    : `${sk.name}${mythic ? ", skin mítica com efeito animado" : ""}`
+                    ? tf("{0}{1}, bloqueada: {2}", tr(sk.name), mythic ? tr(", skin mítica com efeito animado") : "", tr(sk.unlockText))
+                    : tf("{0}{1}", tr(sk.name), mythic ? tr(", skin mítica com efeito animado") : "")
                 }
-                title={locked ? sk.unlockText : sk.name}
+                title={locked ? tr(sk.unlockText) : tr(sk.name)}
                 onClick={() => {
                   setSkin(i);
                   prefsDirtyRef.current.add("skin");
@@ -5742,8 +5691,7 @@ export function App() {
               >
                 {mythic && (
                   <span className="mythic-hue rounded-full border border-[#ff4dd8] bg-[#ff4dd8]/20 px-1.5 py-px text-[8px] font-black tracking-widest text-[#ffb3ec] uppercase">
-                    ★★★★★ Mítica
-                  </span>
+                    {tr("★★★★★ Mítica")}</span>
                 )}
                 <AmebaPreview
                   muts={{ garra: 1, olho: 1 }}
@@ -5752,10 +5700,10 @@ export function App() {
                   animate={!locked || mythic}
                 />
                 <span className="mt-0.5 text-center text-[10px] leading-tight font-black text-white/90">
-                  {locked ? "🔒 " : ""}{sk.name}
+                  {locked ? "🔒 " : ""}{tr(sk.name)}
                 </span>
                 {locked && (
-                  <span className="text-center text-[9px] leading-tight text-white/55">{sk.unlockText}</span>
+                  <span className="text-center text-[9px] leading-tight text-white/55">{tr(sk.unlockText)}</span>
                 )}
               </button>
             );
@@ -5769,24 +5717,21 @@ export function App() {
         {menuTab === "loja" && (
           <>
         <div className="mt-6 flex items-center gap-3">
-          <h2 className="text-xl font-black" style={{ color: "#ffc24d" }}>🛍️ Loja</h2>
+          <h2 className="text-xl font-black" style={{ color: "#ffc24d" }}>{tr("🛍️ Loja")}</h2>
           <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
         </div>
-        <p className="mt-1 text-sm font-bold text-white/60">💰 Moeda da loja (por horda vencida) vira estilo · 🔮 Fragmento de missão diária abre a lojinha exclusiva.</p>
+        <p className="mt-1 text-sm font-bold text-white/60">{tr("💰 Moeda da loja (por horda vencida) vira estilo · 🔮 Fragmento de missão diária abre a lojinha exclusiva.")}</p>
         {/* Accessory shop: coins from runs buy silly cosmetics */}
-        <section className="mt-3" aria-label="Lojinha de acessórios">
+        <section className="mt-3" aria-label={tr("Lojinha de acessórios")}>
           <div className="flex flex-wrap items-end justify-end gap-2">
             <span className="rounded-full border border-[#ffc24d]/50 bg-[#ffc24d]/12 px-3 py-1 font-black text-[#ffc24d]">
-              💰 {coins} moedas da loja
-            </span>
+              💰 {coins} {" "}{tr("moedas da loja")}</span>
             <span className="rounded-full border border-[#c792ff]/50 bg-[#c792ff]/12 px-3 py-1 font-black text-[#e3ccff]">
-              🔮 {fragments} fragmentos
-            </span>
+              🔮 {fragments} {" "}{tr("fragmentos")}</span>
           </div>
           <p className="mt-1 text-sm text-[#8fc7b8]">
-            Vença hordas pra ganhar <strong className="text-[#ffc24d]">💰 moedas da loja</strong> (dificuldade maior paga mais por horda) e vista sua ameba: do básico ao{" "}
-            <strong className="text-[#ff4dd8]">mítico ★★★★★</strong>. As 🪙 moedas da run são só pra passiva dentro da partida e não viram carteira.
-          </p>
+            {tr("Vença hordas pra ganhar")}{" "}<strong className="text-[#ffc24d]">{tr("💰 moedas da loja")}</strong> {" "}{tr("(dificuldade maior paga mais por horda) e vista sua ameba: do básico ao")}{" "}
+            <strong className="text-[#ff4dd8]">{tr("mítico ★★★★★")}</strong>{tr(". As 🪙 moedas da run são só pra passiva dentro da partida e não viram carteira.")}</p>
           {(() => {
             const previewId = previewAccessory ?? equippedAccessory;
             const previewItem = ACCESSORIES.find((a) => a.id === previewId) ?? null;
@@ -5794,39 +5739,37 @@ export function App() {
               ? (RARITIES.find((r) => r.id === previewItem.rarity) ?? RARITIES[0]!)
               : null;
             return (
-              <div id="loja-provador" className="lab-hero mt-3 scroll-mt-4 rounded-[1.75rem] px-4 pt-7 pb-4 text-center" aria-label={previewItem ? `Pré-visualização de ${previewItem.name} no seu boneco` : "Pré-visualização do seu boneco"}>
+              <div id="loja-provador" className="lab-hero mt-3 scroll-mt-4 rounded-[1.75rem] px-4 pt-7 pb-4 text-center" aria-label={previewItem ? tf("Pré-visualização de {0} no seu boneco", tr(previewItem.name)) : tr("Pré-visualização do seu boneco")}>
                 <p className="relative z-[2] flex items-center justify-center gap-2 text-[11px] font-black tracking-[0.22em] text-[#ffb3b3] uppercase">
                   <span className="lab-alert-dot inline-block h-2 w-2 rounded-full bg-[#ff2d2d]" aria-hidden="true" />
-                  ☣ Câmara de contenção · provador
-                </p>
+                  {tr("☣ Câmara de contenção · provador")}</p>
                 <div className="relative z-[2] flex justify-center">
                   <AmebaPreview muts={{}} colorIdx={selSkin} size={196} accessory={previewId} />
                 </div>
                 {previewItem && previewRarity ? (
                   <>
                     <p className="relative z-[2] text-2xl font-black tracking-wide uppercase italic" style={{ color: previewRarity.color }}>
-                      {previewItem.name}
+                      {tr(previewItem.name)}
                     </p>
                     <p className="relative z-[2] mt-0.5 text-sm font-bold text-white/70">
-                      {"★".repeat(RARITIES.findIndex((r) => r.id === previewItem.rarity) + 1)} {previewRarity.name}
+                      {"★".repeat(RARITIES.findIndex((r) => r.id === previewItem.rarity) + 1)} {tr(previewRarity.name)}
                       {" · "}
                       {equippedAccessory === previewItem.id
-                        ? "vestindo agora"
+                        ? tr("vestindo agora")
                         : ownedAccessories.includes(previewItem.id)
-                          ? "já é seu, é só vestir na grade"
-                          : `💰 ${previewItem.price} moedas da loja`}
-                      {" · "}{previewItem.tagline}
+                          ? tr("já é seu, é só vestir na grade")
+                          : tf("💰 {0} moedas da loja", previewItem.price)}
+                      {" · "}{tr(previewItem.tagline)}
                     </p>
                   </>
                 ) : (
                   <p className="relative z-[2] text-sm font-bold text-white/70">
-                    Toque em “Pré-visualizar” num acessório pra ver ele no seu boneco antes de comprar.
-                  </p>
+                    {tr("Toque em “Pré-visualizar” num acessório pra ver ele no seu boneco antes de comprar.")}</p>
                 )}
               </div>
             );
           })()}
-          <div className="mt-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Filtrar por raridade">
+          <div className="mt-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label={tr("Filtrar por raridade")}>
             {[{ id: "todos" as const, name: "Todos", color: "#e6fff5" }, ...RARITIES].map((r) => {
               const selected = shopFilter === r.id;
               return (
@@ -5843,7 +5786,7 @@ export function App() {
                     background: selected ? `${r.color}22` : "rgba(0,0,0,0.28)",
                   }}
                 >
-                  {r.name}
+                  {tr(r.name)}
                   {r.id !== "todos" && (
                     <span className="opacity-70">
                       {" "}({ACCESSORIES.filter((a) => a.rarity === r.id).length})
@@ -5855,7 +5798,7 @@ export function App() {
           </div>
           {shopMsg && (
             <p role="status" className="mt-3 rounded-2xl bg-black/35 px-4 py-2.5 text-center font-bold text-[#ffe9a8]">
-              {shopMsg}
+              {tr(shopMsg)}
             </p>
           )}
           <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
@@ -5891,7 +5834,7 @@ export function App() {
                       background: `${rarity.color}22`,
                     }}
                   >
-                    {"★".repeat(stars)} {rarity.name}
+                    {"★".repeat(stars)} {tr(rarity.name)}
                   </span>
                   <AmebaPreview
                     muts={{}}
@@ -5900,50 +5843,47 @@ export function App() {
                     animate={fancy}
                     accessory={a.id}
                   />
-                  <div className="mt-0.5 text-sm leading-tight font-black text-white/95">{a.name}</div>
+                  <div className="mt-0.5 text-sm leading-tight font-black text-white/95">{tr(a.name)}</div>
                   <div className="mt-0.5 text-[11px] leading-tight font-bold text-white/55">
-                    {a.tagline}
+                    {tr(a.tagline)}
                   </div>
                   {!owned && !afford && (
                     <div className="mt-1 text-[11px] font-black text-[#ffb3b3]">
-                      faltam 💰 {a.price - coins}
+                      {tr("faltam 💰")}{" "}{a.price - coins}
                     </div>
                   )}
                   <button
                     type="button"
-                    aria-label={`Pré-visualizar ${a.name} no seu boneco`}
+                    aria-label={tf("Pré-visualizar {0} no seu boneco", tr(a.name))}
                     aria-pressed={(previewAccessory ?? equippedAccessory) === a.id}
                     onClick={() => { setPreviewAccessory(a.id); document.getElementById("loja-provador")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
                     className="mt-2 w-full rounded-full border border-white/35 px-2 py-1.5 text-[12px] font-black text-white/85 transition active:scale-95"
                   >
-                    👁 Pré-visualizar
-                  </button>
+                    {tr("👁 Pré-visualizar")}</button>
                   {equipped ? (
                     <button
                       type="button"
-                      aria-label={`Tirar ${a.name}`}
+                      aria-label={tf("Tirar {0}", tr(a.name))}
                       disabled={equipAccessory.isPending}
                       onClick={() => equipAccessory.mutate({ clientId, accessoryId: null })}
                       className="mt-2.5 w-full rounded-full px-2 py-2 text-[13px] font-black text-[#03251b] transition active:scale-95 disabled:opacity-50"
                       style={{ background: rarity.color }}
                     >
-                      ✓ Vestindo · tirar
-                    </button>
+                      {tr("✓ Vestindo · tirar")}</button>
                   ) : owned ? (
                     <button
                       type="button"
-                      aria-label={`Vestir ${a.name}`}
+                      aria-label={tf("Vestir {0}", tr(a.name))}
                       disabled={equipAccessory.isPending}
                       onClick={() => equipAccessory.mutate({ clientId, accessoryId: a.id })}
                       className="mt-2.5 w-full rounded-full border-2 px-2 py-2 text-[13px] font-black transition active:scale-95 disabled:opacity-50"
                       style={{ borderColor: rarity.color, color: rarity.color }}
                     >
-                      Vestir
-                    </button>
+                      {tr("Vestir")}</button>
                   ) : (
                     <button
                       type="button"
-                      aria-label={`Comprar ${a.name} por ${a.price} moedas${afford ? "" : `, faltam ${a.price - coins}`}`}
+                      aria-label={tf("Comprar {0} por {1} moedas{2}", tr(a.name), a.price, afford ? "" : tf(", faltam {0}", a.price - coins))}
                       disabled={buyAccessory.isPending}
                       onClick={() => {
                         if (!afford) {
@@ -5974,21 +5914,18 @@ export function App() {
         )}
 
         {menuTab === "loja" && (
-          <section className="mt-6" aria-label="Lojinha exclusiva de Fragmentos Primordiais">
+          <section className="mt-6" aria-label={tr("Lojinha exclusiva de Fragmentos Primordiais")}>
             <div className="flex items-center gap-3">
-              <h2 className="text-xl font-black" style={{ color: "#c792ff" }}>🔮 Lojinha de Fragmentos</h2>
+              <h2 className="text-xl font-black" style={{ color: "#c792ff" }}>{tr("🔮 Lojinha de Fragmentos")}</h2>
               <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
               <span className="rounded-full border border-[#c792ff]/50 bg-[#c792ff]/12 px-3 py-1 font-black text-[#e3ccff]">🔮 {fragments}</span>
             </div>
             <p className="mt-1 text-sm text-[#8fc7b8]">
-              Fragmento Primordial só vem das <strong>missões do dia</strong> (🔮 6 por missão, +10 fechando as 3).
-              Aqui só tem o que a moeda normal não compra.
-              {(fragment?.passiveCharges ?? 0) > 0 || (fragment?.rerollCharges ?? 0) > 0 || essenceBoostRuns > 0 ? (
+              {tr("Fragmento Primordial só vem das")}{" "}<strong>{tr("missões do dia")}</strong> {" "}{tr("(🔮 6 por missão, +10 fechando as 3). Aqui só tem o que a moeda normal não compra.")}{(fragment?.passiveCharges ?? 0) > 0 || (fragment?.rerollCharges ?? 0) > 0 || essenceBoostRuns > 0 ? (
                 <strong className="text-[#e3ccff]">
-                  {" "}Ativo agora:{(fragment?.passiveCharges ?? 0) > 0 ? ` 🎁 ${fragment?.passiveCharges} passiva inicial` : ""}
-                  {(fragment?.rerollCharges ?? 0) > 0 ? ` 🎲 ${fragment?.rerollCharges} roleta+banimento` : ""}
-                  {essenceBoostRuns > 0 ? ` ✨ essência dobrada por ${essenceBoostRuns} run(s)` : ""} — vale na próxima partida.
-                </strong>
+                  {" "}{tr("Ativo agora:")}{(fragment?.passiveCharges ?? 0) > 0 ? tf(" 🎁 {0} passiva inicial", fragment?.passiveCharges) : ""}
+                  {(fragment?.rerollCharges ?? 0) > 0 ? tf(" 🎲 {0} roleta+banimento", fragment?.rerollCharges) : ""}
+                  {essenceBoostRuns > 0 ? tf(" ✨ essência dobrada por {0} run(s)", essenceBoostRuns) : ""} {" "}{tr("— vale na próxima partida.")}</strong>
               ) : null}
             </p>
             <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -6000,8 +5937,8 @@ export function App() {
                 const afford = fragments >= item.price;
                 const title =
                   item.id === "skin-rotativa" && weeklyFragmentSkin
-                    ? `${item.icon} ${weeklyFragmentSkin.name} (skin da semana)`
-                    : `${item.icon} ${item.name}`;
+                    ? tf("{0} {1} (skin da semana)", item.icon, tr(weeklyFragmentSkin.name))
+                    : tf("{0} {1}", item.icon, tr(item.name));
                 return (
                   <div key={item.id} className="flex flex-col rounded-[1.6rem] border-2 border-[#c792ff]/55 bg-black/28 px-4 py-3.5" style={{ background: "linear-gradient(165deg, rgba(199,146,255,0.16), rgba(4,20,28,0.96) 58%)" }}>
                     <div className="flex items-start gap-3">
@@ -6012,16 +5949,16 @@ export function App() {
                       )}
                       <div className="min-w-0 flex-1">
                         <div className="font-black text-white/95">{title}</div>
-                        <div className="mt-0.5 text-[12px] leading-snug font-bold text-white/60">{item.desc}</div>
+                        <div className="mt-0.5 text-[12px] leading-snug font-bold text-white/60">{tr(item.desc)}</div>
                         {!ownedPermanent && !afford && (
-                          <div className="mt-1 text-[11px] font-black text-[#ffb3b3]">faltam 🔮 {item.price - fragments}</div>
+                          <div className="mt-1 text-[11px] font-black text-[#ffb3b3]">{tr("faltam 🔮")}{" "}{item.price - fragments}</div>
                         )}
                       </div>
                     </div>
                     <button
                       type="button"
                       disabled={ownedPermanent || buyFragmentItem.isPending}
-                      aria-label={ownedPermanent ? `${item.name}: já é seu` : `Comprar ${item.name} por ${item.price} Fragmentos Primordiais${afford ? "" : `, faltam ${item.price - fragments}`}`}
+                      aria-label={ownedPermanent ? tf("{0}: já é seu", tr(item.name)) : tf("Comprar {0} por {1} Fragmentos Primordiais{2}", tr(item.name), item.price, afford ? "" : tf(", faltam {0}", item.price - fragments))}
                       onClick={() => {
                         if (!afford) {
                           setShopMsg(`Faltam ${item.price - fragments} 🔮 Fragmentos pra ${item.name}. Faz as missões do dia!`);
@@ -6031,7 +5968,7 @@ export function App() {
                       }}
                       className={`mt-3 w-full rounded-full px-3 py-2.5 text-sm font-black transition active:scale-95 disabled:opacity-60 ${ownedPermanent ? "bg-[#2ee6a8] text-[#03251b]" : afford ? "bg-[#c792ff] text-[#2a0a4a]" : "bg-white/12 text-white/55"}`}
                     >
-                      {ownedPermanent ? "✓ Já é seu" : `🔮 ${item.price} fragmentos`}
+                      {ownedPermanent ? tr("✓ Já é seu") : tf("🔮 {0} fragmentos", item.price)}
                     </button>
                   </div>
                 );
@@ -6043,16 +5980,14 @@ export function App() {
         {menuTab === "compendio" && (
           <>
         <div className="mt-6 flex items-center gap-3">
-          <h2 className="text-xl font-black" style={{ color: "#ffe9a8" }}>📖 Compêndio</h2>
+          <h2 className="text-xl font-black" style={{ color: "#ffe9a8" }}>{tr("📖 Compêndio")}</h2>
           <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
         </div>
-        <p className="mt-1 text-sm font-bold text-white/60">Tudo que existe no jogo, sem segredo.</p>
-        <section className="mt-3 rounded-3xl border-2 border-[#ffc24d]/60 bg-black/28 p-5 text-center" aria-label="Compêndio da placa">
+        <p className="mt-1 text-sm font-bold text-white/60">{tr("Tudo que existe no jogo, sem segredo.")}</p>
+        <section className="mt-3 rounded-3xl border-2 border-[#ffc24d]/60 bg-black/28 p-5 text-center" aria-label={tr("Compêndio da placa")}>
           <p className="text-[15px] leading-snug text-[#c8ece0]">
-            {MUTATIONS.length} mutações + {ACTIVES.length} habilidades ativas + {PASSIVES.length}{" "}
-            passivas, {SYNERGIES.length} combos e o bestiário completo — com raridade
-            (comum ★ até mítico ★★★★★), o que está bloqueado e como liberar.
-          </p>
+            {MUTATIONS.length} {" "}{tr("mutações +")}{" "}{ACTIVES.length} {" "}{tr("habilidades ativas +")}{" "}{PASSIVES.length}{" "}
+            {tr("passivas,")}{" "}{SYNERGIES.length} {" "}{tr("combos e o bestiário completo — com raridade (comum ★ até mítico ★★★★★), o que está bloqueado e como liberar.")}</p>
           <div className="mt-3 flex flex-wrap justify-center gap-1.5" aria-hidden="true">
             {POWER_RARITIES.map((r) => (
               <span
@@ -6060,18 +5995,17 @@ export function App() {
                 className="rounded-full border px-2.5 py-1 text-[11px] font-black tracking-widest uppercase"
                 style={{ borderColor: r.color, color: r.color, background: `${r.color}1f` }}
               >
-                {"★".repeat(r.stars)} {r.name}
+                {"★".repeat(r.stars)} {tr(r.name)}
               </span>
             ))}
           </div>
           <button
             type="button"
             onClick={() => setShowCompendium(true)}
-            aria-label="Abrir o compêndio da placa"
+            aria-label={tr("Abrir o compêndio da placa")}
             className="mt-4 w-full rounded-full bg-[#ffc24d] px-8 py-3.5 text-lg font-black text-[#3a2703] transition active:scale-95"
           >
-            Abrir o compêndio 📖
-          </button>
+            {tr("Abrir o compêndio 📖")}</button>
         </section>
 
 
@@ -6081,21 +6015,21 @@ export function App() {
         {menuTab === "ranking" && (
           <>
         <div className="mt-6 flex items-center gap-3">
-          <h2 className="text-xl font-black" style={{ color: "#38c8ff" }}>🏆 Ranking</h2>
+          <h2 className="text-xl font-black" style={{ color: "#38c8ff" }}>{tr("🏆 Ranking")}</h2>
           <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
         </div>
-        <p className="mt-1 text-sm font-bold text-white/60">Quem chegou mais longe na placa?</p>
+        <p className="mt-1 text-sm font-bold text-white/60">{tr("Quem chegou mais longe na placa?")}</p>
         {/* Ranking: everyone's best runs, right on the home screen */}
-        <section className="mt-3" aria-label="Ranking das melhores partidas">
+        <section className="mt-3" aria-label={tr("Ranking das melhores partidas")}>
           <p className="text-sm text-[#8fc7b8]">
             {rankMode === "daily"
-              ? "Só as runs do desafio de hoje, todo mundo na mesma placa e com o mesmo mutador. Amanhã zera!"
-              : `Cada dificuldade tem seu próprio ranking: aqui só entram runs do ${(DIFFICULTIES[rankDifficulty] ?? DIFFICULTIES[0]!).name}. Horda gigante no Normal não rouba o topo do Pesadelo! Passou da 20, é modo infinito.`}
+              ? tr("Só as runs do desafio de hoje, todo mundo na mesma placa e com o mesmo mutador. Amanhã zera!")
+              : tf("Cada dificuldade tem seu próprio ranking: aqui só entram runs do {0}. Horda gigante no Normal não rouba o topo do Pesadelo! Passou da 20, é modo infinito.", tr((DIFFICULTIES[rankDifficulty] ?? DIFFICULTIES[0]!).name))}
           </p>
           {rankMode !== "daily" && (
             <>
-              <p className="mt-3 text-xs font-black text-white/50">Dificuldade</p>
-              <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Filtrar ranking por dificuldade">
+              <p className="mt-3 text-xs font-black text-white/50">{tr("Dificuldade")}</p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label={tr("Filtrar ranking por dificuldade")}>
                 {DIFFICULTIES.map((d, i) => {
                   const selected = rankDifficulty === i;
                   return (
@@ -6104,7 +6038,7 @@ export function App() {
                       type="button"
                       role="radio"
                       aria-checked={selected}
-                      aria-label={`Ranking da dificuldade ${d.name}`}
+                      aria-label={tf("Ranking da dificuldade {0}", tr(d.name))}
                       onClick={() => {
                         rankDiffTouchedRef.current = true;
                         setRankDifficulty(i);
@@ -6118,15 +6052,15 @@ export function App() {
                           : undefined
                       }
                     >
-                      <span style={{ color: d.color }}>☣</span> {d.name}
+                      <span style={{ color: d.color }}>☣</span> {tr(d.name)}
                     </button>
                   );
                 })}
               </div>
             </>
           )}
-          <p className="mt-3 text-xs font-black text-white/50">Modo</p>
-          <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Filtrar ranking por modo">
+          <p className="mt-3 text-xs font-black text-white/50">{tr("Modo")}</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label={tr("Filtrar ranking por modo")}>
             {(
               [
                 { id: "all", name: "🌎 Todo mundo" },
@@ -6149,13 +6083,13 @@ export function App() {
                       : "border-white/16 bg-black/28 text-white/75"
                   }`}
                 >
-                  {m.name}
+                  {tr(m.name)}
                 </button>
               );
             })}
           </div>
-          <p className="mt-3 text-xs font-black text-white/50">Ordenar por</p>
-          <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Ordenar ranking por">
+          <p className="mt-3 text-xs font-black text-white/50">{tr("Ordenar por")}</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label={tr("Ordenar ranking por")}>
             {(
               [
                 { id: "wave", name: "🌊 Horda" },
@@ -6179,7 +6113,7 @@ export function App() {
                       : "border-white/16 bg-black/28 text-white/75"
                   }`}
                 >
-                  {s.name}
+                  {tr(s.name)}
                 </button>
               );
             })}
@@ -6196,7 +6130,7 @@ export function App() {
                       : rankSort === "kills"
                         ? `${r.kills}`
                         : rankSort === "level"
-                          ? `Nv ${r.level}`
+                          ? tf("Nv {0}", r.level)
                           : `${r.bosses}`;
                 return (
                   <li
@@ -6213,15 +6147,15 @@ export function App() {
                     <span className="min-w-0 flex-1">
                       <span className={`block truncate font-bold ${r.title === "titulo-lenda" ? "text-[#ffe9a8]" : ""}`}>
                         {r.title === "titulo-lenda" ? "👑 " : ""}{r.name}
-                        {r.isMine ? <span className="text-[#2ee6a8]"> (você)</span> : null}
+                        {r.isMine ? <span className="text-[#2ee6a8]"> {" "}{tr("(você)")}</span> : null}
                         {r.victory ? " 🏆" : ""}
                       </span>
                       <span className="block text-xs text-[#8fc7b8]">
-                        {r.title === "titulo-lenda" ? "Lenda da Placa · " : ""}{(DIFFICULTIES[r.difficulty] ?? DIFFICULTIES[0]!).name}
-                        {r.mode === "coop" ? " · com amigos" : " · solo"}
-                        {r.wave > 0 ? ` · horda ${r.wave}${r.wave > TOTAL_WAVES ? " ∞" : ""}` : ""}
-                        {" · "}{formatTime(r.seconds)} · {r.kills} absorvidos · Nv {r.level} ·{" "}
-                        {r.bosses} {r.bosses === 1 ? "chefão" : "chefões"}
+                        {r.title === "titulo-lenda" ? tr("Lenda da Placa · ") : ""}{tr((DIFFICULTIES[r.difficulty] ?? DIFFICULTIES[0]!).name)}
+                        {r.mode === "coop" ? tr(" · com amigos") : tr(" · solo")}
+                        {r.wave > 0 ? tf(" · horda {0}{1}", r.wave, r.wave > TOTAL_WAVES ? " ∞" : "") : ""}
+                        {" · "}{formatTime(r.seconds)} · {r.kills} {" "}{tr("absorvidos · Nv")}{" "}{r.level} ·{" "}
+                        {r.bosses} {r.bosses === 1 ? tr("chefão") : tr("chefões")}
                       </span>
                     </span>
                     <span className="shrink-0 text-base font-black tabular-nums text-[#ffc24d]">
@@ -6234,14 +6168,13 @@ export function App() {
           ) : (
             <p className="mt-3 rounded-2xl bg-black/28 px-4 py-3.5 text-center font-bold text-[#8fc7b8]">
               {rankMode === "daily"
-                ? "Ninguém jogou o desafio de hoje ainda. Seja o primeiro! 📅"
-                : `Nenhum recorde no ${(DIFFICULTIES[rankDifficulty] ?? DIFFICULTIES[0]!).name} ainda. Joga uma partida e inaugura esse ranking! 🏆`}
+                ? tr("Ninguém jogou o desafio de hoje ainda. Seja o primeiro! 📅")
+                : tf("Nenhum recorde no {0} ainda. Joga uma partida e inaugura esse ranking! 🏆", tr((DIFFICULTIES[rankDifficulty] ?? DIFFICULTIES[0]!).name))}
             </p>
           )}
           {rankMode !== "daily" && rankDifficulty === 0 && (
             <p className="mt-2 text-xs text-white/45">
-              Recordes de antes da separação por dificuldade ficaram nesta lista do Normal.
-            </p>
+              {tr("Recordes de antes da separação por dificuldade ficaram nesta lista do Normal.")}</p>
           )}
         </section>
 
@@ -6252,13 +6185,13 @@ export function App() {
         {menuTab === "progresso" && (
           <>
         <div className="mt-6 flex items-center gap-3">
-          <h2 className="text-xl font-black" style={{ color: "#2ee6a8" }}>📱 Seu progresso</h2>
+          <h2 className="text-xl font-black" style={{ color: "#2ee6a8" }}>{tr("📱 Seu progresso")}</h2>
           <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
         </div>
-        <p className="mt-1 text-sm font-bold text-white/60">Conta com usuário e senha, progresso salvo automaticamente em qualquer aparelho.</p>
+        <p className="mt-1 text-sm font-bold text-white/60">{tr("Conta com usuário e senha, progresso salvo automaticamente em qualquer aparelho.")}</p>
         <section
           className="mt-3 rounded-3xl border border-[#38c8ff]/40 bg-[linear-gradient(160deg,rgba(10,60,90,0.55),rgba(0,20,40,0.55))] p-5"
-          aria-label="Sua conta com usuário e senha"
+          aria-label={tr("Sua conta com usuário e senha")}
         >
           {authUser ? (
             <>
@@ -6274,48 +6207,37 @@ export function App() {
                     {authUser.username}
                   </p>
                   <p className="text-sm font-bold text-[#8fc7b8]">
-                    ✅ Logado — progresso salvo na sua conta
-                  </p>
+                    {tr("✅ Logado — progresso salvo na sua conta")}</p>
                 </div>
                 <button
                   type="button"
                   disabled={authBusy}
                   onClick={() => void submitLogout()}
-                  aria-label="Sair da conta neste aparelho"
+                  aria-label={tr("Sair da conta neste aparelho")}
                   className="rounded-full border border-white/30 px-4 py-2.5 text-sm font-black text-white/85 active:scale-95 disabled:opacity-40"
                 >
-                  {authBusy ? "Saindo…" : "Sair"}
+                  {authBusy ? tr("Saindo…") : tr("Sair")}
                 </button>
               </div>
               <p className="mt-3 text-[15px] leading-snug text-[#c8ece0]">
-                Moedas, essência, talentos, acessórios, skins, dificuldades
-                e recordes ficam salvos <strong>na conta</strong> enquanto
-                você joga. Em outro celular ou PC, é só{" "}
-                <strong>entrar com seu usuário e senha</strong> que o
-                progresso vem junto — sem código de sincronização.
-              </p>
+                {tr("Moedas, essência, talentos, acessórios, skins, dificuldades e recordes ficam salvos")}{" "}<strong>{tr("na conta")}</strong> {" "}{tr("enquanto você joga. Em outro celular ou PC, é só")}{" "}
+                <strong>{tr("entrar com seu usuário e senha")}</strong> {" "}{tr("que o progresso vem junto — sem código de sincronização.")}</p>
               {authUser.linkedCode ? (
                 <p className="mt-2.5 text-sm font-bold text-[#8fc7b8]">
-                  🔗 Código fixo {authUser.linkedCode} já vinculado a esta
-                  conta.
-                </p>
+                  {tr("🔗 Código fixo")}{" "}{authUser.linkedCode} {" "}{tr("já vinculado a esta conta.")}</p>
               ) : (
                 <div className="mt-4 border-t border-white/10 pt-4">
                   <h3 className="text-base font-black text-[#7ae0ff]">
-                    🔗 Já jogava com código fixo?
-                  </h3>
+                    {tr("🔗 Já jogava com código fixo?")}</h3>
                   <p className="mt-1 text-[15px] leading-snug text-[#c8ece0]">
-                    Vincula ele aqui uma vez: o progresso do código é
-                    juntado na sua conta (o melhor dos dois lados, nada
-                    apaga).
-                  </p>
+                    {tr("Vincula ele aqui uma vez: o progresso do código é juntado na sua conta (o melhor dos dois lados, nada apaga).")}</p>
                   <div className="mt-2.5 flex flex-wrap items-center gap-2">
                     <input
                       {...FIELDS.auth.linkCode}
                       value={authLinkCode}
                       onChange={(e) => setAuthLinkCode(e.target.value.toUpperCase())}
-                      placeholder="Seu código fixo (AMEBA-XXXX-XXXX)"
-                      aria-label="Código fixo para vincular à conta"
+                      placeholder={tr("Seu código fixo (AMEBA-XXXX-XXXX)")}
+                      aria-label={tr("Código fixo para vincular à conta")}
                       autoCapitalize="characters"
                       autoCorrect="off"
                       className="min-w-0 basis-full rounded-full border border-white/25 bg-black/40 px-4 py-2.5 font-bold tracking-widest text-white placeholder:text-white/35 sm:basis-auto sm:flex-1"
@@ -6324,10 +6246,10 @@ export function App() {
                       type="button"
                       disabled={authBusy || authLinkCode.trim().length < 6}
                       onClick={() => void submitLinkCode()}
-                      aria-label="Vincular meu código fixo à conta"
+                      aria-label={tr("Vincular meu código fixo à conta")}
                       className="rounded-full bg-[#38c8ff] px-5 py-2.5 text-sm font-black text-[#03253b] active:scale-95 disabled:opacity-40"
                     >
-                      {authBusy ? "Vinculando…" : "Vincular"}
+                      {authBusy ? tr("Vinculando…") : tr("Vincular")}
                     </button>
                   </div>
                 </div>
@@ -6336,18 +6258,13 @@ export function App() {
           ) : (
             <>
               <h3 className="text-lg font-black text-white">
-                👤 Sua conta no jogo
-              </h3>
+                {tr("👤 Sua conta no jogo")}</h3>
               <p className="mt-1 text-[15px] leading-snug text-[#c8ece0]">
-                Com <strong>usuário e senha</strong>, seu progresso fica
-                salvo na conta e te segue em qualquer aparelho — sem ficar
-                sincronizando código. Sem conta você continua jogando como
-                convidado, do mesmo jeito de sempre.
-              </p>
+                {tr("Com")}{" "}<strong>{tr("usuário e senha")}</strong>{tr(", seu progresso fica salvo na conta e te segue em qualquer aparelho — sem ficar sincronizando código. Sem conta você continua jogando como convidado, do mesmo jeito de sempre.")}</p>
               <div
                 className="mt-3 grid grid-cols-2 gap-1 rounded-full border border-white/15 bg-black/40 p-1"
                 role="tablist"
-                aria-label="Entrar ou criar conta"
+                aria-label={tr("Entrar ou criar conta")}
               >
                 <button
                   type="button"
@@ -6363,8 +6280,7 @@ export function App() {
                       : "rounded-full px-4 py-2.5 text-sm font-black text-white/70 active:scale-95"
                   }
                 >
-                  Entrar
-                </button>
+                  {tr("Entrar")}</button>
                 <button
                   type="button"
                   role="tab"
@@ -6379,8 +6295,7 @@ export function App() {
                       : "rounded-full px-4 py-2.5 text-sm font-black text-white/70 active:scale-95"
                   }
                 >
-                  Criar conta
-                </button>
+                  {tr("Criar conta")}</button>
               </div>
               <form
                 className="mt-3 flex flex-col gap-2.5"
@@ -6390,76 +6305,69 @@ export function App() {
                 }}
               >
                 <label className="text-sm font-bold text-[#8fc7b8]" htmlFor="auth-username">
-                  Nome de usuário
-                </label>
+                  {tr("Nome de usuário")}</label>
                 <input
                   {...FIELDS.auth.username}
                   id="auth-username"
                   value={authUsername}
                   onChange={(e) => setAuthUsername(e.target.value)}
-                  placeholder="Ex.: JulioAmeba"
-                  aria-label="Nome de usuário"
+                  placeholder={tr("Ex.: JulioAmeba")}
+                  aria-label={tr("Nome de usuário")}
                   autoComplete="username"
                   autoCapitalize="none"
                   autoCorrect="off"
                   className="w-full rounded-2xl border border-[#38c8ff]/40 bg-black/40 px-4 py-3 text-base font-bold text-white placeholder:text-white/35 focus:border-[#38c8ff] focus:outline-none"
                 />
                 <label className="text-sm font-bold text-[#8fc7b8]" htmlFor="auth-password">
-                  Senha
-                </label>
+                  {tr("Senha")}</label>
                 <input
                   {...FIELDS.auth.password}
                   id="auth-password"
                   type="password"
                   value={authPassword}
                   onChange={(e) => setAuthPassword(e.target.value)}
-                  placeholder="Sua senha (mínimo 6 caracteres)"
-                  aria-label="Senha"
+                  placeholder={tr("Sua senha (mínimo 6 caracteres)")}
+                  aria-label={tr("Senha")}
                   autoComplete={authMode === "criar" ? "new-password" : "current-password"}
                   className="w-full rounded-2xl border border-[#38c8ff]/40 bg-black/40 px-4 py-3 text-base font-bold text-white placeholder:text-white/35 focus:border-[#38c8ff] focus:outline-none"
                 />
                 {authMode === "criar" && (
                   <>
                     <label className="text-sm font-bold text-[#8fc7b8]" htmlFor="auth-password2">
-                      Repete a senha
-                    </label>
+                      {tr("Repete a senha")}</label>
                     <input
                       {...FIELDS.auth.password}
                       id="auth-password2"
                       type="password"
                       value={authPassword2}
                       onChange={(e) => setAuthPassword2(e.target.value)}
-                      placeholder="A mesma senha de novo"
-                      aria-label="Repete a senha"
+                      placeholder={tr("A mesma senha de novo")}
+                      aria-label={tr("Repete a senha")}
                       autoComplete="new-password"
                       className="w-full rounded-2xl border border-[#38c8ff]/40 bg-black/40 px-4 py-3 text-base font-bold text-white placeholder:text-white/35 focus:border-[#38c8ff] focus:outline-none"
                     />
                     <label className="text-sm font-bold text-[#8fc7b8]" htmlFor="auth-link-code">
-                      Já jogava com código fixo? (opcional)
-                    </label>
+                      {tr("Já jogava com código fixo? (opcional)")}</label>
                     <input
                       {...FIELDS.auth.linkCode}
                       id="auth-link-code"
                       value={authLinkCode}
                       onChange={(e) => setAuthLinkCode(e.target.value.toUpperCase())}
-                      placeholder="AMEBA-XXXX-XXXX — traz seu progresso pra conta"
-                      aria-label="Código fixo para trazer o progresso para a conta nova"
+                      placeholder={tr("AMEBA-XXXX-XXXX — traz seu progresso pra conta")}
+                      aria-label={tr("Código fixo para trazer o progresso para a conta nova")}
                       autoCapitalize="characters"
                       autoCorrect="off"
                       className="w-full rounded-2xl border border-white/25 bg-black/40 px-4 py-3 font-bold tracking-widest text-white placeholder:text-white/35 focus:border-[#38c8ff] focus:outline-none"
                     />
                     <p className="text-sm leading-snug font-bold text-[#ffe9b3]">
-                      ⚠️ Não pedimos e-mail, então{" "}
-                      <strong>não tem como recuperar a senha</strong> se você
-                      esquecer. Guarda ela bem, tá? O progresso que você já
-                      tem neste aparelho entra na conta nova automaticamente.
-                    </p>
+                      {tr("⚠️ Não pedimos e-mail, então")}{" "}
+                      <strong>{tr("não tem como recuperar a senha")}</strong> {" "}{tr("se você esquecer. Guarda ela bem, tá? O progresso que você já tem neste aparelho entra na conta nova automaticamente.")}</p>
                   </>
                 )}
                 <button
                   type="submit"
                   disabled={authBusy}
-                  aria-label={authMode === "criar" ? "Criar minha conta" : "Entrar na minha conta"}
+                  aria-label={authMode === "criar" ? tr("Criar minha conta") : tr("Entrar na minha conta")}
                   className={
                     authMode === "criar"
                       ? "mt-1 w-full rounded-full bg-[linear-gradient(92deg,#12d98a,#2ee6a8)] px-5 py-3.5 text-base font-black text-[#03251b] shadow-[0_10px_30px_rgba(46,230,168,0.35)] active:scale-95 disabled:opacity-40"
@@ -6468,57 +6376,46 @@ export function App() {
                 >
                   {authBusy
                     ? authMode === "criar"
-                      ? "Criando…"
-                      : "Entrando…"
+                      ? tr("Criando…")
+                      : tr("Entrando…")
                     : authMode === "criar"
-                      ? "🎉 Criar conta e salvar meu progresso"
-                      : "🔑 Entrar"}
+                      ? tr("🎉 Criar conta e salvar meu progresso")
+                      : tr("🔑 Entrar")}
                 </button>
               </form>
             </>
           )}
           {authMsg && (
             <p className="mt-3 text-sm font-bold text-[#ffe9b3]" aria-live="polite">
-              {authMsg}
+              {tr(authMsg)}
             </p>
           )}
           {authStorage !== "postgres" ? (
             <p className="mt-3 rounded-2xl bg-[#5c3a12]/60 px-4 py-2.5 text-sm font-bold text-[#ffd9a0]">
-              ⚠️ O banco na nuvem ainda não está ligado neste servidor
-              (falta a DATABASE_URL no Render): por enquanto conta e
-              progresso ficam no arquivo do servidor e podem resetar num
-              redeploy.
-            </p>
+              {tr("⚠️ O banco na nuvem ainda não está ligado neste servidor (falta a DATABASE_URL no Render): por enquanto conta e progresso ficam no arquivo do servidor e podem resetar num redeploy.")}</p>
           ) : !authDbReady ? (
             <p className="mt-3 rounded-2xl bg-[#5c3a12]/60 px-4 py-2.5 text-sm font-bold text-[#ffd9a0]">
-              ⏳ Conectando no banco na nuvem… se demorar, ele pode estar
-              acordando; o jogo segue normal.
-            </p>
+              {tr("⏳ Conectando no banco na nuvem… se demorar, ele pode estar acordando; o jogo segue normal.")}</p>
           ) : null}
         </section>
-        <section className="mt-3 rounded-3xl border border-[#2ee6a8]/35 bg-black/28 p-5" aria-label="Código fixo e sincronização">
+        <section className="mt-3 rounded-3xl border border-[#2ee6a8]/35 bg-black/28 p-5" aria-label={tr("Código fixo e sincronização")}>
           {progress.data?.signedIn ? (
             <>
               <p className="text-[15px] leading-snug text-[#c8ece0]">
-                ✅ <strong>Você está na sua conta.</strong> Moedas, essência,
-                talentos, acessórios, skins e dificuldades liberadas ficam
-                salvos automaticamente enquanto você joga — não precisa
-                fazer nada.
-              </p>
+                ✅ <strong>{tr("Você está na sua conta.")}</strong> {" "}{tr("Moedas, essência, talentos, acessórios, skins e dificuldades liberadas ficam salvos automaticamente enquanto você joga — não precisa fazer nada.")}</p>
               <p className="mt-3 text-sm font-bold text-white/60">
-                Seu código fixo de acesso (ele nunca muda):
-              </p>
+                {tr("Seu código fixo de acesso (ele nunca muda):")}</p>
               <div className="mt-1.5 flex flex-wrap items-center gap-2">
                 <span
                   className="select-text rounded-2xl bg-black/45 px-4 py-3 font-mono text-lg font-black tracking-widest text-[#2ee6a8]"
-                  aria-label={`Seu código fixo de acesso: ${(progress.data?.code ?? "").split("").join(" ")}`}
+                  aria-label={tf("Seu código fixo de acesso: {0}", (progress.data?.code ?? "").split("").join(" "))}
                 >
-                  {progress.data?.code ?? "Gerando…"}
+                  {progress.data?.code ?? tr("Gerando…")}
                 </span>
                 <button
                   type="button"
                   className="rounded-full bg-[#2ee6a8] px-4 py-2.5 text-sm font-black text-[#03251b] active:scale-95 disabled:opacity-40"
-                  aria-label="Copiar meu código fixo de acesso"
+                  aria-label={tr("Copiar meu código fixo de acesso")}
                   disabled={!progress.data?.code}
                   onClick={() => {
                     const code = progress.data?.code;
@@ -6536,13 +6433,13 @@ export function App() {
                     }
                   }}
                 >
-                  {accessCopied ? "Copiado! ✓" : "📋 Copiar"}
+                  {accessCopied ? tr("Copiado! ✓") : tr("📋 Copiar")}
                 </button>
                 {clientId.startsWith("acct:") && (
                   <button
                     type="button"
                     className="rounded-full border border-white/30 px-4 py-2.5 text-sm font-black text-white/80 active:scale-95"
-                    aria-label="Sair da conta neste aparelho"
+                    aria-label={tr("Sair da conta neste aparelho")}
                     onClick={() => {
                       prefsHydratedRef.current = false;
                       prefsDirtyRef.current.clear();
@@ -6557,29 +6454,20 @@ export function App() {
                       queryClient.invalidateQueries({ queryKey: ["records"] });
                     }}
                   >
-                    Sair
-                  </button>
+                    {tr("Sair")}</button>
                 )}
               </div>
               <p className="mt-2.5 text-[15px] leading-snug text-[#c8ece0]">
-                No <strong>navegador</strong> ou em outro aparelho, abre a aba{" "}
-                <strong>Progresso</strong> e <strong>entra com esse mesmo
-                código</strong>: você cai na sua conta e o progresso que
-                já estava salvo lá volta na hora. Guarda ele só pra você, tá? Quem tem o
-                código entra na sua conta.
-              </p>
+                {tr("No")}{" "}<strong>{tr("navegador")}</strong> {" "}{tr("ou em outro aparelho, abre a aba")}{" "}
+                <strong>{tr("Progresso")}</strong> {" "}{tr("e")}{" "}<strong>{tr("entra com esse mesmo código")}</strong>{tr(": você cai na sua conta e o progresso que já estava salvo lá volta na hora. Guarda ele só pra você, tá? Quem tem o código entra na sua conta.")}</p>
             </>
           ) : (
             <p className="text-[15px] leading-snug text-[#c8ece0]">
-              Você está jogando <strong>sem conta</strong> neste aparelho.
-              Já tem seu código fixo? Entra com ele aqui embaixo e seu
-              progresso salvo volta na hora. Ainda não tem? O código desta
-              sessão é{" "}
+              {tr("Você está jogando")}{" "}<strong>{tr("sem conta")}</strong> {" "}{tr("neste aparelho. Já tem seu código fixo? Entra com ele aqui embaixo e seu progresso salvo volta na hora. Ainda não tem? O código desta sessão é")}{" "}
               <strong className="select-text font-mono tracking-widest text-[#2ee6a8]">
                 {progress.data?.code ?? "…"}
               </strong>{" "}
-              — anota ele: é com ele que você entra da próxima vez.
-            </p>
+              {tr("— anota ele: é com ele que você entra da próxima vez.")}</p>
           )}
 
           {!authUser && (
@@ -6588,8 +6476,8 @@ export function App() {
               {...FIELDS.loginWithCode.code}
               value={loginCode}
               onChange={(e) => setLoginCode(e.target.value.toUpperCase())}
-              placeholder="Seu código fixo (AMEBA-XXXX-XXXX)"
-              aria-label="Seu código fixo de acesso"
+              placeholder={tr("Seu código fixo (AMEBA-XXXX-XXXX)")}
+              aria-label={tr("Seu código fixo de acesso")}
               autoCapitalize="characters"
               autoCorrect="off"
               className="min-w-0 basis-full rounded-full border border-white/25 bg-black/40 px-4 py-2.5 font-bold tracking-widest text-white placeholder:text-white/35 sm:basis-auto sm:flex-1"
@@ -6598,43 +6486,34 @@ export function App() {
               type="button"
               disabled={loginWithCode.isPending || loginCode.trim().length < 6}
               className="rounded-full bg-[#2ee6a8] px-5 py-2.5 text-sm font-black text-[#03251b] active:scale-95 disabled:opacity-40"
-              aria-label="Entrar com meu código fixo"
+              aria-label={tr("Entrar com meu código fixo")}
               onClick={() => {
                 setLoginMsg("");
                 loginWithCode.mutate({ clientId, code: loginCode.trim() });
               }}
             >
-              {loginWithCode.isPending ? "Entrando…" : "🔑 Entrar"}
+              {loginWithCode.isPending ? tr("Entrando…") : tr("🔑 Entrar")}
             </button>
           </div>
           )}
-          {loginMsg && <p className="mt-2.5 text-sm font-bold text-[#ffe9b3]">{loginMsg}</p>}
+          {loginMsg && <p className="mt-2.5 text-sm font-bold text-[#ffe9b3]">{tr(loginMsg)}</p>}
 
           <div className="mt-5 border-t border-white/10 pt-4">
-            <h3 className="text-base font-black text-[#ffc24d]">🔄 Trocou de lugar? Sincroniza</h3>
+            <h3 className="text-base font-black text-[#ffc24d]">{tr("🔄 Trocou de lugar? Sincroniza")}</h3>
             <p className="mt-1.5 text-[15px] leading-snug text-[#c8ece0]">
-              Sendo bem direto: <strong>aqui</strong>, com conta de
-              usuário e senha, seu progresso mora no{" "}
-              <strong>banco na nuvem</strong> e te segue em qualquer
-              aparelho sozinho — código nenhum pra sincronizar. Já o jogo
-              no <strong>Muse</strong> guarda o progresso em outro lugar
-              e não conversa com este banco, então entre lá e aqui ele não
-              se sincroniza sozinho. Só quando você{" "}
-              <strong>trocar entre o Muse e aqui</strong> e quiser trazer
-              o que ganhou lá, usa o{" "}
-              <strong>código de sincronização</strong> comprido: copia lá,
-              cola aqui embaixo (ou o contrário). Ele junta o melhor dos
-              dois lados, nunca apaga nada
-              {authUser
-                ? " — e colando aqui logado, cai direto na sua conta."
-                : ", e seu código fixo continua o mesmo."}
+              {tr("Sendo bem direto:")}{" "}<strong>{tr("aqui")}</strong>{tr(", com conta de usuário e senha, seu progresso mora no")}{" "}
+              <strong>{tr("banco na nuvem")}</strong> {" "}{tr("e te segue em qualquer aparelho sozinho — código nenhum pra sincronizar. Já o jogo no")}{" "}<strong>{tr("Muse")}</strong> {" "}{tr("guarda o progresso em outro lugar e não conversa com este banco, então entre lá e aqui ele não se sincroniza sozinho. Só quando você")}{" "}
+              <strong>{tr("trocar entre o Muse e aqui")}</strong> {" "}{tr("e quiser trazer o que ganhou lá, usa o")}{" "}
+              <strong>{tr("código de sincronização")}</strong> {" "}{tr("comprido: copia lá, cola aqui embaixo (ou o contrário). Ele junta o melhor dos dois lados, nunca apaga nada")}{authUser
+                ? tr(" — e colando aqui logado, cai direto na sua conta.")
+                : tr(", e seu código fixo continua o mesmo.")}
             </p>
             <div className="mt-3">
               <div
                 ref={saveCodeRef}
                 role="textbox"
                 aria-readonly="true"
-                aria-label="Seu código de sincronização"
+                aria-label={tr("Seu código de sincronização")}
                 tabIndex={0}
                 onClick={() => {
                   const el = saveCodeRef.current;
@@ -6648,12 +6527,12 @@ export function App() {
                 }}
                 className="max-h-28 w-full select-text overflow-y-auto break-all rounded-2xl bg-black/45 px-4 py-3 font-mono text-xs font-bold leading-relaxed tracking-wider text-[#ffc24d]"
               >
-                {progress.data?.saveCode ?? "Gerando seu código…"}
+                {progress.data?.saveCode ?? tr("Gerando seu código…")}
               </div>
               <button
                 type="button"
                 className="mt-2 rounded-full border-2 border-[#ffc24d] px-4 py-2.5 text-sm font-black text-[#ffc24d] active:scale-95 disabled:opacity-40"
-                aria-label="Copiar meu código de sincronização"
+                aria-label={tr("Copiar meu código de sincronização")}
                 disabled={!progress.data?.saveCode}
                 onClick={() => {
                   const code = progress.data?.saveCode;
@@ -6690,7 +6569,7 @@ export function App() {
                   }
                 }}
               >
-                {codeCopied ? "Copiado! ✓" : "📋 Copiar código de sincronização"}
+                {codeCopied ? tr("Copiado! ✓") : tr("📋 Copiar código de sincronização")}
               </button>
             </div>
             <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -6698,8 +6577,8 @@ export function App() {
                 {...FIELDS.claimProgress.code}
                 value={claimCode}
                 onChange={(e) => setClaimCode(e.target.value.toUpperCase())}
-                placeholder="Cola o código de sincronização aqui (AMEBA2-…)"
-                aria-label="Código de sincronização do outro lugar"
+                placeholder={tr("Cola o código de sincronização aqui (AMEBA2-…)")}
+                aria-label={tr("Código de sincronização do outro lugar")}
                 autoCapitalize="characters"
                 autoCorrect="off"
                 className="min-w-0 basis-full rounded-full border border-white/25 bg-black/40 px-4 py-2.5 font-bold tracking-widest text-white placeholder:text-white/35 sm:basis-auto sm:flex-1"
@@ -6708,16 +6587,16 @@ export function App() {
                 type="button"
                 disabled={claimProgress.isPending || claimCode.trim().length < 6}
                 className="rounded-full border-2 border-[#ffc24d] px-4 py-2.5 text-sm font-black text-[#ffc24d] active:scale-95 disabled:opacity-40"
-                aria-label="Sincronizar meu progresso deste código"
+                aria-label={tr("Sincronizar meu progresso deste código")}
                 onClick={() => {
                   setClaimMsg("");
                   claimProgress.mutate({ clientId, code: claimCode.trim() });
                 }}
               >
-                {claimProgress.isPending ? "Sincronizando…" : "Sincronizar"}
+                {claimProgress.isPending ? tr("Sincronizando…") : tr("Sincronizar")}
               </button>
             </div>
-            {claimMsg && <p className="mt-2.5 text-sm font-bold text-[#ffe9b3]">{claimMsg}</p>}
+            {claimMsg && <p className="mt-2.5 text-sm font-bold text-[#ffe9b3]">{tr(claimMsg)}</p>}
           </div>
         </section>
 
@@ -6728,38 +6607,38 @@ export function App() {
         {menuTab === "ajuda" && (
           <>
         <div className="mt-6 flex items-center gap-3">
-          <h2 className="text-xl font-black" style={{ color: "#e6fff5" }}>❓ Como jogar</h2>
+          <h2 className="text-xl font-black" style={{ color: "#e6fff5" }}>{tr("❓ Como jogar")}</h2>
           <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
         </div>
-        <p className="mt-1 text-sm font-bold text-white/60">O manual da placa, rapidinho.</p>
-        <section className="mt-3 rounded-3xl bg-black/28 p-5" aria-label="Como jogar">
+        <p className="mt-1 text-sm font-bold text-white/60">{tr("O manual da placa, rapidinho.")}</p>
+        <section className="mt-3 rounded-3xl bg-black/28 p-5" aria-label={tr("Como jogar")}>
           <ul className="space-y-2 text-[15px] leading-snug text-[#c8ece0]">
-            <li>🕹️ <strong>Arraste o dedo</strong> para nadar. No computador: WASD ou setas.</li>
-            <li>💨 O botão de <strong>impulso</strong> te tira de encrenca (espaço no teclado).</li>
-            <li>⏸️ A tela de jogo fica limpa: seus <strong>poderes e passivas</strong> moram no <strong>pause</strong> (botão ⏸️, ou Esc/P no teclado). Lá você vê seus <strong>status</strong> — vida, dano, velocidade, crítico… — e o <strong>ícone de cada poder e passiva</strong> da build; toca num ícone pra ver o que ele faz e em que nível está — e dá até pra <strong>vender nível de passiva</strong> ali, recuperando metade das moedas pra remontar a build.</li>
-            <li>🧬 Absorva o <strong className="text-[#ffc24d]">DNA dourado</strong> e escolha evoluções: são <strong>{MUTATIONS.length} mutações</strong> — amebinhas orbitando, braço musculoso (um braço, depois dois, depois fortão com raios!), aura de fogo, gelo que congela, vento que empurra, olho laser, bumerangue, ovos explosivos, chuva de meteoros, nuvem de tempestade, flor com borboletas… tudo aparece no seu corpo e <strong>cresce a cada nível</strong>. No <strong className="text-[#ffc24d]">nível máximo</strong> o poder ganha animação especial: raios, chamas, vento, pétalas, neve. E os poderes das últimas partidas descansam, pra cada partida ser diferente.</li>
-            <li>🌊 São <strong>20 hordas</strong> por dificuldade, cada uma mais forte, com bichos novos entrando conforme você avança: vírus, sanguessuga que drena, fantasma quase invisível, água-viva elétrica, caracol blindado (veneno e fogo derretem a casca), protetor que escuda os amigos, hidra que se divide, artilheiro que joga bombas, rotífero que te puxa e bacteriófago que teleporta. E cada dificuldade acima do Normal estreia <strong>2 bichos próprios</strong>: ouriço de sílica e lampreia relâmpago no Difícil, medusa do abismo e escaravelho blindado no Pesadelo, salamandra de lava e espectro faminto no Inferno, kraken microscópico e serafim corrompido no Apocalipse — e acima dele ainda tem <strong>Extinção</strong> e <strong>Fim da Evolução</strong>, onde a placa corrompe todo mundo: elites coroados bem mais frequentes e sua cura rende bem menos. Da horda 8 em diante aparecem <strong className="text-[#ffc24d]">elites coroados</strong>: valem uma fortuna. Tudo no <strong>📖 Compêndio</strong> do menu!</li>
-            <li>🎯 <strong>Nada de ficar rodando no centro:</strong> três bichos foram feitos pra quebrar esse ciclo — a <strong className="text-[#e8a8ff]">incubadora viva</strong> fica parada chocando filhotes (vá até ela matar a mãe, senão a placa enche), o <strong className="text-[#7ae0ff]">atirador fujão</strong> atira de longe e corre pros cantos da placa (persiga e encurrale: ele cansa) e o <strong className="text-[#ff9a3c]">pavio vivo</strong> corre atrás de você aceso e explode (mate antes ou saia do raio). No minimapa eles têm cor própria: roxo, ciano e laranja.</li>
-            <li>🧫 <strong>Eventos da placa:</strong> entre hordas aparecem decisões rápidas de risco/recompensa (nutriente arriscado, antibiótico, divisão celular…) — cada um escolhe a sua, dá pra pular. Nas hordas 12 e 16 vem a <strong>escolha de rumo</strong>, que muda o estilo da build. E da horda 8 os <strong>elites coroados ganham afixo</strong> visível: veloz, blindado, explosivo, regenerador, divisor ou atirador — pagam mais e quase sempre largam cura. Tudo detalhado na aba <strong>🧫 Guia da placa</strong> do compêndio.</li>
-            <li>🎲 <strong>Sem RNG sem piedade:</strong> nas evoluções você tem <strong>2 roletas grátis</strong> por run, até <strong>3 banimentos</strong> pra tirar poder indesejado da partida e <strong>épico+ garantido</strong> após 5 escolhas sem raridade alta (na lojinha, após 4 vitrines). Poder que você já pegou aparece mais pra upar — e absorver muito o mesmo bicho atrai a mutação dele.</li>
-            <li>🧬 <strong>Cepas, formatos e desafios:</strong> comece como Clássica, Tanque, Predadora, Enxame, Vampira ou a rara Primordial (🔮 Fragmentos); jogue <strong>run curta</strong> de 10 hordas quando o tempo apertar; ligue <strong>desafios opt-in</strong> (sem lojinha, chefão duplo, divisão geral, vidro) pra ganhar essência extra. Todo dia tem <strong>desafio diário</strong> com a mesma placa pra todo mundo, <strong>missões do dia</strong> pagando essência e 🔮 Fragmentos Primordiais (lojinha exclusiva na aba Loja: skin rotativa semanal, cepa rara, título de ranking, essência dobrada e cargas pra próxima run) e ranking do dia. No solo, o botão <strong>⏩</strong> acelera pra 1,5x/2x — e se fechar no meio, dá pra <strong>retomar a run</strong> da última lojinha.</li>
-            <li>⚙️ <strong>Tela clara no clímax:</strong> nas opções (menu ou pause) ajuste a <strong>opacidade dos efeitos</strong>, ligue/desligue os <strong>números de dano</strong> e o tamanho deles, ative <strong>reduzir flash</strong> e deixe a <strong>qualidade automática</strong> aliviar o aparelho se o FPS cair — sem mudar a dificuldade. Você e os perigos têm contorno pra não sumir no meio dos efeitos.</li>
-            <li>🩸 <strong>Roubo de vida e regeneração têm teto:</strong> presas vampíricas, vampirismo e regen ajudam a segurar a barra, mas não enchem ela sozinhos — e nas dificuldades altas a cura rende menos ainda. Sustento é apoio, não imortalidade: desviar continua sendo a melhor defesa.</li>
-            <li>👹 A cada 5 hordas, um <strong>chefão diferente</strong>: o Macrófago Gigante (5), o Leviatã Microscópico (10), a Matriarca dos Esporos (15) e o Devorador Primordial (20) — que enfurece quando está quase caindo. Venceu a 20? Você pode continuar nas <strong>hordas infinitas</strong> 21, 22, 23… até onde sua evolução aguentar.</li>
-            <li>🛍️ <strong>Poder e passiva são coisas separadas:</strong> subiu de nível com DNA, escolhe <strong>poder</strong> (o que cresce no corpo e bate). Terminou a horda, abre a <strong>lojinha</strong>: ela sorteia <strong>3 passivas</strong> de um catálogo de <strong>31</strong> (comum, raro, épico, lendário e até mítico) pra você comprar com as moedas coletadas — vida, dano, velocidade, armadura, ímã, crítico, vampirismo… Não curtiu as 3? <strong>🎲 Roleta!</strong> A primeira roleta de cada horda é <strong>grátis</strong>; as seguintes custam moedas e o preço sobe a cada roleta. Comprar uma passiva repõe o espaço com outra sorteada. Atenção: as 🪙 moedas da run só valem dentro da partida — o que sobrar não vira carteira.</li>
-            <li>💚 Machucou? Pegue as <strong className="text-[#3ce88a]">gotas verdes de cura</strong> que nascem no chão e caem dos bichos absorvidos — elas recuperam 10% da sua vida máxima na hora. A passiva <strong>Nascente Vital</strong> da lojinha faz gota cair com mais frequência dos bichos que você absorve.</li>
-            <li>💰 <strong>Moedas separadas!</strong> 🪙 Moeda da run (dos inimigos) compra passiva, roleta e poção só dentro da partida. 💰 Moeda da loja você ganha <strong>ao vencer cada horda</strong> — horda mais alta e dificuldade maior pagam mais (run cheia: 344 no Normal, 1.270 no Fim da Evolução) — e é ela que compra acessório na <strong>loja</strong>: óculos escuros, auréola, asinhas, coroa de diamante… e a categoria <strong className="text-[#ff4dd8]">mítica ★★★★★</strong>: asas de fênix flamejantes, anel neon futurista, coroa da tempestade com raios, auréola do eclipse, manto da galáxia e cristais eternos orbitando — tudo animado!</li>
-            <li>⭐ <strong>Raridade dos poderes:</strong> cada carta de evolução e passiva da lojinha mostra a raridade — <strong>comum ★, raro ★★, épico ★★★, lendário ★★★★ e mítico ★★★★★</strong>. Mais estrelas = poder mais forte e mais raro de aparecer. Se vier um mítico, pega sem pensar!</li>
-            <li>✨ <strong>Skins míticas</strong> têm efeito vivo: Fênix Primordial em chamas, Neon Futurista com anéis de luz, Tempestade Viva com raios, Cosmos Infinito, Aurora Celestial e Gelo &amp; Fogo Eterno. Liberam absorvendo chefões ao longo das partidas.</li>
-            <li>🗺️ Cada dificuldade tem <strong>4 mapas</strong> que alternam a cada partida — da Lagoa Azul ao Abismo Violeta.</li>
-            <li>🧭 O <strong>minimapa</strong> no canto mostra a placa inteira: 🔴 bichos (chefão piscando em rosa, elite com anel dourado, incubadora roxa, fujão ciano, pavio laranja pulsante), 🟡 comida/DNA, ✚ verde é vida, 🔵 parceiros e rivais — e você é o ponto verde com setinha.</li>
-            <li>🌐 <strong>Modo Aberto:</strong> uma placa pública gigante pra até <strong>30 amebas</strong>, sem hordas e sem fim. Comida spawna no chão o tempo todo (e de vez em quando tem floração de nutrientes!), mobs infinitos pra matar e coletar XP, e <strong>PvP</strong>: encostou, mordeu — quem está maior morde mais forte. Morreu, seu corpo vira comida e você renasce como bolinha. O <strong>ranking ao vivo</strong> mostra quem está mais fidado, e segurar o <strong>turbo</strong> acelera gastando seu tamanho. Bots completam a placa quando falta gente de verdade.</li>
-            <li>⚡ Algumas escolhas são <strong>habilidades ativas</strong> com botão próprio (até 4 por partida): cura, gosma, rugido, bolha, explosão celular, salto quântico que teleporta, fúria, vórtice que suga todo mundo, zero absoluto que congela tudo e chamada do enxame. No teclado: Q, E, R, F.</li>
-            <li>★ Combine poderes para ativar <strong className="text-[#ffc24d]">combos</strong>: espinhos + toxina, flagelo + garra, cauda + veneno, tentáculos + elétrico…</li>
-            <li>🏆 <strong>Feche a dificuldade</strong> vencendo as 20 hordas e o chefão final: libera a próxima dificuldade, skins novas e poderes bloqueados — com recompensa de DNA maior. Skins também destravam absorvendo chefões ao longo das partidas.</li>
-            <li>⚠ Cuidado: os bichos também têm habilidades. Se um <strong className="text-[#ff8a8a]">tremer com um !</strong>, ele vai investir ou explodir — desvie!</li>
-            <li>🌳 <strong>Árvore de talentos (permanente!):</strong> no fim de cada partida você ganha <strong className="text-[#e3ccff]">✨ Essência Primordial</strong> — hordas, absorvidos, chefões e vitória contam, e dificuldade maior multiplica. Gaste na árvore do menu: <strong>24 talentos em 4 ramos</strong> (Corpo, Predação, Mobilidade e Evolução), cada um fechando com um talento lendário tipo <strong>Segunda Chance</strong>, <strong>Matador de Chefões</strong> e <strong>Mente Primordial</strong>. Eles valem pra sempre, em toda partida — e as dificuldades acima do Normal foram feitas contando com eles, então invista antes de encarar as hordas finais do Pesadelo pra cima. Mudou de ideia? O reset devolve toda a essência.</li>
-            <li>👥 <strong>Com amigos é melhor:</strong> na aba <strong>Multijogador</strong> você hospeda um <strong>servidor público</strong> (aparece na lista pra qualquer jogador entrar) ou uma <strong>sala privada</strong> (só com o código, que você copia na sala e manda pros amigos) — até <strong>4 jogadores</strong>, cada um no seu celular ou computador, de qualquer lugar. Também dá pra entrar direto num servidor da <strong>lista de servidores abertos</strong> ou colar o código de um amigo. Se um cair, um parceiro revive ficando perto. O <strong>XP e o nível são compartilhados</strong>: todo DNA que qualquer um absorve vai pra barra do grupo, todo mundo sobe de nível junto e escolhe a evolução ao mesmo tempo (cada um monta a própria build). Quantidade de bichos, DNA e moedas se ajustam ao tamanho do grupo, e o <strong>ranking</strong> é separado por dificuldade (Normal, Pesadelo, Inferno…), cada uma com sua lista, solo ou em equipe.</li>
+            <li>🕹️ <strong>{tr("Arraste o dedo")}</strong> {" "}{tr("para nadar. No computador: WASD ou setas.")}</li>
+            <li>{tr("💨 O botão de")}{" "}<strong>{tr("impulso")}</strong> {" "}{tr("te tira de encrenca (espaço no teclado).")}</li>
+            <li>{tr("⏸️ A tela de jogo fica limpa: seus")}{" "}<strong>{tr("poderes e passivas")}</strong> {" "}{tr("moram no")}{" "}<strong>{tr("pause")}</strong> {" "}{tr("(botão ⏸️, ou Esc/P no teclado). Lá você vê seus")}{" "}<strong>{tr("status")}</strong> {" "}{tr("— vida, dano, velocidade, crítico… — e o")}{" "}<strong>{tr("ícone de cada poder e passiva")}</strong> {" "}{tr("da build; toca num ícone pra ver o que ele faz e em que nível está — e dá até pra")}{" "}<strong>{tr("vender nível de passiva")}</strong> {" "}{tr("ali, recuperando metade das moedas pra remontar a build.")}</li>
+            <li>{tr("🧬 Absorva o")}{" "}<strong className="text-[#ffc24d]">{tr("DNA dourado")}</strong> {" "}{tr("e escolha evoluções: são")}{" "}<strong>{MUTATIONS.length} {" "}{tr("mutações")}</strong> {" "}{tr("— amebinhas orbitando, braço musculoso (um braço, depois dois, depois fortão com raios!), aura de fogo, gelo que congela, vento que empurra, olho laser, bumerangue, ovos explosivos, chuva de meteoros, nuvem de tempestade, flor com borboletas… tudo aparece no seu corpo e")}{" "}<strong>{tr("cresce a cada nível")}</strong>{tr(". No")}{" "}<strong className="text-[#ffc24d]">{tr("nível máximo")}</strong> {" "}{tr("o poder ganha animação especial: raios, chamas, vento, pétalas, neve. E os poderes das últimas partidas descansam, pra cada partida ser diferente.")}</li>
+            <li>{tr("🌊 São")}{" "}<strong>{tr("20 hordas")}</strong> {" "}{tr("por dificuldade, cada uma mais forte, com bichos novos entrando conforme você avança: vírus, sanguessuga que drena, fantasma quase invisível, água-viva elétrica, caracol blindado (veneno e fogo derretem a casca), protetor que escuda os amigos, hidra que se divide, artilheiro que joga bombas, rotífero que te puxa e bacteriófago que teleporta. E cada dificuldade acima do Normal estreia")}{" "}<strong>{tr("2 bichos próprios")}</strong>{tr(": ouriço de sílica e lampreia relâmpago no Difícil, medusa do abismo e escaravelho blindado no Pesadelo, salamandra de lava e espectro faminto no Inferno, kraken microscópico e serafim corrompido no Apocalipse — e acima dele ainda tem")}{" "}<strong>{tr("Extinção")}</strong> {" "}{tr("e")}{" "}<strong>{tr("Fim da Evolução")}</strong>{tr(", onde a placa corrompe todo mundo: elites coroados bem mais frequentes e sua cura rende bem menos. Da horda 8 em diante aparecem")}{" "}<strong className="text-[#ffc24d]">{tr("elites coroados")}</strong>{tr(": valem uma fortuna. Tudo no")}{" "}<strong>{tr("📖 Compêndio")}</strong> {" "}{tr("do menu!")}</li>
+            <li>🎯 <strong>{tr("Nada de ficar rodando no centro:")}</strong> {" "}{tr("três bichos foram feitos pra quebrar esse ciclo — a")}{" "}<strong className="text-[#e8a8ff]">{tr("incubadora viva")}</strong> {" "}{tr("fica parada chocando filhotes (vá até ela matar a mãe, senão a placa enche), o")}{" "}<strong className="text-[#7ae0ff]">{tr("atirador fujão")}</strong> {" "}{tr("atira de longe e corre pros cantos da placa (persiga e encurrale: ele cansa) e o")}{" "}<strong className="text-[#ff9a3c]">{tr("pavio vivo")}</strong> {" "}{tr("corre atrás de você aceso e explode (mate antes ou saia do raio). No minimapa eles têm cor própria: roxo, ciano e laranja.")}</li>
+            <li>🧫 <strong>{tr("Eventos da placa:")}</strong> {" "}{tr("entre hordas aparecem decisões rápidas de risco/recompensa (nutriente arriscado, antibiótico, divisão celular…) — cada um escolhe a sua, dá pra pular. Nas hordas 12 e 16 vem a")}{" "}<strong>{tr("escolha de rumo")}</strong>{tr(", que muda o estilo da build. E da horda 8 os")}{" "}<strong>{tr("elites coroados ganham afixo")}</strong> {" "}{tr("visível: veloz, blindado, explosivo, regenerador, divisor ou atirador — pagam mais e quase sempre largam cura. Tudo detalhado na aba")}{" "}<strong>{tr("🧫 Guia da placa")}</strong> {" "}{tr("do compêndio.")}</li>
+            <li>🎲 <strong>{tr("Sem RNG sem piedade:")}</strong> {" "}{tr("nas evoluções você tem")}{" "}<strong>{tr("2 roletas grátis")}</strong> {" "}{tr("por run, até")}{" "}<strong>{tr("3 banimentos")}</strong> {" "}{tr("pra tirar poder indesejado da partida e")}{" "}<strong>{tr("épico+ garantido")}</strong> {" "}{tr("após 5 escolhas sem raridade alta (na lojinha, após 4 vitrines). Poder que você já pegou aparece mais pra upar — e absorver muito o mesmo bicho atrai a mutação dele.")}</li>
+            <li>🧬 <strong>{tr("Cepas, formatos e desafios:")}</strong> {" "}{tr("comece como Clássica, Tanque, Predadora, Enxame, Vampira ou a rara Primordial (🔮 Fragmentos); jogue")}{" "}<strong>{tr("run curta")}</strong> {" "}{tr("de 10 hordas quando o tempo apertar; ligue")}{" "}<strong>{tr("desafios opt-in")}</strong> {" "}{tr("(sem lojinha, chefão duplo, divisão geral, vidro) pra ganhar essência extra. Todo dia tem")}{" "}<strong>{tr("desafio diário")}</strong> {" "}{tr("com a mesma placa pra todo mundo,")}{" "}<strong>{tr("missões do dia")}</strong> {" "}{tr("pagando essência e 🔮 Fragmentos Primordiais (lojinha exclusiva na aba Loja: skin rotativa semanal, cepa rara, título de ranking, essência dobrada e cargas pra próxima run) e ranking do dia. No solo, o botão")}{" "}<strong>⏩</strong> {" "}{tr("acelera pra 1,5x/2x — e se fechar no meio, dá pra")}{" "}<strong>{tr("retomar a run")}</strong> {" "}{tr("da última lojinha.")}</li>
+            <li>⚙️ <strong>{tr("Tela clara no clímax:")}</strong> {" "}{tr("nas opções (menu ou pause) ajuste a")}{" "}<strong>{tr("opacidade dos efeitos")}</strong>{tr(", ligue/desligue os")}{" "}<strong>{tr("números de dano")}</strong> {" "}{tr("e o tamanho deles, ative")}{" "}<strong>{tr("reduzir flash")}</strong> {" "}{tr("e deixe a")}{" "}<strong>{tr("qualidade automática")}</strong> {" "}{tr("aliviar o aparelho se o FPS cair — sem mudar a dificuldade. Você e os perigos têm contorno pra não sumir no meio dos efeitos.")}</li>
+            <li>🩸 <strong>{tr("Roubo de vida e regeneração têm teto:")}</strong> {" "}{tr("presas vampíricas, vampirismo e regen ajudam a segurar a barra, mas não enchem ela sozinhos — e nas dificuldades altas a cura rende menos ainda. Sustento é apoio, não imortalidade: desviar continua sendo a melhor defesa.")}</li>
+            <li>{tr("👹 A cada 5 hordas, um")}{" "}<strong>{tr("chefão diferente")}</strong>{tr(": o Macrófago Gigante (5), o Leviatã Microscópico (10), a Matriarca dos Esporos (15) e o Devorador Primordial (20) — que enfurece quando está quase caindo. Venceu a 20? Você pode continuar nas")}{" "}<strong>{tr("hordas infinitas")}</strong> {" "}{tr("21, 22, 23… até onde sua evolução aguentar.")}</li>
+            <li>🛍️ <strong>{tr("Poder e passiva são coisas separadas:")}</strong> {" "}{tr("subiu de nível com DNA, escolhe")}{" "}<strong>{tr("poder")}</strong> {" "}{tr("(o que cresce no corpo e bate). Terminou a horda, abre a")}{" "}<strong>{tr("lojinha")}</strong>{tr(": ela sorteia")}{" "}<strong>{tr("3 passivas")}</strong> {" "}{tr("de um catálogo de")}{" "}<strong>31</strong> {" "}{tr("(comum, raro, épico, lendário e até mítico) pra você comprar com as moedas coletadas — vida, dano, velocidade, armadura, ímã, crítico, vampirismo… Não curtiu as 3?")}{" "}<strong>{tr("🎲 Roleta!")}</strong> {" "}{tr("A primeira roleta de cada horda é")}{" "}<strong>{tr("grátis")}</strong>{tr("; as seguintes custam moedas e o preço sobe a cada roleta. Comprar uma passiva repõe o espaço com outra sorteada. Atenção: as 🪙 moedas da run só valem dentro da partida — o que sobrar não vira carteira.")}</li>
+            <li>{tr("💚 Machucou? Pegue as")}{" "}<strong className="text-[#3ce88a]">{tr("gotas verdes de cura")}</strong> {" "}{tr("que nascem no chão e caem dos bichos absorvidos — elas recuperam 10% da sua vida máxima na hora. A passiva")}{" "}<strong>{tr("Nascente Vital")}</strong> {" "}{tr("da lojinha faz gota cair com mais frequência dos bichos que você absorve.")}</li>
+            <li>💰 <strong>{tr("Moedas separadas!")}</strong> {" "}{tr("🪙 Moeda da run (dos inimigos) compra passiva, roleta e poção só dentro da partida. 💰 Moeda da loja você ganha")}{" "}<strong>{tr("ao vencer cada horda")}</strong> {" "}{tr("— horda mais alta e dificuldade maior pagam mais (run cheia: 344 no Normal, 1.270 no Fim da Evolução) — e é ela que compra acessório na")}{" "}<strong>{tr("loja")}</strong>{tr(": óculos escuros, auréola, asinhas, coroa de diamante… e a categoria")}{" "}<strong className="text-[#ff4dd8]">{tr("mítica ★★★★★")}</strong>{tr(": asas de fênix flamejantes, anel neon futurista, coroa da tempestade com raios, auréola do eclipse, manto da galáxia e cristais eternos orbitando — tudo animado!")}</li>
+            <li>⭐ <strong>{tr("Raridade dos poderes:")}</strong> {" "}{tr("cada carta de evolução e passiva da lojinha mostra a raridade —")}{" "}<strong>{tr("comum ★, raro ★★, épico ★★★, lendário ★★★★ e mítico ★★★★★")}</strong>{tr(". Mais estrelas = poder mais forte e mais raro de aparecer. Se vier um mítico, pega sem pensar!")}</li>
+            <li>✨ <strong>{tr("Skins míticas")}</strong> {" "}{tr("têm efeito vivo: Fênix Primordial em chamas, Neon Futurista com anéis de luz, Tempestade Viva com raios, Cosmos Infinito, Aurora Celestial e Gelo & Fogo Eterno. Liberam absorvendo chefões ao longo das partidas.")}</li>
+            <li>{tr("🗺️ Cada dificuldade tem")}{" "}<strong>{tr("4 mapas")}</strong> {" "}{tr("que alternam a cada partida — da Lagoa Azul ao Abismo Violeta.")}</li>
+            <li>{tr("🧭 O")}{" "}<strong>{tr("minimapa")}</strong> {" "}{tr("no canto mostra a placa inteira: 🔴 bichos (chefão piscando em rosa, elite com anel dourado, incubadora roxa, fujão ciano, pavio laranja pulsante), 🟡 comida/DNA, ✚ verde é vida, 🔵 parceiros e rivais — e você é o ponto verde com setinha.")}</li>
+            <li>🌐 <strong>{tr("Modo Aberto:")}</strong> {" "}{tr("uma placa pública gigante pra até")}{" "}<strong>{tr("30 amebas")}</strong>{tr(", sem hordas e sem fim. Comida spawna no chão o tempo todo (e de vez em quando tem floração de nutrientes!), mobs infinitos pra matar e coletar XP, e")}{" "}<strong>{tr("PvP")}</strong>{tr(": encostou, mordeu — quem está maior morde mais forte. Morreu, seu corpo vira comida e você renasce como bolinha. O")}{" "}<strong>{tr("ranking ao vivo")}</strong> {" "}{tr("mostra quem está mais fidado, e segurar o")}{" "}<strong>{tr("turbo")}</strong> {" "}{tr("acelera gastando seu tamanho. Bots completam a placa quando falta gente de verdade.")}</li>
+            <li>{tr("⚡ Algumas escolhas são")}{" "}<strong>{tr("habilidades ativas")}</strong> {" "}{tr("com botão próprio (até 4 por partida): cura, gosma, rugido, bolha, explosão celular, salto quântico que teleporta, fúria, vórtice que suga todo mundo, zero absoluto que congela tudo e chamada do enxame. No teclado: Q, E, R, F.")}</li>
+            <li>{tr("★ Combine poderes para ativar")}{" "}<strong className="text-[#ffc24d]">{tr("combos")}</strong>{tr(": espinhos + toxina, flagelo + garra, cauda + veneno, tentáculos + elétrico…")}</li>
+            <li>🏆 <strong>{tr("Feche a dificuldade")}</strong> {" "}{tr("vencendo as 20 hordas e o chefão final: libera a próxima dificuldade, skins novas e poderes bloqueados — com recompensa de DNA maior. Skins também destravam absorvendo chefões ao longo das partidas.")}</li>
+            <li>{tr("⚠ Cuidado: os bichos também têm habilidades. Se um")}{" "}<strong className="text-[#ff8a8a]">{tr("tremer com um !")}</strong>{tr(", ele vai investir ou explodir — desvie!")}</li>
+            <li>🌳 <strong>{tr("Árvore de talentos (permanente!):")}</strong> {" "}{tr("no fim de cada partida você ganha")}{" "}<strong className="text-[#e3ccff]">{tr("✨ Essência Primordial")}</strong> {" "}{tr("— hordas, absorvidos, chefões e vitória contam, e dificuldade maior multiplica. Gaste na árvore do menu:")}{" "}<strong>{tr("24 talentos em 4 ramos")}</strong> {" "}{tr("(Corpo, Predação, Mobilidade e Evolução), cada um fechando com um talento lendário tipo")}{" "}<strong>{tr("Segunda Chance")}</strong>, <strong>{tr("Matador de Chefões")}</strong> {" "}{tr("e")}{" "}<strong>{tr("Mente Primordial")}</strong>{tr(". Eles valem pra sempre, em toda partida — e as dificuldades acima do Normal foram feitas contando com eles, então invista antes de encarar as hordas finais do Pesadelo pra cima. Mudou de ideia? O reset devolve toda a essência.")}</li>
+            <li>👥 <strong>{tr("Com amigos é melhor:")}</strong> {" "}{tr("na aba")}{" "}<strong>{tr("Multijogador")}</strong> {" "}{tr("você hospeda um")}{" "}<strong>{tr("servidor público")}</strong> {" "}{tr("(aparece na lista pra qualquer jogador entrar) ou uma")}{" "}<strong>{tr("sala privada")}</strong> {" "}{tr("(só com o código, que você copia na sala e manda pros amigos) — até")}{" "}<strong>{tr("4 jogadores")}</strong>{tr(", cada um no seu celular ou computador, de qualquer lugar. Também dá pra entrar direto num servidor da")}{" "}<strong>{tr("lista de servidores abertos")}</strong> {" "}{tr("ou colar o código de um amigo. Se um cair, um parceiro revive ficando perto. O")}{" "}<strong>{tr("XP e o nível são compartilhados")}</strong>{tr(": todo DNA que qualquer um absorve vai pra barra do grupo, todo mundo sobe de nível junto e escolhe a evolução ao mesmo tempo (cada um monta a própria build). Quantidade de bichos, DNA e moedas se ajustam ao tamanho do grupo, e o")}{" "}<strong>{tr("ranking")}</strong> {" "}{tr("é separado por dificuldade (Normal, Pesadelo, Inferno…), cada uma com sua lista, solo ou em equipe.")}</li>
           </ul>
         </section>
           </>

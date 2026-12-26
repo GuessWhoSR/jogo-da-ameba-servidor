@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { tr, useLang } from "./i18n";
 import { powerRarityDef, type PowerRarity } from "./game";
 
 // Rarity badge: name + stars, colored by tier. Used on evolution cards,
@@ -10,6 +11,7 @@ export function RarityBadge({
   rarity: PowerRarity;
   small?: boolean;
 }) {
+  useLang();
   const def = powerRarityDef(rarity);
   return (
     <span
@@ -24,7 +26,7 @@ export function RarityBadge({
       }}
     >
       <span aria-hidden="true">{"★".repeat(def.stars)}</span>
-      {def.name}
+      {tr(def.name)}
     </span>
   );
 }

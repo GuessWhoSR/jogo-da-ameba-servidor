@@ -5,6 +5,7 @@ import {
   ACTIVES, ARENA_R, ELITE_AFFIX_BY_ID, MAPS, MUTATIONS, SKINS, statsFor,
   type Enemy, type GameState, type Player,
 } from "./game";
+import { tr, tf } from "./i18n";
 
 // Opções de clareza/performance (menu Opções + pause): opacidade dos
 // efeitos, números de dano, reduzir flash e qualidade. O App empurra
@@ -4337,7 +4338,7 @@ export function drawMinimap(
   ctx.font = "700 9px ui-rounded, system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.fillStyle = "rgba(230,255,245,0.75)";
-  ctx.fillText("🔴 bicho · 🟡 comida · ✚ vida", cx, cy + size / 2 + 12);
+  ctx.fillText(tr("🔴 bicho · 🟡 comida · ✚ vida"), cx, cy + size / 2 + 12);
   ctx.restore();
 }
 
@@ -4990,7 +4991,7 @@ export function drawScene(
     ctx.font = "700 13px ui-rounded, system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillStyle = "rgba(2,20,26,0.55)";
-    const label = `${p.name} · Nv ${p.level}`;
+    const label = tf("{0} · Nv {1}", p.name, p.level);
     const tw = ctx.measureText(label).width;
     ctx.beginPath();
     ctx.roundRect(p.x - tw / 2 - 8, p.y - stats.radius - 34, tw + 16, 20, 10);
@@ -5014,7 +5015,7 @@ export function drawScene(
       ctx.font = "800 15px ui-rounded, system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.fillStyle = "#ffb3b3";
-      ctx.fillText("SOCORRO!", p.x, p.y + stats.radius + 34);
+      ctx.fillText(tr("SOCORRO!"), p.x, p.y + stats.radius + 34);
       ctx.restore();
     }
   }
@@ -5042,9 +5043,10 @@ export function drawScene(
     ctx.textAlign = "center";
     ctx.strokeStyle = "rgba(2,20,26,0.8)";
     ctx.lineWidth = 4;
-    ctx.strokeText(tx.text, tx.x, tx.y);
+    const shown = tr(tx.text);
+    ctx.strokeText(shown, tx.x, tx.y);
     ctx.fillStyle = tx.color;
-    ctx.fillText(tx.text, tx.x, tx.y);
+    ctx.fillText(shown, tx.x, tx.y);
     ctx.restore();
   }
 

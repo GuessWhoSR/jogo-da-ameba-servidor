@@ -8,6 +8,7 @@
 
 import { MAPS, MUTATIONS, type Enemy, type EnemyKind, type Input } from "./game";
 import { drawAmeba, drawEnemy, drawMinimap } from "./render";
+import { tr } from "./i18n";
 
 export const OPEN_R = 2600;
 export const OPEN_MAX_PLAYERS = 30;
@@ -1281,9 +1282,10 @@ export function drawArena(
     ctx.textAlign = "center";
     ctx.strokeStyle = "rgba(2,20,26,0.8)";
     ctx.lineWidth = 4;
-    ctx.strokeText(tx.text, tx.x, tx.y);
+    const shown = tr(tx.text);
+    ctx.strokeText(shown, tx.x, tx.y);
     ctx.fillStyle = tx.color;
-    ctx.fillText(tx.text, tx.x, tx.y);
+    ctx.fillText(shown, tx.x, tx.y);
     ctx.restore();
   }
   ctx.restore();
