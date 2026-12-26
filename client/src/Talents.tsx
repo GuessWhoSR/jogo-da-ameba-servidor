@@ -33,7 +33,7 @@ export function Talents({ essence, talents, msg, buying, onBuy, onReset, onClose
 
   return (
     <div
-      className="fixed inset-0 z-50 overflow-y-auto bg-[radial-gradient(ellipse_at_top,#2a1450_0%,#101a3d_45%,#04141c_100%)] text-[#e6fff5]"
+      className="lab fixed inset-0 z-50 overflow-y-auto text-[#e6fff5]"
       role="dialog"
       aria-label="Árvore de talentos permanentes"
     >

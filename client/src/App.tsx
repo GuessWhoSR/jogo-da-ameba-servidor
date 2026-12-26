@@ -1143,6 +1143,8 @@ export function App() {
   const saveCodeRef = useRef<HTMLDivElement>(null);
   const [showVictory, setShowVictory] = useState(false);
   const [shopFilter, setShopFilter] = useState<Rarity | "todos">("todos");
+  // Acessório em pré-visualização na câmara da loja (null = o equipado).
+  const [previewAccessory, setPreviewAccessory] = useState<string | null>(null);
   const [shopMsg, setShopMsg] = useState("");
   const [rankSort, setRankSort] = useState<"wave" | "seconds" | "kills" | "level" | "bosses">("wave");
   const [rankMode, setRankMode] = useState<"all" | "solo" | "coop" | "daily">("all");
@@ -4440,7 +4442,7 @@ export function App() {
       { fogo: 2, flor: 2, asas: 2 },
     ];
     return (
-      <div className="min-h-dvh bg-[radial-gradient(ellipse_at_top,#14505c_0%,#04141c_65%)] text-[#e6fff5]">
+      <div className="lab min-h-dvh text-[#e6fff5]">
         <SafeAreaTopScrim backgroundColor="#14505c" />
         <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center px-5 py-10 text-center">
           <div className="flex items-end justify-center gap-1">
@@ -4637,7 +4639,7 @@ export function App() {
   );
 
   return (
-    <div className="relative min-h-dvh overflow-x-clip bg-[#041e3d] text-[#e6fff5]">
+    <div className={`relative min-h-dvh overflow-x-clip bg-[#041e3d] text-[#e6fff5] ${menuTab !== null ? "lab" : ""}`}>
       <MenuBackdrop dim={menuTab !== null} />
       <SafeAreaTopScrim backgroundColor="transparent" />
       {menuTab === null && (
@@ -4750,6 +4752,10 @@ export function App() {
               <span className="menu-title text-xl font-black tracking-tight uppercase italic min-[900px]:text-2xl">
                 Jogo da <span className="menu-title-ameba">Ameba</span>
               </span>
+              <span className="inline-flex items-center gap-1.5 border border-[#ff2d2d]/60 bg-black/60 px-2.5 py-1 text-[10px] font-black tracking-[0.2em] text-[#ffb3b3] uppercase">
+                <span className="lab-alert-dot inline-block h-1.5 w-1.5 rounded-full bg-[#ff2d2d]" aria-hidden="true" />
+                ☣ Setor de contenção
+              </span>
             </div>
             <div className="mt-4">{menuChips}</div>
           </>
@@ -4759,7 +4765,7 @@ export function App() {
           className={
             menuTab === null
               ? "hidden"
-              : "mt-4 rounded-[28px] border border-white/15 bg-[#041e33]/75 px-4 pt-1 pb-7 shadow-[0_24px_60px_rgba(0,6,20,0.55)] backdrop-blur-md min-[900px]:px-7"
+              : "lab-panel mt-4 rounded-[28px] px-4 pt-3 pb-7 min-[900px]:px-7"
           }
         >
         {menuTab === "jogar" && (
@@ -4825,6 +4831,9 @@ export function App() {
               >
                 <span className="flex items-center gap-1.5 font-black" style={{ color: d.color }}>
                   {locked ? "🔒 " : cleared > i ? "🏆 " : ""}{d.name}
+                </span>
+                <span className="mt-0.5 block text-[10px] font-black tracking-[0.18em] text-[#ffb3b3] uppercase">
+                  ☣ Nível de ameaça {i + 1}/{DIFFICULTIES.length}
                 </span>
                 <span className="mt-0.5 block text-xs leading-snug text-white/75">
                   {locked
@@ -5417,6 +5426,26 @@ export function App() {
           As <span className="font-black text-[#ff4dd8]">míticas ★★★★★</span> têm efeito vivo:
           chamas, raios, anéis neon e luz se mexendo. Absorva chefões pra liberar!
         </p>
+        <div className="lab-hero mt-3 rounded-[1.75rem] px-4 pt-7 pb-4 text-center" aria-label={`Pré-visualização da skin ${(SKINS[selSkin] ?? selSkinDef).name}`}>
+          <p className="relative z-[2] flex items-center justify-center gap-2 text-[11px] font-black tracking-[0.22em] text-[#ffb3b3] uppercase">
+            <span className="lab-alert-dot inline-block h-2 w-2 rounded-full bg-[#ff2d2d]" aria-hidden="true" />
+            ☣ Câmara de contenção · espécime selecionado
+          </p>
+          <div className="relative z-[2] flex justify-center">
+            <AmebaPreview muts={{ garra: 1, olho: 1 }} colorIdx={selSkin} size={196} accessory={equippedAccessory} />
+          </div>
+          <p className="relative z-[2] text-2xl font-black tracking-wide uppercase italic" style={{ color: (SKINS[selSkin] ?? selSkinDef).body }}>
+            {(SKINS[selSkin] ?? selSkinDef).name}
+          </p>
+          <p className="relative z-[2] mt-0.5 text-sm font-bold text-white/70">
+            {(SKINS[selSkin] ?? selSkinDef).mythic
+              ? "★★★★★ Mítica, com efeito vivo na placa"
+              : "É assim que sua ameba entra na placa"}
+            {equippedAccessory
+              ? ` · vestindo ${ACCESSORIES.find((a) => a.id === equippedAccessory)?.name ?? ""}`
+              : ""}
+          </p>
+        </div>
         <div className="mt-2 grid grid-cols-4 gap-2" role="radiogroup" aria-label="Skin da ameba">
           {SKINS.map((sk, i) => {
             const locked = !skinUnlocked(sk, cleared, bossesTotal);
@@ -5500,6 +5529,45 @@ export function App() {
             <strong className="text-[#ff4dd8]">mítico ★★★★★</strong>, com asas de fênix
             flamejantes, anel neon futurista e cristais orbitando. É só estilo, sem mudar a força.
           </p>
+          {(() => {
+            const previewId = previewAccessory ?? equippedAccessory;
+            const previewItem = ACCESSORIES.find((a) => a.id === previewId) ?? null;
+            const previewRarity = previewItem
+              ? (RARITIES.find((r) => r.id === previewItem.rarity) ?? RARITIES[0]!)
+              : null;
+            return (
+              <div id="loja-provador" className="lab-hero mt-3 scroll-mt-4 rounded-[1.75rem] px-4 pt-7 pb-4 text-center" aria-label={previewItem ? `Pré-visualização de ${previewItem.name} no seu boneco` : "Pré-visualização do seu boneco"}>
+                <p className="relative z-[2] flex items-center justify-center gap-2 text-[11px] font-black tracking-[0.22em] text-[#ffb3b3] uppercase">
+                  <span className="lab-alert-dot inline-block h-2 w-2 rounded-full bg-[#ff2d2d]" aria-hidden="true" />
+                  ☣ Câmara de contenção · provador
+                </p>
+                <div className="relative z-[2] flex justify-center">
+                  <AmebaPreview muts={{}} colorIdx={selSkin} size={196} accessory={previewId} />
+                </div>
+                {previewItem && previewRarity ? (
+                  <>
+                    <p className="relative z-[2] text-2xl font-black tracking-wide uppercase italic" style={{ color: previewRarity.color }}>
+                      {previewItem.name}
+                    </p>
+                    <p className="relative z-[2] mt-0.5 text-sm font-bold text-white/70">
+                      {"★".repeat(RARITIES.findIndex((r) => r.id === previewItem.rarity) + 1)} {previewRarity.name}
+                      {" · "}
+                      {equippedAccessory === previewItem.id
+                        ? "vestindo agora"
+                        : ownedAccessories.includes(previewItem.id)
+                          ? "já é seu, é só vestir na grade"
+                          : `🪙 ${previewItem.price} moedas`}
+                      {" · "}{previewItem.tagline}
+                    </p>
+                  </>
+                ) : (
+                  <p className="relative z-[2] text-sm font-bold text-white/70">
+                    Toque em “Pré-visualizar” num acessório pra ver ele no seu boneco antes de comprar.
+                  </p>
+                )}
+              </div>
+            );
+          })()}
           <div className="mt-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Filtrar por raridade">
             {[{ id: "todos" as const, name: "Todos", color: "#e6fff5" }, ...RARITIES].map((r) => {
               const selected = shopFilter === r.id;
@@ -5583,6 +5651,15 @@ export function App() {
                       faltam 🪙 {a.price - coins}
                     </div>
                   )}
+                  <button
+                    type="button"
+                    aria-label={`Pré-visualizar ${a.name} no seu boneco`}
+                    aria-pressed={(previewAccessory ?? equippedAccessory) === a.id}
+                    onClick={() => { setPreviewAccessory(a.id); document.getElementById("loja-provador")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
+                    className="mt-2 w-full rounded-full border border-white/35 px-2 py-1.5 text-[12px] font-black text-white/85 transition active:scale-95"
+                  >
+                    👁 Pré-visualizar
+                  </button>
                   {equipped ? (
                     <button
                       type="button"

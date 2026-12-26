@@ -196,13 +196,13 @@ export function Compendium({
 
   return (
     <div
-      className="fixed inset-0 z-50 overflow-y-auto bg-[radial-gradient(ellipse_at_top,#14505c_0%,#082631_45%,#04141c_100%)] text-[#e6fff5]"
+      className="lab fixed inset-0 z-50 overflow-y-auto text-[#e6fff5]"
       role="dialog"
       aria-modal="true"
       aria-label="Compêndio da placa: poderes, combos, bestiário e chefões"
     >
       <div className="mx-auto w-full max-w-2xl px-4 pt-safe pb-safe">
-        <div className="sticky top-0 z-10 -mx-4 bg-[#082631]/95 px-4 pt-4 pb-3 backdrop-blur">
+        <div className="sticky top-0 z-10 -mx-4 bg-[#070b0e]/95 px-4 pt-4 pb-3 backdrop-blur">
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="text-2xl font-black">
@@ -592,12 +592,12 @@ export function Compendium({
               {selCreature && (
                 <section
                   aria-label={`Detalhe de ${ENEMY_NAMES[selCreature]}`}
-                  className="rise-in mt-4 rounded-[1.75rem] border-2 bg-black/35 p-4"
+                  className="lab-hero rise-in mt-4 rounded-[1.75rem] border-2 p-4 pt-6"
                   style={{ borderColor: ENEMY_INFO[selCreature].color }}
                 >
                   <div className="flex items-start gap-3">
                     <div className="shrink-0">
-                      <EnemyPreview kind={selCreature} size={132} />
+                      <EnemyPreview kind={selCreature} size={140} />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap gap-1.5">
@@ -616,7 +616,7 @@ export function Compendium({
                           🌊 Desde a horda {ENEMY_UNLOCK_WAVE[selCreature]}
                         </span>
                       </div>
-                      <h3 className="mt-1.5 text-xl leading-tight font-black" style={{ color: ENEMY_INFO[selCreature].color }}>
+                      <h3 className="mt-1.5 text-lg leading-tight font-black break-words" style={{ color: ENEMY_INFO[selCreature].color }}>
                         {ENEMY_NAMES[selCreature]}
                       </h3>
                       <p className="text-sm font-bold text-white/65">{ENEMY_INFO[selCreature].role}</p>

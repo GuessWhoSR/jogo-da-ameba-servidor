@@ -44,8 +44,8 @@ export const POWER_RARITIES: PowerRarityDef[] = [
   { id: "comum", name: "Comum", color: "#9fd8c8", stars: 1, rollWeight: 1.3, blurb: "Aparece direto e sustenta qualquer build." },
   { id: "raro", name: "Raro", color: "#38c8ff", stars: 2, rollWeight: 1, blurb: "Um degrau acima: dano e utilidade sólidos." },
   { id: "epico", name: "Épico", color: "#c792ff", stars: 3, rollWeight: 0.72, blurb: "Poder que muda o jeito de jogar a partida." },
-  { id: "lendario", name: "Lendário", color: "#ffc24d", stars: 4, rollWeight: 0.45, blurb: "Raro de aparecer e capaz de carregar a run." },
-  { id: "mitico", name: "Mítico", color: "#ff4dd8", stars: 5, rollWeight: 0.28, blurb: "O topo da placa: se aparecer, pega sem pensar." },
+  { id: "lendario", name: "Lendário", color: "#ffc24d", stars: 4, rollWeight: 0.54, blurb: "Raro de aparecer e capaz de carregar a run." },
+  { id: "mitico", name: "Mítico", color: "#ff4dd8", stars: 5, rollWeight: 0.4, blurb: "O topo da placa: se aparecer, pega sem pensar." },
 ];
 
 export function powerRarityDef(rarity: PowerRarity): PowerRarityDef {
@@ -645,23 +645,25 @@ export function powerRarity(id: string): PowerRarity {
 
 // Price of the next level: each level costs much more than the last and
 // the shop inflates a little as waves climb, matching coin income.
-export function passivePrice(def: PassiveDef, currentLvl: number, wave: number): number {
+export function passivePrice(def: PassiveDef, currentLvl: number, wave: number, difficulty = 0): number {
   // Cada nível custa bem mais que o anterior e a lojinha inflaciona com as
-  // hordas: dá pra comprar 1–3 passivas por horda, não a loja inteira.
+  // hordas e com a dificuldade (a renda de moeda também sobe nela):
+  // dá pra comprar 1–3 passivas por horda, não a loja inteira.
   return Math.round(
-    def.basePrice * Math.pow(2.05, currentLvl) * (1 + Math.max(0, wave - 2) * 0.09),
+    def.basePrice * Math.pow(2.05, currentLvl) * (1 + Math.max(0, wave - 2) * 0.105) *
+      (1 + difficulty * 0.2),
   );
 }
 
 export function potionPrice(wave: number): number {
-  return 70 + wave * 13;
+  return 80 + wave * 16;
 }
 
 // Roletar a lojinha: a 1ª roleta de cada horda é grátis; as seguintes
 // custam moedas e o preço sobe a cada roleta (e um pouco com a horda).
 export function rerollPrice(rerollsDone: number, wave: number): number {
   if (rerollsDone <= 0) return 0;
-  return Math.round(30 * Math.pow(2.2, rerollsDone - 1) * (1 + wave * 0.05));
+  return Math.round(45 * Math.pow(2.2, rerollsDone - 1) * (1 + wave * 0.05));
 }
 
 // Sorteia `count` passivas distintas do catálogo de 31, pesando pela
@@ -829,7 +831,8 @@ export function essenceForRun(args: {
   const base =
     Math.min(args.wave, 40) * 3.2 +
     args.kills * 0.04 +
-    args.bosses * 22 +
+    // Chefão Duplo: dois chefões não pagam essência dobrada.
+    args.bosses * ((args.modifiers ?? []).includes("chefao-duplo") ? 10 : 22) +
     (args.victory ? 60 : 0);
   const modifierBonus = (args.modifiers ?? []).reduce(
     (sum, id) => sum + (MODIFIER_BY_ID.get(id)?.essenceBonus ?? 0),
@@ -889,17 +892,18 @@ export const DIFFICULTIES: DifficultyDef[] = [
   { id: "normal", name: "Normal", tagline: "A placa como você conhece", hpMul: 1, dmgMul: 1, spawnMul: 1, xpMul: 1, sustainMul: 1, color: "#2ee6a8", recommendedTalents: 0 },
   { id: "dificil", name: "Difícil", tagline: "Inimigos mais fortes e famintos", hpMul: 1.3, dmgMul: 1.2, spawnMul: 1.2, xpMul: 1.28, sustainMul: 0.92, color: "#ffc24d", recommendedTalents: 8 },
   { id: "pesadelo", name: "Pesadelo", tagline: "A placa inteira quer te absorver — e sua cura rende menos", hpMul: 1.62, dmgMul: 1.45, spawnMul: 1.4, xpMul: 1.56, sustainMul: 0.82, color: "#ff8a5c", recommendedTalents: 24 },
-  { id: "inferno", name: "Inferno Microscópico", tagline: "Só para amebas lendárias", hpMul: 2.25, dmgMul: 1.78, spawnMul: 1.64, xpMul: 1.86, sustainMul: 0.72, color: "#ff4d6d", recommendedTalents: 42 },
-  { id: "apocalipse", name: "Apocalipse Celular", tagline: "O fim da placa de Petri", hpMul: 2.62, dmgMul: 1.96, spawnMul: 1.82, xpMul: 2.2, sustainMul: 0.62, color: "#c792ff", recommendedTalents: 60 },
-  { id: "extincao", name: "Extinção", tagline: "A placa quer apagar sua espécie da existência", hpMul: 3.05, dmgMul: 2.16, spawnMul: 2.0, xpMul: 2.55, sustainMul: 0.52, color: "#ff2e88", recommendedTalents: 70 },
-  { id: "fim-da-evolucao", name: "Fim da Evolução", tagline: "Nem a seleção natural te salva aqui", hpMul: 3.55, dmgMul: 2.38, spawnMul: 2.2, xpMul: 2.95, sustainMul: 0.42, color: "#e8f4ff", recommendedTalents: 80 },
+  { id: "inferno", name: "Inferno Microscópico", tagline: "Só para amebas lendárias", hpMul: 2.4, dmgMul: 1.86, spawnMul: 1.64, xpMul: 1.74, sustainMul: 0.72, color: "#ff4d6d", recommendedTalents: 42 },
+  { id: "apocalipse", name: "Apocalipse Celular", tagline: "O fim da placa de Petri", hpMul: 2.55, dmgMul: 1.92, spawnMul: 1.82, xpMul: 2.05, sustainMul: 0.62, color: "#c792ff", recommendedTalents: 60 },
+  { id: "extincao", name: "Extinção", tagline: "A placa quer apagar sua espécie da existência", hpMul: 3.05, dmgMul: 2.16, spawnMul: 2.0, xpMul: 2.2, sustainMul: 0.52, color: "#ff2e88", recommendedTalents: 70 },
+  { id: "fim-da-evolucao", name: "Fim da Evolução", tagline: "Nem a seleção natural te salva aqui", hpMul: 3.55, dmgMul: 2.38, spawnMul: 2.2, xpMul: 2.45, sustainMul: 0.42, color: "#e8f4ff", recommendedTalents: 80 },
 ];
 
 // The four bosses of the campaign, in order (waves 5, 10, 15, 20). Endless
 // mode cycles through them again, each return much stronger. `gen` on a
 // boss enemy is the index into this list, so rendering and behaviour can
 // tell them apart. HP is tuned for a solo Normal run reaching that wave
-// with a reasonable build: roughly a 20-30s fight.
+// with a reasonable build: roughly a 40-55s fight (simulação do
+// balanceamento de 2026-12-26: antes passava de 70s nas primeiras).
 export interface BossDef {
   name: string;
   tagline: string;
@@ -919,7 +923,7 @@ export const BOSSES: BossDef[] = [
     tagline: "Ele investe, cospe esporos em círculo e chama as bactérias.",
     behavior: "Investe com aviso, solta um anel de esporos e chama bactérias e vírus de reforço.",
     tip: "Guarde o impulso para sair da investida e limpe os reforços antes que cerquem você.",
-    hp: 1850, speed: 60, r: 84, dmgMul: 1,
+    hp: 1500, speed: 60, r: 84, dmgMul: 1,
     color: "#ff4d8d", deep: "#7a0f3a",
   },
   {
@@ -927,7 +931,7 @@ export const BOSSES: BossDef[] = [
     tagline: "Espiral dupla de esporos e hidras de reforço. Não fique parado!",
     behavior: "Gira uma espiral dupla de esporos, investe e chama hidras e fantasmas.",
     tip: "Ande em círculo no mesmo sentido da espiral e priorize as hidras quando se dividirem.",
-    hp: 3900, speed: 68, r: 92, dmgMul: 1.12,
+    hp: 3300, speed: 68, r: 92, dmgMul: 1.12,
     color: "#3ce8c8", deep: "#0d5c6e",
   },
   {
@@ -935,7 +939,7 @@ export const BOSSES: BossDef[] = [
     tagline: "Ela chove esporos-bomba, solta filhotes e chama fungos quando machuca.",
     behavior: "Quase não anda: chove bombas nos seus pés, solta esporos sem parar e chama fungos ao perder vida.",
     tip: "Nunca fique sobre as marcas vermelhas; dano em área limpa os filhotes e os fungos juntos.",
-    hp: 8500, speed: 44, r: 104, dmgMul: 1.05,
+    hp: 7500, speed: 44, r: 104, dmgMul: 1.05,
     color: "#a8e83c", deep: "#3c5c14",
   },
   {
@@ -943,7 +947,7 @@ export const BOSSES: BossDef[] = [
     tagline: "O chefão final. Quando ele enfurece, sai da frente!",
     behavior: "Investe, solta espirais, chama NKs e vírus — e abaixo de 1/3 de vida enfurece: mais rápido e mais bravo.",
     tip: "Guarde habilidades ativas para a fase enfurecida e não gaste o impulso à toa.",
-    hp: 15500, speed: 72, r: 112, dmgMul: 1.18,
+    hp: 14800, speed: 72, r: 112, dmgMul: 1.18,
     color: "#ff3c3c", deep: "#4d0505",
   },
 ];
@@ -1266,7 +1270,7 @@ export interface EliteAffixDef {
   tip: string;
 }
 export const ELITE_AFFIXES: EliteAffixDef[] = [
-  { id: "veloz", name: "Veloz", icon: "💨", color: "#38c8ff", desc: "Corre 45% mais rápido, mas tem menos vida.", tip: "Dano em área e lentidão seguram ele; não tente fugir em linha reta." },
+  { id: "veloz", name: "Veloz", icon: "💨", color: "#38c8ff", desc: "Corre 38% mais rápido, mas tem menos vida.", tip: "Dano em área e lentidão seguram ele; não tente fugir em linha reta." },
   { id: "blindado", name: "Blindado", icon: "🛡️", color: "#d8b48a", desc: "Casca dura: dano direto rende metade. Veneno e fogo furam.", tip: "Traga dano contínuo ou foque nele com tudo de uma vez." },
   { id: "explosivo", name: "Explosivo", icon: "💣", color: "#ff9a3c", desc: "Explode ao morrer, machucando você e a horda.", tip: "Mate de longe ou saia do raio quando ele estiver caindo." },
   { id: "regenerador", name: "Regenerador", icon: "💚", color: "#3ce88a", desc: "Recupera vida sem parar enquanto estiver vivo.", tip: "Dano concentrado vence a regeneração; dano pingado, não." },
@@ -1326,9 +1330,9 @@ export interface StrainDef {
 }
 export const STRAINS: StrainDef[] = [
   { id: "classica", name: "Clássica", icon: "🫧", color: "#2ee6a8", desc: "A ameba de sempre, sem regra extra. Boa pra aprender a placa.", startPower: null },
-  { id: "tanque", name: "Tanque", icon: "🧱", color: "#d8b48a", desc: "Nasce com Carapaça: +35% de vida e +2 de armadura, mas nada 8% mais devagar.", startPower: "carapaca" },
-  { id: "predadora", name: "Predadora", icon: "🐾", color: "#ffb84d", desc: "Nasce com Garra: +14% de dano e +6% de velocidade, mas -12% de vida.", startPower: "garra" },
-  { id: "enxame", name: "Enxame", icon: "🐜", color: "#e8a8ff", desc: "Nasce com Divisão Celular: mini-amebas desde o começo e +20% de ímã de DNA.", startPower: "divisao" },
+  { id: "tanque", name: "Tanque", icon: "🧱", color: "#d8b48a", desc: "Nasce com Carapaça: +30% de vida e +1 de armadura extra, mas nada 5% mais devagar.", startPower: "carapaca" },
+  { id: "predadora", name: "Predadora", icon: "🐾", color: "#ffb84d", desc: "Nasce com Garra: +10% de dano e +6% de velocidade, mas -12% de vida.", startPower: "garra" },
+  { id: "enxame", name: "Enxame", icon: "🐜", color: "#e8a8ff", desc: "Nasce com Divisão Celular: mini-amebas desde o começo e +20% de ímã de DNA, mas -8% de vida.", startPower: "divisao" },
   { id: "vampira", name: "Vampira", icon: "🩸", color: "#ff4d6d", desc: "Nasce com Presas: rouba vida ao bater e ao absorver, mas -10% de vida.", startPower: "presas" },
 ];
 
@@ -1343,10 +1347,10 @@ export interface ModifierDef {
   essenceBonus: number;
 }
 export const MODIFIERS: ModifierDef[] = [
-  { id: "sem-loja", name: "Sem Lojinha", icon: "🚫", color: "#ffc24d", desc: "Nada de passivas entre hordas. Em troca: +30% de DNA, raridade alta aparece bem mais e o pity anda rápido.", essenceBonus: 0.25 },
-  { id: "chefao-duplo", name: "Chefão Duplo", icon: "👹", color: "#ff4d8d", desc: "Dois chefões de uma vez nas hordas de chefão (cada um um pouco mais fraco).", essenceBonus: 0.35 },
-  { id: "divisao-geral", name: "Divisão Geral", icon: "🫧", color: "#e8a8ff", desc: "Bichos têm chance de se dividir em dois ao morrer. A placa nunca esvazia.", essenceBonus: 0.25 },
-  { id: "vidro", name: "Ameba de Vidro", icon: "💎", color: "#8ad8ff", desc: "Você causa +50% de dano, mas tem pouco mais da metade da vida. Recompensas +20%.", essenceBonus: 0.3 },
+  { id: "sem-loja", name: "Sem Lojinha", icon: "🚫", color: "#ffc24d", desc: "Nada de passivas entre hordas. Em troca: +45% de DNA, +8% de dano e de vida, raridade alta aparece bem mais e o pity anda rápido.", essenceBonus: 0.4 },
+  { id: "chefao-duplo", name: "Chefão Duplo", icon: "👹", color: "#ff4d8d", desc: "Dois chefões de uma vez nas hordas de chefão (cada um um pouco mais fraco).", essenceBonus: 0.18 },
+  { id: "divisao-geral", name: "Divisão Geral", icon: "🫧", color: "#e8a8ff", desc: "Bichos têm chance de se dividir em dois ao morrer (os filhos valem pouca recompensa). A placa nunca esvazia.", essenceBonus: 0.15 },
+  { id: "vidro", name: "Ameba de Vidro", icon: "💎", color: "#8ad8ff", desc: "Você causa +45% de dano, mas tem só 62% da vida. Recompensas +15%.", essenceBonus: 0.25 },
 ];
 export const MODIFIER_BY_ID = new Map(MODIFIERS.map((m) => [m.id, m]));
 
@@ -1362,9 +1366,9 @@ export interface PetriEventDef {
   color: string;
 }
 export const PETRI_EVENTS: PetriEventDef[] = [
-  { id: "nutriente-risco", kind: "petri", icon: "🧪", name: "Nutriente Arriscado", desc: "Perde 18% da vida atual, mas ganha +12% de dano pelo resto da partida.", color: "#ff8a5c" },
-  { id: "antibiotico", kind: "petri", icon: "💊", name: "Antibiótico", desc: "A próxima horda vem 18% mais dura e rápida — e paga +60% de moedas e DNA.", color: "#38c8ff" },
-  { id: "divisao-evento", kind: "petri", icon: "🫧", name: "Divisão Celular", desc: "Ganha +1 nível de Divisão Celular (ou Órbita) e recupera 15% da vida.", color: "#e8a8ff" },
+  { id: "nutriente-risco", kind: "petri", icon: "🧪", name: "Nutriente Arriscado", desc: "Perde 20% da vida atual, mas ganha +9% de dano pelo resto da partida.", color: "#ff8a5c" },
+  { id: "antibiotico", kind: "petri", icon: "💊", name: "Antibiótico", desc: "A próxima horda vem 18% mais dura e rápida — e paga +45% de moedas e DNA.", color: "#38c8ff" },
+  { id: "divisao-evento", kind: "petri", icon: "🫧", name: "Divisão Celular", desc: "Ganha +1 nível de Divisão Celular (ou Órbita) e recupera 12% da vida.", color: "#e8a8ff" },
   { id: "mutagenico", kind: "petri", icon: "☢️", name: "Mutagênico Instável", desc: "Uma evolução aleatória sobe de nível na hora, mas sua vida máxima cai 6%.", color: "#a8e83c" },
   { id: "placa-dourada", kind: "petri", icon: "🪙", name: "Placa Dourada", desc: "Moedas na hora pra lojinha — mas a próxima horda traz 25% mais bichos.", color: "#ffc24d" },
   { id: "banho-nutriente", kind: "petri", icon: "🛁", name: "Banho de Nutrientes", desc: "Recupera 45% da vida, ganha 1 banimento de volta e a próxima escolha garante épico+.", color: "#3ce88a" },
@@ -1390,7 +1394,7 @@ export const PITY_LIMIT = 5;
 export const SHOP_PITY_LIMIT = 4;
 export function choiceRerollPrice(used: number): number {
   if (used < FREE_CHOICE_REROLLS) return 0;
-  return 35 + (used - FREE_CHOICE_REROLLS) * 30;
+  return 45 + (used - FREE_CHOICE_REROLLS) * 40;
 }
 
 export interface Player {
@@ -1640,8 +1644,13 @@ export interface Enemy {
   touchCd: number;
   poisonT: number;
   poisonDps: number;
+  // Quem aplicou o DoT (crédito de kill e dano por poder no fim da run).
+  poisonOwner?: number;
+  poisonSrc?: string;
   burnT: number;
   burnDps: number;
+  burnOwner?: number;
+  burnSrc?: string;
   shieldT: number;
   gen: number;
   // Elite variant: bigger, tougher, crowned, worth a lot — and with a
@@ -1980,22 +1989,26 @@ export function createGame(names: string[], opts: CreateOpts = {}): GameState {
     const strainIdx = Math.min(STRAINS.length - 1, Math.max(0, opts.strains?.[i] ?? 0));
     p.strain = strainIdx;
     const strain = STRAINS[strainIdx] ?? STRAINS[0]!;
-    if (strain.startPower && p.unlocked.includes(strain.startPower)) {
+    // A cepa nasce com o poder dela mesmo se ele ainda está trancado nas
+    // escolhas (Presas da Vampira): é o corpo dela, não um desbloqueio.
+    if (strain.startPower) {
       p.muts[strain.startPower] = (p.muts[strain.startPower] ?? 0) + 1;
     }
-    if (strain.id === "tanque") { p.mods.hpMul *= 1.35; p.mods.armorAdd += 2; p.mods.speedMul *= 0.92; }
-    if (strain.id === "predadora") { p.mods.dmgMul *= 1.14; p.mods.speedMul *= 1.06; p.mods.hpMul *= 0.88; }
-    if (strain.id === "enxame") { p.mods.magnetMul *= 1.2; }
+    if (strain.id === "tanque") { p.mods.hpMul *= 1.3; p.mods.armorAdd += 1; p.mods.speedMul *= 0.95; }
+    if (strain.id === "predadora") { p.mods.dmgMul *= 1.1; p.mods.speedMul *= 1.06; p.mods.hpMul *= 0.88; }
+    if (strain.id === "enxame") { p.mods.magnetMul *= 1.2; p.mods.hpMul *= 0.92; }
     if (strain.id === "vampira") { p.mods.lifestealAdd += 0.0022; p.mods.hpMul *= 0.9; }
     if (state.modifiers.includes("vidro")) {
-      p.mods.dmgMul *= 1.5;
-      p.mods.hpMul *= 0.55;
-      p.mods.rewardMul *= 1.2;
+      p.mods.dmgMul *= 1.45;
+      p.mods.hpMul *= 0.62;
+      p.mods.rewardMul *= 1.15;
     }
     if (state.modifiers.includes("sem-loja")) {
       // Sem passivas, o DNA rende mais: evoluir mais rápido compensa
       // a lojinha fechada (simulação mostrou queda grande demais).
-      p.mods.xpMul *= 1.3;
+      p.mods.xpMul *= 1.45;
+      p.mods.dmgMul *= 1.08;
+      p.mods.hpMul *= 1.08;
     }
     p.announcedSynergies = activeSynergies(combinedBuild(p)).map((s) => s.id);
     statsFor(p);
@@ -2198,7 +2211,7 @@ function damageEnemy(
     if (e.kind === "escaravelho") dmg *= 0.56;
     if (e.kind === "kraken") dmg *= 0.8;
     if (e.shieldT > 0 && e.kind !== "protetor") dmg *= 0.38;
-    if (e.affix === "blindado") dmg *= 0.5;
+    if (e.affix === "blindado") dmg *= 0.58;
   }
   let crit = false;
   if (opts.canCrit !== false && rand() < stats.crit) {
@@ -2239,7 +2252,9 @@ function damageEnemy(
   const veneno = owner.muts["veneno"] ?? 0;
   if (veneno > 0) {
     e.poisonT = 3;
-    e.poisonDps = Math.max(e.poisonDps, (5 + veneno * 4) * (opts.poisonMul ?? 1));
+    const dps = (5 + veneno * 4) * (opts.poisonMul ?? 1);
+    if (dps >= e.poisonDps) { e.poisonOwner = owner.idx; e.poisonSrc = "veneno"; }
+    e.poisonDps = Math.max(e.poisonDps, dps);
   }
   if (crit || dmg >= 26) {
     floatText(state, e.x + (rand() - 0.5) * 20, e.y - e.r - 6, String(Math.round(dmg)), crit ? "#ffe14d" : "#ffffff", crit, true);
@@ -2286,7 +2301,9 @@ function killEnemy(state: GameState, e: Enemy, owner: Player) {
   // Filhote de incubadora (gen 9) e pavio que explodiu sozinho: quase
   // nenhuma recompensa, senão ficar farmando a chocadora vira estratégia.
   const filhote = e.gen === 9;
-  state.kills += 1;
+  // Filho de incubadora não conta como absorvido no placar/missões:
+  // senão a chocadora infla kills, essência e ranking sem risco.
+  if (!filhote) state.kills += 1;
   // Caça por espécie: absorver o bicho atrai a mutação dele nas
   // próximas escolhas (teto pra não virar garantia).
   const huntPower = HUNT_POWER[e.kind];
@@ -2309,12 +2326,15 @@ function killEnemy(state: GameState, e: Enemy, owner: Player) {
   const coins = filhote
     ? 0
     : Math.round(
-        baseCoins * 0.62 * (1 + state.difficulty * 0.22) *
-          (1 + 0.35 * Math.max(0, state.players.length - 1)) * coinMul,
+        baseCoins * 0.62 * (e.gen === 8 ? 0.25 : 1) *
+          (1 + state.difficulty * 0.14) *
+          coopRewardMul(state.players.length) * coinMul,
       );
   // Coins are shared evenly: in a group nobody should starve in the
-  // shop just because a partner landed the last hits.
-  const share = Math.max(1, Math.round(coins / state.players.length));
+  // shop just because a partner landed the last hits. A fração fica
+  // guardada (sem mínimo de 1 por jogador): com mínimo, coop de 4
+  // multiplicava a renda da lojinha por quase 4 (simulação 2026-12-26).
+  const share = coins / state.players.length;
   for (const p of state.players) p.coinsRun += share;
   if (e.kind === "boss" || e.elite || e.kind === "fungo" || e.kind === "nk" || e.kind === "hidra" || e.kind === "protetor") {
     floatText(state, e.x, e.y - e.r - 22, `+${coins} 🪙`, "#ffc24d", e.kind === "boss");
@@ -2352,7 +2372,7 @@ function killEnemy(state: GameState, e: Enemy, owner: Player) {
     incubadora: "#e8a8ff", fujao: "#7ae0ff", pavio: "#ff9a3c",
   };
   burst(state, e.x, e.y, colors[e.kind], e.kind === "boss" ? 90 : 14, e.kind === "boss" ? 260 : 150);
-  const gems = filhote ? (rand() < 0.25 ? 1 : 0) : e.kind === "boss" ? 26 : e.xp;
+  const gems = filhote ? (rand() < 0.15 ? 1 : 0) : e.kind === "boss" ? (state.modifiers.includes("chefao-duplo") ? 15 : 26) : e.xp;
   for (let i = 0; i < gems; i++) {
     const a = rand() * Math.PI * 2;
     const s = 40 + rand() * 130;
@@ -2388,7 +2408,7 @@ function killEnemy(state: GameState, e: Enemy, owner: Player) {
     state.events.push({ type: "boom" });
     for (const pl of state.players) {
       if (!pl.down && dist2(e.x, e.y, pl.x, pl.y) < radius * radius) {
-        hurtPlayer(state, pl, e.dmg * 1.6, e);
+        hurtPlayer(state, pl, e.dmg * 1.45, e);
       }
     }
     for (const other of [...state.enemies]) {
@@ -2398,14 +2418,14 @@ function killEnemy(state: GameState, e: Enemy, owner: Player) {
       }
     }
   }
-  if ((e.affix === "divisor" || (state.modifiers.includes("divisao-geral") && e.gen !== 8 && e.kind !== "boss" && !filhote && rand() < 0.16)) && state.enemies.length < 105) {
+  if ((e.affix === "divisor" || (state.modifiers.includes("divisao-geral") && e.gen !== 8 && e.kind !== "boss" && !filhote && rand() < 0.12)) && state.enemies.length < 105) {
     for (let i = 0; i < 2; i++) {
       spawnEnemy(state, e.kind === "hidra" ? "esporo" : e.kind, e.x + (i === 0 ? -30 : 30), e.y + (rand() - 0.5) * 36);
       const child = state.enemies[state.enemies.length - 1];
       if (child) {
         child.gen = 8;
-        child.hp *= 0.42;
-        child.maxHp *= 0.42;
+        child.hp *= 0.5;
+        child.maxHp *= 0.5;
         child.r *= 0.72;
         child.xp = Math.max(1, Math.round(child.xp * 0.5));
       }
@@ -2528,7 +2548,7 @@ function spawnEnemy(
       state.nextEnemyHpMul *
       (kind === "hidra" && gen > 0 ? 0.38 : 1) *
       (elite ? 3.6 : 1) *
-      (affix === "veloz" ? 0.78 : affix === "blindado" ? 1.25 : affix === "regenerador" ? 1.15 : 1);
+      (affix === "veloz" ? 0.78 : affix === "blindado" ? 1.15 : affix === "regenerador" ? 1.15 : 1);
     hp = base.hp * hpScale;
     r = base.r * (kind === "hidra" && gen > 0 ? 0.62 : 1) * (elite ? 1.45 : 1);
     speed =
@@ -2537,7 +2557,7 @@ function spawnEnemy(
       waveSpeedMul(state.wave) *
       state.nextEnemySpeedMul *
       (elite ? 0.92 : 1) *
-      (affix === "veloz" ? 1.45 : affix === "blindado" ? 0.82 : 1);
+      (affix === "veloz" ? 1.38 : affix === "blindado" ? 0.82 : 1);
     dmg = base.dmg * waveDmgMul(state.wave) * diff.dmgMul * (elite ? 1.35 : 1);
   }
   let sx = x;
@@ -2718,10 +2738,10 @@ function startWave(state: GameState, wave: number) {
     if (state.modifiers.includes("chefao-duplo")) {
       // Desafio opt-in: dois chefões, cada um um pouco mais fraco.
       const first = state.enemies[state.enemies.length - 1];
-      if (first) { first.hp *= 0.62; first.maxHp *= 0.62; }
+      if (first) { first.hp *= 0.56; first.maxHp *= 0.56; }
       spawnEnemy(state, "boss", -(first?.x ?? 300), -(first?.y ?? 0));
       const second = state.enemies[state.enemies.length - 1];
-      if (second) { second.hp *= 0.62; second.maxHp *= 0.62; }
+      if (second) { second.hp *= 0.56; second.maxHp *= 0.56; }
     }
     const bossDef = bossForWave(wave);
     state.events.push({
@@ -2929,15 +2949,15 @@ function openPetriEvent(state: GameState) {
   });
 }
 
-function grantPower(state: GameState, p: Player, id: string) {
+function grantPower(state: GameState, p: Player, id: string): boolean {
   const activeDef = ACTIVE_BY_ID.get(id);
   if (activeDef) {
-    if ((p.actives[id] ?? 0) >= activeDef.max) return;
+    if ((p.actives[id] ?? 0) >= activeDef.max) return false;
     p.actives[id] = (p.actives[id] ?? 0) + 1;
     p.activeCds[id] = 0;
   } else {
     const def = MUTATION_BY_ID.get(id);
-    if (!def || (p.muts[id] ?? 0) >= def.max) return;
+    if (!def || (p.muts[id] ?? 0) >= def.max) return false;
     p.muts[id] = (p.muts[id] ?? 0) + 1;
   }
   const beforeHp = p.maxHp;
@@ -2949,6 +2969,7 @@ function grantPower(state: GameState, p: Player, id: string) {
       state.events.push({ type: "combo", player: p.idx, text: `${s.name} — ${s.desc}` });
     }
   }
+  return true;
 }
 
 export function chooseEvent(state: GameState, playerIdx: number, eventId: string): boolean {
@@ -2962,17 +2983,18 @@ export function chooseEvent(state: GameState, playerIdx: number, eventId: string
   const beforeHp = p.maxHp;
   switch (eventId) {
     case "nutriente-risco":
-      p.hp = Math.max(1, p.hp * 0.82);
-      p.mods.dmgMul *= 1.12;
+      p.hp = Math.max(1, p.hp * 0.8);
+      p.mods.dmgMul *= 1.09;
       break;
     case "antibiotico":
       state.nextEnemyHpMul *= 1.18;
       state.nextEnemySpeedMul *= 1.08;
-      state.nextRewardMul *= 1.6;
+      state.nextRewardMul *= 1.45;
       break;
     case "divisao-evento":
-      grantPower(state, p, (p.muts["divisao"] ?? 0) < 5 ? "divisao" : "orbita");
-      p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.15);
+      // Divisão no máximo (4): o evento cai pra Órbita, não desperdiça.
+      if (!grantPower(state, p, "divisao")) grantPower(state, p, "orbita");
+      p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.12);
       break;
     case "mutagenico": {
       const owned = combinedBuild(p);
@@ -2985,7 +3007,7 @@ export function chooseEvent(state: GameState, playerIdx: number, eventId: string
       break;
     }
     case "placa-dourada":
-      p.coinsRun += 90 + state.wave * 9;
+      p.coinsRun += 70 + state.wave * 7;
       state.nextBudgetMul *= 1.25;
       break;
     case "banho-nutriente":
@@ -3003,9 +3025,9 @@ export function chooseEvent(state: GameState, playerIdx: number, eventId: string
       break;
     case "rumo-enxame":
       p.mods.dmgMul *= 0.94;
-      grantPower(state, p, "divisao");
-      grantPower(state, p, "divisao");
-      grantPower(state, p, "orbita");
+      if (!grantPower(state, p, "divisao")) grantPower(state, p, "orbita");
+      if (!grantPower(state, p, "divisao")) grantPower(state, p, "orbita");
+      if (!grantPower(state, p, "orbita")) grantPower(state, p, "divisao");
       break;
     case "rumo-vampira":
       p.mods.lifestealAdd += 0.004; p.mods.regenAdd += 0.5; p.mods.hpMul *= 0.94;
@@ -3089,7 +3111,7 @@ export function buyPassive(state: GameState, playerIdx: number, passiveId: strin
   if (!def || !p.shopOffers.includes(passiveId)) return false;
   const lvl = p.passives[passiveId] ?? 0;
   if (lvl >= def.max) return false;
-  const price = passivePrice(def, lvl, state.wave);
+  const price = passivePrice(def, lvl, state.wave, state.difficulty);
   if (p.coinsRun < price) return false;
   p.coinsRun -= price;
   const beforeHp = p.maxHp;
@@ -3115,8 +3137,8 @@ export function buyPassive(state: GameState, playerIdx: number, passiveId: strin
 
 // Vender 1 nível de passiva no pause (mexer na build no meio da run):
 // devolve metade do preço daquele nível em moedas da partida.
-export function passiveSellValue(def: PassiveDef, lvl: number, wave: number): number {
-  return Math.floor(passivePrice(def, Math.max(0, lvl - 1), wave) / 2);
+export function passiveSellValue(def: PassiveDef, lvl: number, wave: number, difficulty = 0): number {
+  return Math.floor(passivePrice(def, Math.max(0, lvl - 1), wave, difficulty) / 2);
 }
 
 export function sellPassive(state: GameState, playerIdx: number, passiveId: string): boolean {
@@ -3126,7 +3148,7 @@ export function sellPassive(state: GameState, playerIdx: number, passiveId: stri
   const def = PASSIVE_BY_ID.get(passiveId);
   const lvl = p.passives[passiveId] ?? 0;
   if (!def || lvl <= 0) return false;
-  const refund = passiveSellValue(def, lvl, state.wave);
+  const refund = passiveSellValue(def, lvl, state.wave, state.difficulty);
   p.passives[passiveId] = lvl - 1;
   statsFor(p);
   if (p.hp > p.maxHp) p.hp = p.maxHp;
@@ -3231,6 +3253,7 @@ function hurtPlayer(state: GameState, p: Player, raw: number, attacker?: Enemy):
     const mul = stats.synergies.some((s) => s.id === "fortalezaespelhada") ? 1.6 : 1;
     const a = Math.atan2(attacker.y - p.y, attacker.x - p.x);
     damageEnemy(state, attacker, raw * (0.3 + espelho * 0.28) * mul, p, {
+      src: "espelho",
       knockX: Math.cos(a) * 330,
       knockY: Math.sin(a) * 330,
       canCrit: false,
@@ -3246,7 +3269,7 @@ function hurtPlayer(state: GameState, p: Player, raw: number, attacker?: Enemy):
   // Casca Espinhosa (talento): devolve parte do dano a quem bateu.
   const espinhosa = p.talents["casca-espinhosa"] ?? 0;
   if (espinhosa > 0 && attacker && attacker.hp > 0) {
-    damageEnemy(state, attacker, raw * 0.11 * espinhosa, p, { canCrit: false });
+    damageEnemy(state, attacker, raw * 0.11 * espinhosa, p, { canCrit: false, src: "casca-espinhosa" });
     burst(state, attacker.x, attacker.y, "#a8e83c", 6, 120);
   }
   // Casca Explosiva: getting hit sets off the shell (with a cooldown).
@@ -3256,7 +3279,7 @@ function hurtPlayer(state: GameState, p: Player, raw: number, attacker?: Enemy):
     const erico = stats.synergies.some((s) => s.id === "cascaerico");
     explodeAt(
       state, p.x, p.y, 130 + casca * 12,
-      (18 + casca * 13) * (erico ? 1.8 : 1), p, 460, "#e8c88a",
+      (18 + casca * 13) * (erico ? 1.8 : 1), p, 460, "#e8c88a", "casca",
     );
     state.events.push({ type: "boom", player: p.idx });
   }
@@ -3334,6 +3357,7 @@ function fireActive(state: GameState, p: Player, id: string) {
       e.stunT = Math.max(e.stunT, 0.4 + lvl * 0.22 + (has("ondaglacial") ? 0.9 : 0));
       if (has("ondaglacial")) e.slowT = Math.max(e.slowT, 2);
       damageEnemy(state, e, dmg, p, {
+        src: "onda",
         knockX: Math.cos(a) * 560,
         knockY: Math.sin(a) * 560,
       });
@@ -3370,7 +3394,7 @@ function fireActive(state: GameState, p: Player, id: string) {
         const tx = fromX + ((p.x - fromX) * i) / steps;
         const ty = fromY + ((p.y - fromY) * i) / steps;
         if (dist2(tx, ty, e.x, e.y) < (stats.radius + e.r) ** 2) {
-          damageEnemy(state, e, 22 + lvl * 12, p, { canCrit: false });
+          damageEnemy(state, e, 22 + lvl * 12, p, { canCrit: false, src: "salto" });
           break;
         }
       }
@@ -3399,6 +3423,7 @@ function fireActive(state: GameState, p: Player, id: string) {
         e.slowMul = Math.min(e.slowMul, 0.45);
       }
       damageEnemy(state, e, 20 + lvl * 14, p, {
+        src: "vortice",
         knockX: e.kind === "boss" ? 0 : Math.cos(a) * 720,
         knockY: e.kind === "boss" ? 0 : Math.sin(a) * 720,
       });
@@ -3413,7 +3438,7 @@ function fireActive(state: GameState, p: Player, id: string) {
       if (dist2(p.x, p.y, e.x, e.y) > (radius + e.r) ** 2) continue;
       e.stunT = Math.max(e.stunT, (1.1 + lvl * 0.3) * (e.kind === "boss" ? 0.35 : 1));
       e.slowT = Math.max(e.slowT, 2.4);
-      damageEnemy(state, e, 15 + lvl * 12, p, { canCrit: false });
+      damageEnemy(state, e, 15 + lvl * 12, p, { canCrit: false, src: "zero" });
       burst(state, e.x, e.y, "#a8e8ff", 5, 80);
     }
     state.events.push({ type: "freeze", player: p.idx });
@@ -3470,14 +3495,17 @@ function rollOptions(p: Player, exclude: string[] = [], semLoja = false): string
     const hunted = p.hunt[id] ?? 0;
     if (hunted > 0) w += Math.min(3.2, hunted * 0.07);
     // Sem lojinha: a raridade alta compensa a falta de passivas.
-    if (semLoja && ["epico", "lendario", "mitico"].includes(powerRarity(id))) w *= 1.6;
+    if (semLoja && ["epico", "lendario", "mitico"].includes(powerRarity(id))) w *= 1.9;
     // Soft focus: once six distinct mutations are on the body, new ones
     // get rarer and upgrades take over, so the build has an identity
     // instead of becoming a soup of level-1 powers. (Attributes are the
     // shop's job now, not the level-up's.)
     const distinctMuts = Object.keys(p.muts).length;
     if (lvl === 0 && distinctMuts >= 5 && !ACTIVE_BY_ID.has(id)) {
-      w = Math.max(0.35, w / 4);
+      // Poder novo comum/raro descansa; épico+ continua disputando, senão
+      // mítico praticamente nunca aparece depois que a build fecha.
+      const divisor = ["epico", "lendario", "mitico"].includes(powerRarity(id)) ? 2.4 : 4;
+      w = Math.max(0.35, w / divisor);
     }
     // Bias toward completing a synergy.
     for (const s of SYNERGIES) {
@@ -4084,7 +4112,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       for (const e of state.enemies) {
         if (e.hp > 0 && dist2(cxp, cyp, e.x, e.y) < (17 + e.r) ** 2) {
           const solar = stats.synergies.some((s) => s.id === "solar") ? 1.6 : 1;
-          damageEnemy(state, e, (8 + clones * 2.5) * dt * 2.6 * solar, p, { canCrit: false, dot: true });
+          damageEnemy(state, e, (8 + clones * 2.5) * dt * 2.6 * solar, p, { canCrit: false, dot: true, src: "divisao" });
         }
       }
     }
@@ -4106,16 +4134,16 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
         const lethal = stats.synergies.some((s) => s.id === "ferrao");
         const angle = Math.atan2(best.y - p.y, best.x - p.x);
         state.swipes.push({ x: best.x, y: best.y, angle, range: 34, life: 0.16, color: "#ff9a3c" });
-        damageEnemy(state, best, 20 + cauda * 13, p, { poisonMul: lethal ? 3 : 1.4 });
+        damageEnemy(state, best, 20 + cauda * 13, p, { poisonMul: lethal ? 3 : 1.4, src: "cauda" });
         best.poisonT = Math.max(best.poisonT, 3);
-        best.poisonDps = Math.max(
-          best.poisonDps,
-          (5 + cauda * 3) * (lethal ? 3 : 1),
-        );
+        const caudaDps = (5 + cauda * 3) * (lethal ? 3 : 1);
+        if (caudaDps >= best.poisonDps) { best.poisonOwner = p.idx; best.poisonSrc = "cauda"; }
+        best.poisonDps = Math.max(best.poisonDps, caudaDps);
         if (lethal) {
           for (const other of state.enemies) {
             if (other !== best && other.hp > 0 && dist2(best.x, best.y, other.x, other.y) < 120 * 120) {
               other.poisonT = Math.max(other.poisonT, 2.5);
+              if (8 + cauda * 4 >= other.poisonDps) { other.poisonOwner = p.idx; other.poisonSrc = "cauda"; }
               other.poisonDps = Math.max(other.poisonDps, 8 + cauda * 4);
             }
           }
@@ -4137,7 +4165,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
           e.slowT = Math.max(e.slowT, 0.25);
           e.slowMul = Math.min(e.slowMul, 1 - (0.3 + tentaculos * 0.08));
           const dps = (9 + tentaculos * 6) * (zapAura ? 2 : 1);
-          damageEnemy(state, e, dps * dt, p, { canCrit: false });
+          damageEnemy(state, e, dps * dt, p, { canCrit: false, src: "tentaculos" });
           if (zapAura && rand() < dt * 2.2) {
             state.zaps.push({ pts: [{ x: p.x, y: p.y }, { x: e.x, y: e.y }], life: 0.12 });
           }
@@ -4174,6 +4202,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
           damageEnemy(state, e, dps * dt, p, {
             canCrit: false,
             dot: true,
+            src: "orbita",
             knockX: Math.cos(a) * 300 * dt * 6,
             knockY: Math.sin(a) * 300 * dt * 6,
           });
@@ -4200,6 +4229,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
             color: braco >= 5 ? "#ffe14d" : "#ff9a5c",
           });
           damageEnemy(state, target, (26 + braco * 14) * (has("quatrobracos") ? 1.3 : 1), p, {
+            src: "braco",
             knockX: Math.cos(angle) * (430 + braco * 60),
             knockY: Math.sin(angle) * (430 + braco * 60),
           });
@@ -4219,8 +4249,9 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       for (const e of state.enemies) {
         if (e.hp <= 0 || dist2(p.x, p.y, e.x, e.y) >= (auraR + e.r) ** 2) continue;
         e.burnT = Math.max(e.burnT, 2.5);
+        if (4 + fogo * 3 >= e.burnDps) { e.burnOwner = p.idx; e.burnSrc = "fogo"; }
         e.burnDps = Math.max(e.burnDps, 4 + fogo * 3);
-        damageEnemy(state, e, (7 + fogo * 5) * dt, p, { canCrit: false, dot: true });
+        damageEnemy(state, e, (7 + fogo * 5) * dt, p, { canCrit: false, dot: true, src: "fogo" });
         if (rand() < dt * 5) burst(state, e.x, e.y, "#ff7a3c", 1, 60);
       }
       if (rand() < dt * 10) {
@@ -4244,7 +4275,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
           e.stunT = Math.max(e.stunT, (0.25 + gelo * 0.12) * (e.kind === "boss" ? 0.3 : 1));
           e.slowT = Math.max(e.slowT, 1.6);
           e.slowMul = Math.min(e.slowMul, 0.45);
-          damageEnemy(state, e, 12 + gelo * 8, p, { canCrit: false });
+          damageEnemy(state, e, 12 + gelo * 8, p, { canCrit: false, src: "gelo" });
           burst(state, e.x, e.y, "#a8e8ff", 4, 75);
         }
         state.events.push({ type: "freeze", player: p.idx });
@@ -4268,9 +4299,11 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
           const a = Math.atan2(e.y - p.y, e.x - p.x);
           if (has("tempestadefogo")) {
             e.burnT = Math.max(e.burnT, 2.5);
+            if (6 + vento * 3 >= e.burnDps) { e.burnOwner = p.idx; e.burnSrc = "vento"; }
             e.burnDps = Math.max(e.burnDps, 6 + vento * 3);
           }
           damageEnemy(state, e, 16 + vento * 12, p, {
+            src: "vento",
             knockX: Math.cos(a) * (520 + vento * 70),
             knockY: Math.sin(a) * (520 + vento * 70),
           });
@@ -4291,6 +4324,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
         damageEnemy(state, target, dps * dt, p, {
           canCrit: false,
           dot: true,
+          src: "laser",
           pierceArmor: has("olhomorte"),
         });
         state.beams.push({
@@ -4393,6 +4427,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
         target.slowT = Math.max(target.slowT, 1.6);
         target.slowMul = Math.min(target.slowMul, 0.35);
         damageEnemy(state, target, (26 + lingua * 14) * (has("emboscada") ? 2 : 1), p, {
+          src: "lingua",
           knockX: Math.cos(a) * 520,
           knockY: Math.sin(a) * 520,
         });
@@ -4423,7 +4458,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
           life: 0.18,
         });
         target.stunT = Math.max(target.stunT, target.kind === "boss" ? 0.15 : 0.5);
-        damageEnemy(state, target, 38 + nuvem * 19, p, { canCrit: false });
+        damageEnemy(state, target, 38 + nuvem * 19, p, { canCrit: false, src: "nuvem" });
         burst(state, target.x, target.y, "#ffe14d", 10, 130);
         state.events.push({ type: "zap", player: p.idx });
       } else {
@@ -4457,8 +4492,9 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
         e.slowT = Math.max(e.slowT, 0.3);
         e.slowMul = Math.min(e.slowMul, 0.55);
         e.poisonT = Math.max(e.poisonT, 1.2);
+        if (pud.dps * 0.35 >= e.poisonDps) { e.poisonOwner = owner.idx; e.poisonSrc = "gosma"; }
         e.poisonDps = Math.max(e.poisonDps, pud.dps * 0.35);
-        damageEnemy(state, e, pud.dps * dt, owner, { canCrit: false, dot: true });
+        damageEnemy(state, e, pud.dps * dt, owner, { canCrit: false, dot: true, src: "gosma" });
         if (rand() < dt * 3) burst(state, e.x, e.y, "#7ee83c", 2, 55);
       }
     }
@@ -4541,6 +4577,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       damageEnemy(state, target, (10 + lvl * 5) * dt * 1.6, owner, {
         canCrit: false,
         dot: true,
+        src: "enxame",
       });
       if (rand() < dt * 6) burst(state, target.x, target.y, "#2ee6a8", 2, 80);
     }
@@ -4570,10 +4607,12 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
     e.shieldT = Math.max(0, e.shieldT - dt);
     if (e.burnT > 0) {
       e.burnT -= dt;
-      e.hp -= e.burnDps * dt;
+      const dealt = e.burnDps * dt;
+      e.hp -= dealt;
+      const owner = state.players[e.burnOwner ?? 0] ?? state.players[0];
+      if (owner && e.burnSrc) owner.dmgByPower[e.burnSrc] = (owner.dmgByPower[e.burnSrc] ?? 0) + dealt;
       if (rand() < 0.35) burst(state, e.x, e.y - e.r * 0.6, "#ff7a3c", 1, 55);
       if (e.hp <= 0) {
-        const owner = state.players[0];
         if (owner) killEnemy(state, e, owner);
         continue;
       }
@@ -4581,10 +4620,12 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
     }
     if (e.poisonT > 0) {
       e.poisonT -= dt;
-      e.hp -= e.poisonDps * dt;
+      const dealt = e.poisonDps * dt;
+      e.hp -= dealt;
+      const owner = state.players[e.poisonOwner ?? 0] ?? state.players[0];
+      if (owner && e.poisonSrc) owner.dmgByPower[e.poisonSrc] = (owner.dmgByPower[e.poisonSrc] ?? 0) + dealt;
       if (rand() < 0.25) burst(state, e.x, e.y - e.r * 0.5, "#7ee83c", 1, 40);
       if (e.hp <= 0) {
-        const owner = state.players[0];
         if (owner) killEnemy(state, e, owner);
         continue;
       }
@@ -4652,7 +4693,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
 
     // Afixos de elite que agem durante a luta.
     if (e.affix === "regenerador" && e.stunT <= 0 && e.hp < e.maxHp) {
-      e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.011 * dt);
+      e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.009 * dt);
       if (rand() < dt * 5) burst(state, e.x, e.y - e.r * 0.7, "#3ce88a", 1, 45);
     }
     if (e.affix === "atirador" && e.stunT <= 0) {
@@ -5157,7 +5198,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
             }
           }
           burst(state, e.x, e.y - e.r * 0.5, "#e8a8ff", 14, 110);
-          e.abilityT = Math.max(2.6, 3.4 - state.wave * 0.03) * (e.elite ? 0.82 : 1);
+          e.abilityT = Math.max(3.2, 4.2 - state.wave * 0.03) * (e.elite ? 0.82 : 1);
         } else {
           e.abilityT = 0.8; // placa cheia de filhote: espera vaga
         }
@@ -5484,6 +5525,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
         const ka = Math.atan2(p.y - e.y, p.x - e.x);
         if (hadShield && stats.synergies.some((x) => x.id === "bolhafortaleza") && e.hp > 0) {
           damageEnemy(state, e, 14 + (p.actives["escudo"] ?? 0) * 8, p, {
+            src: "escudo",
             knockX: -Math.cos(ka) * 300,
             knockY: -Math.sin(ka) * 300,
             canCrit: false,
@@ -5507,6 +5549,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
             for (const other of state.enemies) {
               if (other !== e && other.hp > 0 && dist2(e.x, e.y, other.x, other.y) < 130 * 130) {
                 other.poisonT = Math.max(other.poisonT, 2.5);
+                    other.poisonOwner = p.idx; other.poisonSrc = "veneno";
                 other.poisonDps = Math.max(other.poisonDps, 7 + (p.muts["veneno"] ?? 0) * 4);
               }
             }
