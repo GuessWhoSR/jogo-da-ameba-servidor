@@ -161,7 +161,15 @@ try {
   await action("addEssence", { clientId: host, amount: 100 });
   await action("saveVictory", { clientId: host, difficulty: 0 });
   const bought = await action("buyAccessory", { clientId: host, accessoryId: "florzinha" });
-  check("compra na loja debita e equipa", bought.ok && bought.wallet.coins === 460 && bought.wallet.equipped === "florzinha");
+  check("compra na loja debita e equipa", bought.ok && bought.wallet.coins === 460 && bought.wallet.equipped === "florzinha||");
+  // Três encaixes ao mesmo tempo: rosto e costas não derrubam a cabeça.
+  await action("addCoins", { clientId: host, amount: 240 });
+  const boughtFace = await action("buyAccessory", { clientId: host, accessoryId: "oculos-corrida" });
+  const boughtBack = await action("buyAccessory", { clientId: host, accessoryId: "mochila-explorador" });
+  check("três acessórios equipados juntos", boughtFace.ok && boughtBack.ok && boughtBack.wallet.equipped === "florzinha|oculos-corrida|mochila-explorador");
+  const removedFace = await action("equipAccessory", { clientId: host, accessoryId: null, slot: "rosto" });
+  check("tirar um encaixe mantém os outros", removedFace.ok && removedFace.wallet.equipped === "florzinha||mochila-explorador");
+  await action("equipAccessory", { clientId: host, accessoryId: "oculos-corrida" });
   const talent = await action("buyTalent", { clientId: host, talentId: "membrana-viva" });
   check("talento comprado com essência", talent.ok && talent.essence === 88);
   await action("saveRecord", {
