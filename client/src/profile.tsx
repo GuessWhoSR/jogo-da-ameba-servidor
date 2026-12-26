@@ -9,7 +9,7 @@ import {
   DIFFICULTIES,
   MUTATION_BY_ID,
   PASSIVE_BY_ID,
-  SKINS,
+  STRAINS,
   TALENT_BY_ID,
   TOTAL_WAVES,
   formatTime,
@@ -19,6 +19,7 @@ import { AmebaPreview } from "./previews";
 export interface PlayerProfile {
   name: string;
   skin: number;
+  strain: number;
   accessory: string | null;
   title: string | null;
   cleared: number;
@@ -113,7 +114,7 @@ export function ProfileView({
   const top = profile.damageByPower[0];
   const topDef = top ? powerDef(top.powerId) : undefined;
   const totalDamage = profile.damageByPower.reduce((acc, d) => acc + d.damage, 0);
-  const skinDef = SKINS[profile.skin] ?? SKINS[0]!;
+  const character = STRAINS[profile.strain] ?? STRAINS[0]!;
   const hours = Math.floor(profile.totalSeconds / 3600);
   const minutes = Math.floor((profile.totalSeconds % 3600) / 60);
   const playTime =
@@ -147,9 +148,10 @@ export function ProfileView({
         <div className="relative z-[1] flex flex-col items-center">
           <AmebaPreview
             muts={top && MUTATION_BY_ID.has(top.powerId) ? { [top.powerId]: 3 } : {}}
-            colorIdx={profile.skin}
+            colorIdx={0}
             size={132}
             accessory={profile.accessory}
+            character={profile.strain}
           />
           <p className="mt-1 max-w-full truncate text-2xl font-black text-white">
             {profile.title === "titulo-lenda" ? "👑 " : ""}
@@ -158,7 +160,7 @@ export function ProfileView({
           </p>
           <p className="text-sm font-bold text-white/60">
             {profile.title === "titulo-lenda" ? `${tr("Lenda da Placa")} · ` : ""}
-            {tr(skinDef.name)}
+            {tr(character.name)} · {tr(character.title)}
           </p>
           <div className="mt-2.5 flex flex-wrap justify-center gap-1.5">
             <span className="rounded-full border border-[#ffc24d]/60 bg-[#ffc24d]/15 px-3 py-1 text-sm font-black text-[#ffc24d]">

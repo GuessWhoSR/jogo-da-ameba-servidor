@@ -28,6 +28,7 @@ import {
 } from "./game";
 import { AmebaPreview, EnemyPreview } from "./previews";
 import { RarityBadge, rarityCardProps } from "./rarity";
+import { PowerIcon, PowerSprite } from "./sprite-dom";
 
 type Tab = "poderes" | "combos" | "bestiario" | "chefoes" | "guia";
 type PowerFilter = "todos" | "mutacoes" | "ativas" | "passivas" | "liberados" | "bloqueados";
@@ -120,12 +121,10 @@ function StatBar({ label, value, max, color }: { label: string; value: number; m
 
 export function Compendium({
   cleared,
-  skinIdx,
   onClose,
   discovered = [],
 }: {
   cleared: number;
-  skinIdx: number;
   onClose: () => void;
   discovered?: string[];
 }) {
@@ -325,16 +324,19 @@ export function Compendium({
                 >
                   <div className="flex items-start gap-3">
                     {selPower.kind === "passiva" ? (
-                      <div className="flex h-[104px] w-[104px] shrink-0 items-center justify-center text-6xl" aria-hidden="true">
-                        {selPower.icon}
+                      <div className="flex h-[104px] w-[104px] shrink-0 items-center justify-center">
+                        <PowerIcon powerId={selPower.id} icon={selPower.icon ?? ""} color={selPower.color} size={88} />
                       </div>
                     ) : (
-                      <div className="shrink-0">
+                      <div className="relative shrink-0">
                         <AmebaPreview
                           muts={{ [selPower.id]: selPower.max }}
-                          colorIdx={skinIdx}
+                          colorIdx={0}
                           size={104}
                         />
+                        <span className="absolute -right-2 -bottom-1 inline-flex">
+                          <PowerIcon powerId={selPower.id} icon={selPower.icon ?? ""} color={selPower.color} size={46} />
+                        </span>
                       </div>
                     )}
                     <div className="min-w-0 flex-1">
@@ -350,7 +352,6 @@ export function Compendium({
                         )}
                       </div>
                       <h3 className="mt-1.5 text-xl leading-tight font-black" style={{ color: selPower.color }}>
-                        {selPower.icon ? `${selPower.icon} ` : ""}
                         {tr(selPower.name)}
                       </h3>
                       <p className="text-sm font-bold text-white/65">{tr(selPower.tagline)}</p>
@@ -428,16 +429,21 @@ export function Compendium({
                       >
                         <RarityBadge rarity={p.rarity} small />
                         {p.kind === "passiva" ? (
-                          <span className="flex h-[76px] items-center text-5xl" aria-hidden="true">
-                            {p.icon}
+                          <span className="flex h-[76px] items-center">
+                            <PowerIcon powerId={p.id} icon={p.icon ?? ""} color={p.color} size={64} animated={p.rarity === "mitico" || p.rarity === "lendario"} />
                           </span>
                         ) : (
-                          <AmebaPreview
-                            muts={{ [p.id]: Math.min(3, p.max) }}
-                            colorIdx={skinIdx}
-                            size={76}
-                            animate={p.rarity === "mitico" || p.rarity === "lendario"}
-                          />
+                          <span className="relative inline-flex">
+                            <AmebaPreview
+                              muts={{ [p.id]: Math.min(3, p.max) }}
+                              colorIdx={0}
+                              size={76}
+                              animate={p.rarity === "mitico" || p.rarity === "lendario"}
+                            />
+                            <span className="absolute -right-2 -bottom-1 inline-flex">
+                              <PowerIcon powerId={p.id} icon={p.icon ?? ""} color={p.color} size={38} animated={false} />
+                            </span>
+                          </span>
                         )}
                         <span className="mt-0.5 text-[13px] leading-tight font-black" style={{ color: p.color }}>
                           {locked ? "🔒 " : ""}
@@ -725,7 +731,7 @@ export function Compendium({
               <div className="mt-3 space-y-2">
                 {STRAINS.map((st, i) => (
                   <article key={st.id} className="flex items-center gap-3 rounded-3xl border bg-black/28 p-3.5" style={{ borderColor: st.color }}>
-                    <AmebaPreview muts={{}} colorIdx={st.signatureSkin} size={84} character={i} />
+                    <AmebaPreview muts={{}} colorIdx={0} size={84} character={i} />
                     <div className="min-w-0">
                       <h4 className="font-black" style={{ color: st.color }}>{st.icon} {tr(st.name)} · {tr(st.title)}</h4>
                       <p className="mt-0.5 text-[15px] leading-snug">{tr(st.personality)}</p>
@@ -766,7 +772,7 @@ export function Compendium({
                         style={{ color: power.color }}
                         aria-label={tf("Abrir {0} no compêndio", tr(power.name))}
                       >
-                        {power.icon} {tr(power.name)}
+                        <span className="mr-1 inline-flex align-[-6px]"><PowerSprite powerId={power.id} icon={power.icon ?? ""} size={24} /></span>{tr(power.name)}
                       </button>
                     </p>
                   );
@@ -782,7 +788,7 @@ export function Compendium({
           {tab === "chefoes" && (
             <>
               <p className="mt-3 text-sm leading-snug text-[#a8d8c8]">
-                {tr("Um chefão guarda cada 5ª horda. No modo infinito eles voltam, cada vez mais fortes. Absorver chefões também libera skins — inclusive as míticas. Todo chefão muda de fase aos 50% de vida e entra em última fúria aos 25%: padrão mais rápido e pancadas telegrafadas com marcas vermelhas no chão — saia de cima da marca!")}</p>
+                {tr("Um chefão guarda cada 5ª horda. No modo infinito eles voltam, cada vez mais fortes. Todo chefão muda de fase aos 50% de vida e entra em última fúria aos 25%: padrão mais rápido e pancadas telegrafadas com marcas vermelhas no chão — saia de cima da marca!")}</p>
               <div className="mt-4 space-y-3">
                 {BOSSES.map((boss, i) => (
                   <article

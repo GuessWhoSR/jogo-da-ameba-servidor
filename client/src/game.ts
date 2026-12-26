@@ -1,5 +1,24 @@
 // Jogo da Ameba — simulation core. Pure state + step function so the host
 // phone can simulate both players and ship snapshots to the guest.
+//
+// ===== COMO ADICIONAR CONTEÚDO NOVO (sistema fácil de expandir) =====
+// Poder novo: 1 registro em MUTATIONS (ou ACTIVES) abaixo + o efeito em
+//   applyMutation/useActive + ícone em artes/poderes/<id>.webp e rodar
+//   artes/montar-atlas.py. Nome/descrição EN em client/src/i18n.ts.
+// Passiva da lojinha: 1 registro em SHOP_PASSIVES + efeito onde ela age
+//   + ícone igual ao poder. A lojinha e o compêndio leem o catálogo.
+// Acessório novo: 1 registro em ACCESSORIES (slot cabeca/rosto/costas,
+//   sempre NO FIM da lista pra não quebrar código de sincronização) +
+//   preço/encaixe espelhados em server/src/actions.ts + arte em
+//   artes/acessorios/<id>.webp + montar-atlas.py. Encaixe fino opcional
+//   em ACCESSORY_FIT (render.ts). Loja/prévia leem o catálogo.
+// Personagem novo: 1 registro em STRAINS + sprites base/ataque/dano em
+//   artes/personagens/ + registro em CHARACTER_SPRITES (sprites.ts).
+// Bicho novo: EnemyKind + registro em ENEMY_KINDS (nome biológico +
+//   apelido) + comportamento no step + sprite em artes/bichos/ +
+//   ENEMY_SPRITES (sprites.ts). Chefão novo: registro em BOSSES +
+//   sprite em artes/chefoes/ + BOSS_SPRITES; fases 50%/25% e fúria já
+//   animam sozinhas. Arte de tudo mora em artes/ (ver artes/README.md).
 
 export const ARENA_R = 1280;
 
@@ -1053,6 +1072,11 @@ export function unlockedPowerIds(cleared: number): string[] {
   return [...MUTATIONS, ...ACTIVES].filter((d) => isUnlocked(d.id, cleared)).map((d) => d.id);
 }
 
+// LEGADO: skins de corpo foram removidas do jogo (skin agora é só
+// acessório: cabeça/rosto/costas). Esta tabela fica como registro
+// histórico e base da conversão única no servidor: cada skin já
+// desbloqueada vira moedas da loja e cada exclusiva de Fragmentos
+// comprada devolve os 120 🔮. Nenhuma tela oferece skin de corpo.
 export interface SkinDef {
   id: string;
   name: string;
@@ -1118,7 +1142,7 @@ export function skinUnlocked(skin: SkinDef, cleared: number, bossesTotal: number
 // 3 do dia paga +10 de bônus: no máximo 28 por dia. A lojinha
 // exclusiva só vende o que a moeda normal não compra, com preço pra
 // juntar por alguns dias: consumível em ~meio dia de missões, título
-// em ~2–3 dias, cepa rara em ~3–4 e a skin rotativa em ~4–5 dias
+// em ~2–3 dias, cepa rara em ~3–4 e o acessório da semana em ~4–5 dias
 // fechando tudo (mais tempo pra quem faz 1–2 missões por dia).
 export const FRAGMENT_PER_MISSION = 6;
 export const FRAGMENT_ALL_MISSIONS_BONUS = 10;
@@ -1134,7 +1158,7 @@ export interface FragmentItemDef {
   kind: "permanente" | "consumivel" | "boost";
 }
 export const FRAGMENT_ITEMS: FragmentItemDef[] = [
-  { id: "skin-rotativa", name: "Skin Exclusiva da Semana", icon: "🎨", price: 120, kind: "permanente", desc: "Uma skin que só existe aqui, trocando toda semana. Comprou, é sua pra sempre — a da semana que vem é outra!" },
+  { id: "acessorio-semana", name: "Acessório da Semana", icon: "🎩", price: 120, kind: "permanente", desc: "Um acessório exclusivo em destaque, trocando toda semana. Comprou, é seu pra sempre — o da semana que vem é outro!" },
   { id: "cepa-primordial", name: "Personagem: Astra Primordial", icon: "🔮", price: 90, kind: "permanente", desc: "Desbloqueia a personagem rara Astra, a Primordial: nasce com Núcleo, +8% de dano, +8% de vida e +10% de essência no fim da partida, mas nada 5% mais devagar." },
   { id: "titulo-lenda", name: "Título: Lenda da Placa", icon: "👑", price: 70, kind: "permanente", desc: "Vaidade pura: seu nome no ranking ganha o título 👑 Lenda da Placa com moldura dourada brilhando." },
   { id: "essencia-dobrada", name: "Essência Dobrada ×3 runs", icon: "✨", price: 25, kind: "boost", desc: "As próximas 3 partidas pagam o dobro de Essência Primordial. Empilha se comprar de novo." },
@@ -1143,21 +1167,21 @@ export const FRAGMENT_ITEMS: FragmentItemDef[] = [
 ];
 export const FRAGMENT_ITEM_BY_ID = new Map(FRAGMENT_ITEMS.map((i) => [i.id, i]));
 
-// Skins exclusivas da lojinha de fragmentos (rotativas por semana).
-// Ficam no fim de SKINS; clearedReq alto = não liberam por chefão nem
-// dificuldade, só comprando com fragmento na semana delas.
-export const FRAGMENT_SKIN_IDS = [
-  "fragmento-violeta",
-  "coracao-de-petri",
-  "eclipse-dourado",
-  "aurora-fragmentada",
+// Acessórios exclusivos em destaque na lojinha de Fragmentos, um por
+// semana (antes era skin de corpo; skin agora é só acessório). Também
+// dá pra comprar com moedas na loja normal.
+export const FRAGMENT_ACCESSORY_IDS = [
+  "corrente-ouro",
+  "mochila-jato",
+  "monoculo",
+  "bandana-vermelha",
 ];
-// Semana do ano (1–53) pra rotação: mesma skin pra todo mundo na
+// Semana do ano (1–53) pra rotação: mesmo acessório pra todo mundo na
 // mesma semana, trocando na virada da semana.
-export function fragmentSkinIdForDate(date: Date): string {
+export function fragmentAccessoryIdForDate(date: Date): string {
   const start = new Date(date.getFullYear(), 0, 1);
   const week = Math.floor((date.getTime() - start.getTime()) / (7 * 24 * 3600 * 1000));
-  return FRAGMENT_SKIN_IDS[week % FRAGMENT_SKIN_IDS.length] ?? FRAGMENT_SKIN_IDS[0]!;
+  return FRAGMENT_ACCESSORY_IDS[week % FRAGMENT_ACCESSORY_IDS.length] ?? FRAGMENT_ACCESSORY_IDS[0]!;
 }
 
 // ---- accessories: silly cosmetics bought with coins earned in runs ----
@@ -1259,6 +1283,11 @@ ACCESSORIES.push(
   { id: "capa-rasgada", name: "Capa Rasgada", rarity: "raro", price: 450, tagline: "Sobreviveu a hordas demais", slot: "costas" },
   { id: "fedora-mafioso", name: "Fedora de Mafioso", rarity: "epico", price: 900, tagline: "Respeito na família da placa", slot: "cabeca" },
   { id: "mascara-oni", name: "Máscara Oni", rarity: "epico", price: 950, tagline: "O terror que mora na placa", slot: "rosto" },
+  // Exclusivos da reformulação visual (também giram na lojinha de Fragmentos).
+  { id: "corrente-ouro", name: "Corrente de Ouro", rarity: "epico", price: 1500, tagline: "Brilho de chefão, sem precisar ser chefão", slot: "rosto" },
+  { id: "bandana-vermelha", name: "Bandana do Caçador", rarity: "lendario", price: 2400, tagline: "Amarrada por quem já viu a placa inteira", slot: "cabeca" },
+  { id: "monoculo", name: "Monóculo do Estrategista", rarity: "epico", price: 1100, tagline: "Enxerga a horda antes dela enxergar você", slot: "rosto" },
+  { id: "mochila-jato", name: "Mochila a Jato", rarity: "lendario", price: 2800, tagline: "Fugir com estilo também é estratégia", slot: "costas" },
 );
 
 export const ACCESSORY_BY_ID = new Map(ACCESSORIES.map((a) => [a.id, a]));
@@ -1517,9 +1546,8 @@ export interface StrainDef {
   color: string;
   desc: string;
   startPower: string | null;
-  // Skin assinatura do personagem (índice em SKINS) pros retratos.
-  signatureSkin: number;
-  // Silhueta desenhada por código em render.ts: largura do corpo,
+  // Silhueta reserva desenhada por código em render.ts (antes do atlas
+  // carregar): largura do corpo,
   // tamanho do braço, sobrancelha, presas, orelhas, espinhos, filhotes.
   shape: {
     bulk: number;
@@ -1534,14 +1562,14 @@ export interface StrainDef {
   };
 }
 export const STRAINS: StrainDef[] = [
-  { id: "classica", name: "Gronk", title: "O Equilibrado", personality: "O clássico da placa. Faz de tudo bem, sem frescura.", icon: "🫧", color: "#63e62e", desc: "Sem regra extra: o personagem de sempre, bom pra aprender a placa.", startPower: null, signatureSkin: 0, shape: { bulk: 1, arm: 1, brow: 1, fangs: 1, ears: false, spikes: false, minis: 0, shard: false, tuft: true } },
-  { id: "tanque", name: "Brutus", title: "O Tanque", personality: "Paredão de músculo. Segura a linha e nem pisca.", icon: "🧱", color: "#38c8ff", desc: "Nasce com Carapaça: +30% de vida, +2 de armadura extra e +5% de dano, mas nada 3% mais devagar.", startPower: "carapaca", signatureSkin: 1, shape: { bulk: 1.22, arm: 1.45, brow: 1.3, fangs: 0, ears: false, spikes: false, minis: 0, shard: false, tuft: false } },
-  { id: "predadora", name: "Vex", title: "O Predador", personality: "Magro, rápido e sem piedade. Sorri antes de morder.", icon: "🐾", color: "#ff5c3c", desc: "Nasce com Garra: +12% de dano e +6% de velocidade, mas -8% de vida.", startPower: "garra", signatureSkin: 5, shape: { bulk: 0.86, arm: 0.9, brow: 1.15, fangs: 2, ears: false, spikes: true, minis: 0, shard: false, tuft: false } },
-  { id: "enxame", name: "Murk", title: "O Enxame", personality: "Pequeno sozinho. Perigoso em grupo — e ele traz o grupo.", icon: "🐜", color: "#c792ff", desc: "Nasce com Divisão Celular: mini-amebas desde o começo e +20% de ímã de DNA, mas -8% de vida.", startPower: "divisao", signatureSkin: 4, shape: { bulk: 1.05, arm: 0.95, brow: 1, fangs: 1, ears: false, spikes: false, minis: 3, shard: false, tuft: true } },
-  { id: "vampira", name: "Noctis", title: "O Vampiro", personality: "Frio, preciso e sempre com fome. Se alimenta de quem encosta.", icon: "🩸", color: "#e8e4f4", desc: "Nasce com Presas: rouba vida ao bater e ao absorver, mas -6% de vida.", startPower: "presas", signatureSkin: 7, shape: { bulk: 0.98, arm: 1, brow: 0.9, fangs: 2, ears: true, spikes: false, minis: 0, shard: false, tuft: true } },
+  { id: "classica", name: "Gronk", title: "O Equilibrado", personality: "O clássico da placa. Faz de tudo bem, sem frescura.", icon: "🫧", color: "#63e62e", desc: "Sem regra extra: o personagem de sempre, bom pra aprender a placa.", startPower: null, shape: { bulk: 1, arm: 1, brow: 1, fangs: 1, ears: false, spikes: false, minis: 0, shard: false, tuft: true } },
+  { id: "tanque", name: "Brutus", title: "O Tanque", personality: "Paredão de músculo. Segura a linha e nem pisca.", icon: "🧱", color: "#38c8ff", desc: "Nasce com Carapaça: +30% de vida, +2 de armadura extra e +5% de dano, mas nada 3% mais devagar.", startPower: "carapaca", shape: { bulk: 1.22, arm: 1.45, brow: 1.3, fangs: 0, ears: false, spikes: false, minis: 0, shard: false, tuft: false } },
+  { id: "predadora", name: "Vex", title: "O Predador", personality: "Magro, rápido e sem piedade. Sorri antes de morder.", icon: "🐾", color: "#ff5c3c", desc: "Nasce com Garra: +12% de dano e +6% de velocidade, mas -8% de vida.", startPower: "garra", shape: { bulk: 0.86, arm: 0.9, brow: 1.15, fangs: 2, ears: false, spikes: true, minis: 0, shard: false, tuft: false } },
+  { id: "enxame", name: "Murk", title: "O Enxame", personality: "Pequeno sozinho. Perigoso em grupo — e ele traz o grupo.", icon: "🐜", color: "#c792ff", desc: "Nasce com Divisão Celular: mini-amebas desde o começo e +20% de ímã de DNA, mas -8% de vida.", startPower: "divisao", shape: { bulk: 1.05, arm: 0.95, brow: 1, fangs: 1, ears: false, spikes: false, minis: 3, shard: false, tuft: true } },
+  { id: "vampira", name: "Noctis", title: "O Vampiro", personality: "Frio, preciso e sempre com fome. Se alimenta de quem encosta.", icon: "🩸", color: "#e8e4f4", desc: "Nasce com Presas: rouba vida ao bater e ao absorver, mas -6% de vida.", startPower: "presas", shape: { bulk: 0.98, arm: 1, brow: 0.9, fangs: 2, ears: true, spikes: false, minis: 0, shard: false, tuft: true } },
   // Personagem raro da lojinha de Fragmentos 🔮 (desbloqueio permanente;
   // quem já tinha a cepa mantém a Astra desbloqueada).
-  { id: "primordial", name: "Astra", title: "A Primordial", personality: "Nasceu antes da placa ter nome. Carrega um fragmento do começo.", icon: "🔮", color: "#c792ff", desc: "Personagem rara dos Fragmentos: nasce com Núcleo, +8% de dano, +8% de vida e +10% de essência no fim, mas nada 5% mais devagar.", startPower: "nucleo", signatureSkin: 27, shape: { bulk: 1, arm: 1.05, brow: 1, fangs: 1, ears: false, spikes: false, minis: 0, shard: true, tuft: false } },
+  { id: "primordial", name: "Astra", title: "A Primordial", personality: "Nasceu antes da placa ter nome. Carrega um fragmento do começo.", icon: "🔮", color: "#c792ff", desc: "Personagem rara dos Fragmentos: nasce com Núcleo, +8% de dano, +8% de vida e +10% de essência no fim, mas nada 5% mais devagar.", startPower: "nucleo", shape: { bulk: 1, arm: 1.05, brow: 1, fangs: 1, ears: false, spikes: false, minis: 0, shard: true, tuft: false } },
 ];
 // Nome novo da mesma lista: cepa virou personagem.
 export const CHARACTERS = STRAINS;

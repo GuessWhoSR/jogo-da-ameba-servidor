@@ -32,7 +32,6 @@ import {
   PETRI_EVENT_BY_ID,
   POWER_RARITIES,
   RARITIES,
-  SKINS,
   STRAINS,
   SIGNAL_DEFS,
   SYNERGIES,
@@ -42,7 +41,6 @@ import {
   isBossWave, passivePrice, passiveSellValue, rerollChoice, rerollPrice, rerollShop,
   seedForDay, skipEvent,
   potionPrice, powerRarityDef,
-  skinUnlocked,
   unlockedPowerIds,
   activeSynergies,
   applyChoice,
@@ -53,6 +51,12 @@ import {
   deserialize,
   essenceForArena,
   essenceForRun,
+  ESSENCE_DIFFICULTY_MUL,
+  FRAGMENT_ITEMS,
+  ACCESSORY_BY_ID,
+  fragmentAccessoryIdForDate,
+  shopCoinsCredited,
+  shopCoinsForCampaign,
   formatTime,
   predictGuestPlayer,
   remainingInWave,
@@ -60,11 +64,6 @@ import {
   statsFor,
   step,
   totalTalentPoints,
-  ESSENCE_DIFFICULTY_MUL,
-  FRAGMENT_ITEMS,
-  fragmentSkinIdForDate,
-  shopCoinsCredited,
-  shopCoinsForCampaign,
   type GameEvent,
   type GameState,
   type GuestPrediction,
@@ -83,6 +82,7 @@ import {
   type RelayRoomInfo,
 } from "./relay";
 import { AmebaPreview } from "./previews";
+import { PowerIcon, PowerSprite, SpriteImg } from "./sprite-dom";
 import "./fonts";
 import menuBgTall from "./assets/menu-bg-tall.webp";
 import menuBgWide from "./assets/menu-bg-wide.webp";
@@ -146,7 +146,7 @@ const MENU_TABS: { id: MenuTab; icon: string; label: string; color: string }[] =
   { id: "jogar", icon: "🎮", label: "Jogar", color: "#2ee6a8" },
   { id: "multi", icon: "👥", label: "Multijogador", color: "#38c8ff" },
   { id: "talentos", icon: "🌳", label: "Talentos", color: "#c792ff" },
-  { id: "skins", icon: "🎨", label: "Skins", color: "#ff8ad8" },
+  { id: "skins", icon: "🎩", label: "Acessórios", color: "#ff8ad8" },
   { id: "loja", icon: "🛍️", label: "Loja", color: "#ffc24d" },
   { id: "compendio", icon: "📖", label: "Compêndio", color: "#ffe9a8" },
   { id: "ranking", icon: "🏆", label: "Ranking", color: "#38c8ff" },
@@ -438,11 +438,9 @@ function MenuBackdrop({ dim }: { dim: boolean }) {
 // olha pro toque/cursor. Tocar nela dá um apertãozinho de gelatina.
 function HeroAmeba({
   character = 0,
-  skinIdx = 0,
   accessory = null,
 }: {
   character?: number;
-  skinIdx?: number;
   accessory?: string | null;
 }) {
   const squashRef = useRef<HTMLDivElement>(null);
@@ -467,10 +465,10 @@ function HeroAmeba({
           style={{ transformOrigin: "50% 88%" }}
         >
           {/* O personagem do jogador, desenhado igualzinho ao jogo:
-              corpo novo, skin e os três acessórios equipados. */}
+              cara própria dele e os três acessórios equipados. */}
           <AmebaPreview
             muts={{}}
-            colorIdx={skinIdx}
+            colorIdx={0}
             size={440}
             accessory={accessory}
             character={character}
@@ -483,14 +481,13 @@ function HeroAmeba({
     </div>
   );
 }
-// Sua ameba atual na tela inicial: a ameba do jogador (skin e
-// acessório equipados, desenhada igualzinho ao jogo) flutuando numa
-// bolha de vidro ao lado do menu, com plaquinha de nome/skin.
-// Tocar nela abre a aba de Skins. Atualiza na hora ao trocar de
-// skin ou acessório, porque lê o mesmo estado do progresso.
+// Sua ameba atual na tela inicial: o personagem do jogador com os
+// acessórios equipados, desenhado igualzinho ao jogo, flutuando numa
+// bolha de vidro ao lado do menu, com plaquinha de nome/personagem.
+// Tocar nela abre a aba de Acessórios. Atualiza na hora ao trocar de
+// personagem ou acessório, porque lê o mesmo estado do progresso.
 function PlayerAmebaBubble({
-  skinIdx,
-  skinName,
+  characterName,
   glow,
   accessory,
   character = 0,
@@ -498,8 +495,7 @@ function PlayerAmebaBubble({
   playerName,
   onOpen,
 }: {
-  skinIdx: number;
-  skinName: string;
+  characterName: string;
   glow: string;
   accessory: string | null;
   character?: number;
@@ -511,7 +507,7 @@ function PlayerAmebaBubble({
     <button
       type="button"
       onClick={onOpen}
-      aria-label={tf("Sua ameba atual: {0}, skin {1}{2}. Abrir skins", playerName, tr(skinName), accessoryName ? tf(", vestindo {0}", tr(accessoryName)) : "")}
+      aria-label={tf("Seu personagem atual: {0}, {1}{2}. Abrir acessórios", playerName, tr(characterName), accessoryName ? tf(", vestindo {0}", tr(accessoryName)) : "")}
       className="group block w-full text-center transition active:scale-95"
     >
       <span className="hero-float relative block aspect-square w-full">
@@ -526,7 +522,7 @@ function PlayerAmebaBubble({
           <span className="menu-bubble absolute bottom-[8%] left-[48%] block h-1 w-1 rounded-full border border-white/60 bg-white/20" style={{ "--bubble-time": "6s", "--bubble-delay": "-1s", "--bubble-drift": "0.3rem", "--bubble-opacity": 0.9 } as CSSProperties} />
           {/* A ameba do jogador, viva, igual à do jogo */}
           <span className="absolute inset-[4%] block">
-            <AmebaPreview muts={{}} colorIdx={skinIdx} size={260} accessory={accessory} character={character} zoom={0.31} className="h-full w-full" />
+            <AmebaPreview muts={{}} colorIdx={0} size={260} accessory={accessory} character={character} zoom={0.31} className="h-full w-full" />
           </span>
           {/* Brilho do vidro */}
           <span className="pointer-events-none absolute top-[7%] left-[14%] block h-[22%] w-[38%] -rotate-[24deg] rounded-full bg-white/45 blur-[6px]" />
@@ -534,13 +530,13 @@ function PlayerAmebaBubble({
         {/* Sombra suave embaixo da bolha */}
         <span className="hero-shadow absolute -bottom-[7%] left-1/2 block h-[7%] w-[64%] -translate-x-1/2 rounded-full bg-[#010a1e] blur-md" />
       </span>
-      {/* Plaquinha: nome, skin e acessório atuais */}
+      {/* Plaquinha: nome, personagem e acessórios atuais */}
       <span className="relative left-1/2 z-10 -mt-3 block w-max max-w-[52vw] -translate-x-1/2 rounded-2xl border border-white/25 bg-[#03182e]/70 px-3 py-1.5 shadow-[0_10px_26px_rgba(0,8,26,0.5)] backdrop-blur-sm min-[900px]:-mt-5 min-[900px]:max-w-[320px] min-[900px]:px-4 min-[900px]:py-2">
         <span className="block text-[13px] leading-tight font-black tracking-wide text-white uppercase italic min-[900px]:text-base">
           {playerName}
         </span>
         <span className="block text-[11px] leading-tight font-bold text-[#9fe8ff] min-[900px]:text-sm">
-          {tr(skinName)}
+          {tr(characterName)}
           {accessoryName ? <span className="block">{tr(accessoryName)}</span> : null}
         </span>
       </span>
@@ -921,7 +917,7 @@ function BuildPanel({
                 background: isSel ? `${e.color}30` : undefined,
               }}
             >
-              <span className="text-[26px] leading-none" aria-hidden="true">{e.icon}</span>
+              <PowerIcon powerId={e.id} icon={e.icon} color={e.color} size={42} animated={false} />
               <span className="mt-1.5 flex gap-0.5" aria-hidden="true">
                 {Array.from({ length: e.max }, (_, i) => (
                   <span
@@ -999,7 +995,7 @@ function BuildPanel({
             style={{ borderColor: selected.color }}
           >
             <div className="flex items-start gap-3">
-              <span className="power-badge text-4xl leading-none" style={{ "--power": selected.color } as CSSProperties} aria-hidden="true">{selected.icon}</span>
+              <PowerIcon powerId={selected.id} icon={selected.icon} color={selected.color} size={58} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <RarityBadge rarity={selected.rarity} small />
@@ -1128,7 +1124,6 @@ export function App() {
   // null = tela inicial (menu em lista); uma aba abre a seção dela.
   const [menuTab, setMenuTab] = useState<MenuTab | null>(null);
   const [difficulty, setDifficulty] = useState(0);
-  const [skin, setSkin] = useState(0);
   const [roomDifficulty, setRoomDifficulty] = useState(0);
   const [roster, setRoster] = useState<RosterPlayer[]>([]);
   const [mySlot, setMySlot] = useState(0);
@@ -1417,7 +1412,8 @@ export function App() {
   const fragments = fragment?.fragments ?? 0;
   const fragmentItems = fragment?.items ?? [];
   const essenceBoostRuns = fragment?.essenceBoostRuns ?? 0;
-  const weeklyFragmentSkin = SKINS.find((sk) => sk.id === fragmentSkinIdForDate(new Date()));
+  const weeklyFragmentAccessory = ACCESSORY_BY_ID.get(fragmentAccessoryIdForDate(new Date()));
+  const skinConversion = progress.data?.skinConversion ?? { coins: 0, fragments: 0, skins: 0 };
   const essence = progress.data?.essence ?? 0;
   const myTalents = progress.data?.talents ?? {};
   const myTalentPoints = totalTalentPoints(myTalents);
@@ -1431,8 +1427,9 @@ export function App() {
   useEffect(() => {
     if (!rankDiffTouchedRef.current) setRankDifficulty(selDifficulty);
   }, [selDifficulty]);
-  const selSkinDef = SKINS[skin] ?? SKINS[0]!;
-  const selSkin = skinUnlocked(selSkinDef, cleared, bossesTotal) || fragmentItems.includes(selSkinDef.id) ? skin : 0;
+  // Skin de corpo não existe mais: o campo antigo do protocolo viaja
+  // sempre 0 e o personagem mostra a cara própria dele.
+  const selSkin = 0;
   const strainUnlocked = (i: number) => (STRAINS[i]?.id !== "primordial" || fragmentItems.includes("cepa-primordial"));
   const selStrain = strainUnlocked(strain) ? strain : 0;
 
@@ -1703,7 +1700,6 @@ export function App() {
       setDifficulty(Math.min(DIFFICULTIES.length - 1, Math.max(0, prefs.difficulty)));
     }
     if (!dirty.has("skin")) {
-      setSkin(Math.min(SKINS.length - 1, Math.max(0, prefs.skin)));
     }
     if (!dirty.has("lastPicks")) {
       lastPicksRef.current = prefs.lastPicks;
@@ -2582,7 +2578,8 @@ export function App() {
       const res = await api.joinArena({
         clientId,
         name: myName,
-        skin: selSkin,
+        // Campo antigo "skin" agora carrega o personagem escolhido.
+        skin: selStrain,
         accessory: equippedAccessory,
       });
       if (!res.ok) {
@@ -2597,7 +2594,7 @@ export function App() {
       const me = {
         id: res.myId,
         name: myName,
-        skin: selSkin,
+        skin: selStrain,
         accessory: equippedAccessory,
         talents: myTalents,
       };
@@ -3268,7 +3265,7 @@ export function App() {
           const rejoin = await api.joinArena({
             clientId,
             name: myName,
-            skin: selSkin,
+            skin: selStrain,
             accessory: equippedAccessory,
           });
           if (rejoin.ok) {
@@ -3843,7 +3840,7 @@ export function App() {
       : undefined;
     const diffDef = DIFFICULTIES[hud.difficulty] ?? DIFFICULTIES[0]!;
     const ownedActives = ACTIVES.filter((a) => (hud.actives[a.id] ?? 0) > 0);
-    // Compartilhar build: gera a imagem da ameba evoluída (skin,
+    // Compartilhar build: gera a imagem da ameba evoluída (personagem,
     // acessório e mutações reais) e abre o menu nativo do celular ou
     // baixa o PNG. Tudo no cliente, sem sair do jogo.
     const shareBuild = async () => {
@@ -4137,7 +4134,7 @@ export function App() {
                     triggerActive(def.id);
                   }}
                 >
-                  <span className="text-2xl leading-none">{def.icon}</span>
+                  <PowerSprite powerId={def.id} icon={def.icon} size={36} className="rounded-full" />
                   <span className="mt-0.5 text-[9px] font-black tracking-wide text-white/90">
                     {ready ? def.name.split(" ")[0]?.toUpperCase() : `${Math.ceil(cd)}s`}
                   </span>
@@ -4165,7 +4162,7 @@ export function App() {
             inputRef.current.dash = true;
           }}
         >
-          💨
+          <PowerSprite powerId="dash" icon="💨" size={46} className="rounded-full" />
         </button>
         <div className="pointer-events-none absolute right-5 bottom-4 w-20 text-center text-[11px] font-bold text-white/80 pb-safe">
           {tr("IMPULSO")}</div>
@@ -4313,7 +4310,7 @@ export function App() {
                           className="flex flex-1 flex-col items-center px-1.5 pt-2.5 pb-2.5 text-center transition-transform active:scale-95 disabled:opacity-45 sm:px-2 sm:pt-3"
                         >
                           <RarityBadge rarity={def.rarity} small />
-                          <span className="power-badge mt-1.5 text-[30px] leading-none sm:text-[34px]" style={{ "--power": def.color } as CSSProperties} aria-hidden="true">{def.icon}</span>
+                          <span className="mt-1.5 inline-flex"><PowerIcon powerId={def.id} icon={def.icon} color={def.color} size={56} /></span>
                           <span className="mt-1.5 text-[13px] leading-tight font-black break-words sm:text-sm" style={{ color: def.color }}>
                             {tr(def.name)}
                           </span>
@@ -4405,7 +4402,7 @@ export function App() {
                 </div>
               )}
               <p className="mt-2 text-center text-[11px] font-bold text-white/55">
-                {tr("🪙 Moedas da run só valem dentro da partida (passiva, roleta e poção) — o que sobrar não vira carteira. 💰 Moedas da loja de skins caem a cada horda vencida.")}{!hud.modifiers.includes("sem-loja") && (
+                {tr("🪙 Moedas da run só valem dentro da partida (passiva, roleta e poção) — o que sobrar não vira carteira. 💰 Moedas da loja de acessórios caem a cada horda vencida.")}{!hud.modifiers.includes("sem-loja") && (
                   <>
                     {" "}★★★ {hud.shopPity >= SHOP_PITY_LIMIT
                       ? tr("épico+ garantido na próxima vitrine!")
@@ -4549,7 +4546,7 @@ export function App() {
                       </span>
                       <span className="relative inline-flex">
                         <AmebaPreview muts={previewMuts} colorIdx={hud.skin} size={64} accessory={equippedAccessory} character={hud.strain} />
-                        <span className="power-badge power-badge-sm absolute -right-2 -bottom-1 text-[22px] leading-none" style={{ "--power": def.color } as CSSProperties} aria-hidden="true">{def.icon}</span>
+                        <span className="absolute -right-2 -bottom-1 inline-flex"><PowerIcon powerId={def.id} icon={def.icon} color={def.color} size={38} /></span>
                       </span>
                       <span
                         className="mt-0.5 flex min-h-8 items-center text-[13px] leading-tight font-black break-words sm:text-base"
@@ -4713,10 +4710,6 @@ export function App() {
                     {tr("🔓 Dificuldade")}{" "}<span style={{ color: DIFFICULTIES[hud.difficulty + 1]!.color }}>{tr(DIFFICULTIES[hud.difficulty + 1]!.name)}</span> {" "}{tr("liberada")}{" "}{tr("(DNA ×")}{DIFFICULTIES[hud.difficulty + 1]!.xpMul})
                   </p>
                 )}
-                {SKINS.filter((sk) => sk.clearedReq === hud.difficulty + 1).map((sk) => (
-                  <p key={sk.id} className="rounded-2xl bg-black/30 px-4 py-2.5">
-                    {tr("🔓 Skin")}{" "}<span style={{ color: sk.body }}>{tr(sk.name)}</span> {" "}{tr("liberada")}</p>
-                ))}
                 {Object.entries(LOCKED_BY)
                   .filter(([, req]) => req === hud.difficulty)
                   .map(([id]) => {
@@ -5070,15 +5063,14 @@ export function App() {
       <SafeAreaTopScrim backgroundColor="transparent" />
       {menuTab === null && (
         <div className="absolute top-[8.5%] right-0 z-[5] hidden w-32 sm:w-44 min-[900px]:block lg:top-[13%] lg:right-[4%] lg:w-[430px]">
-          <HeroAmeba character={selStrain} skinIdx={selSkin} accessory={equippedAccessory} />
+          <HeroAmeba character={selStrain} accessory={equippedAccessory} />
         </div>
       )}
       {menuTab === null && (
-        <div className="absolute top-[190px] left-1/2 z-[6] w-[140px] -translate-x-1/2 min-[900px]:top-auto min-[900px]:right-[6.5%] min-[900px]:bottom-[5%] min-[900px]:left-auto min-[900px]:w-[216px] min-[900px]:translate-x-0">
+        <div className="absolute top-[242px] left-1/2 z-[6] w-[120px] -translate-x-1/2 min-[900px]:top-auto min-[900px]:right-[6.5%] min-[900px]:bottom-[5%] min-[900px]:left-auto min-[900px]:w-[216px] min-[900px]:translate-x-0">
           <PlayerAmebaBubble
-            skinIdx={selSkin}
-            skinName={(SKINS[selSkin] ?? selSkinDef).name}
-            glow={(SKINS[selSkin] ?? selSkinDef).glow}
+            characterName={`${(STRAINS[selStrain] ?? STRAINS[0]!).name} · ${(STRAINS[selStrain] ?? STRAINS[0]!).title}`}
+            glow={`${(STRAINS[selStrain] ?? STRAINS[0]!).color}88`}
             accessory={equippedAccessory}
             character={selStrain}
             accessoryName={equippedNames.length ? equippedNames.join(" · ") : null}
@@ -5113,7 +5105,7 @@ export function App() {
             </div>
 
             <nav
-              className="mt-[190px] grid w-full grid-cols-3 gap-2 min-[900px]:mt-4 min-[900px]:flex min-[900px]:w-full min-[900px]:max-w-[450px] min-[900px]:flex-col min-[900px]:gap-1"
+              className="mt-[224px] grid w-full grid-cols-3 gap-2 min-[900px]:mt-4 min-[900px]:flex min-[900px]:w-full min-[900px]:max-w-[450px] min-[900px]:flex-col min-[900px]:gap-1"
               aria-label={tr("Menu principal")}
             >
               {MENU_TABS.map((tab, i) => {
@@ -5332,7 +5324,7 @@ export function App() {
                 background: selStrain === i ? `${st.color}22` : "rgba(0,0,0,0.28)",
               }}
             >
-              <AmebaPreview muts={{}} colorIdx={st.signatureSkin} size={76} accessory={null} character={i} animate={selStrain === i} />
+              <AmebaPreview muts={{}} colorIdx={0} size={76} accessory={null} character={i} animate={selStrain === i} />
               <span className="mt-0.5 text-[15px] leading-tight font-black" style={{ color: st.color }}>
                 {locked ? "🔒 " : ""}{tr(st.name)}
               </span>
@@ -5888,95 +5880,65 @@ export function App() {
         {menuTab === "skins" && (
           <>
         <div className="mt-6 flex items-center gap-3">
-          <h2 className="text-xl font-black" style={{ color: "#ff8ad8" }}>{tr("🎨 Sua ameba")}</h2>
+          <h2 className="text-xl font-black" style={{ color: "#ff8ad8" }}>{tr("🎩 Acessórios")}</h2>
           <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
         </div>
-        <p className="mt-1 text-sm font-bold text-white/60">{tr("Escolha a skin que vai pra placa com você.")}</p>
-        {/* Skin selector */}
-        <p className="mt-2 text-[13px] font-bold text-white/60">
-          👹 {bossesTotal} {" "}{tr("chefões absorvidos no total — absorva mais pra liberar skins novas.")}</p>
-        <p className="mt-1 text-[13px] font-bold text-white/60">
-          {tr("As")}{" "}<span className="font-black text-[#ff4dd8]">{tr("míticas ★★★★★")}</span> {" "}{tr("têm efeito vivo: chamas, raios, anéis neon e luz se mexendo. Absorva chefões pra liberar!")}</p>
-        <div className="lab-hero mt-3 rounded-[1.75rem] px-4 pt-7 pb-4 text-center" aria-label={tf("Pré-visualização da skin {0}", tr((SKINS[selSkin] ?? selSkinDef).name))}>
+        <p className="mt-1 text-sm font-bold text-white/60">{tr("Skin agora é só acessório: cabeça, rosto e costas equipados ao mesmo tempo. Seu personagem tem a cara própria dele — nada por cima apagando quem ele é.")}</p>
+        {skinConversion.skins > 0 && (
+          <p className="mt-2 rounded-2xl border-2 border-[#ffc24d]/60 bg-black/30 px-4 py-2.5 text-sm font-bold text-[#ffe9a8]" role="status">
+            {tf("Suas skins de corpo antigas viraram {0} 💰 moedas da loja{1} — ninguém perdeu nada, é só gastar nos acessórios.", skinConversion.coins, skinConversion.fragments > 0 ? tf(" e {0} 🔮 Fragmentos de volta", skinConversion.fragments) : "")}
+          </p>
+        )}
+        <div className="lab-hero mt-3 rounded-[1.75rem] px-4 pt-7 pb-4 text-center" aria-label={tf("Seu personagem {0} com os acessórios equipados", tr((STRAINS[selStrain] ?? STRAINS[0]!).name))}>
           <p className="relative z-[2] flex items-center justify-center gap-2 text-[11px] font-black tracking-[0.22em] text-[#ffb3b3] uppercase">
             <span className="lab-alert-dot inline-block h-2 w-2 rounded-full bg-[#ff2d2d]" aria-hidden="true" />
-            {tr("☣ Câmara de contenção · espécime selecionado")}</p>
+            {tr("☣ Câmara de contenção · seu visual atual")}</p>
           <div className="relative z-[2] flex justify-center">
-            <AmebaPreview muts={{ garra: 1, olho: 1 }} colorIdx={selSkin} size={196} accessory={equippedAccessory} character={selStrain} />
+            <AmebaPreview muts={{ garra: 1, olho: 1 }} colorIdx={0} size={196} accessory={equippedAccessory} character={selStrain} />
           </div>
-          <p className="relative z-[2] text-2xl font-black tracking-wide uppercase italic" style={{ color: (SKINS[selSkin] ?? selSkinDef).body }}>
-            {tr((SKINS[selSkin] ?? selSkinDef).name)}
+          <p className="relative z-[2] text-2xl font-black tracking-wide uppercase italic" style={{ color: (STRAINS[selStrain] ?? STRAINS[0]!).color }}>
+            {tr((STRAINS[selStrain] ?? STRAINS[0]!).name)} · {tr((STRAINS[selStrain] ?? STRAINS[0]!).title)}
           </p>
           <p className="relative z-[2] mt-0.5 text-sm font-bold text-white/70">
-            {(SKINS[selSkin] ?? selSkinDef).mythic
-              ? tr("★★★★★ Mítica, com efeito vivo na placa")
-              : tr("É assim que sua ameba entra na placa")}
             {equippedNames.length
-              ? tf(" · vestindo {0}", equippedNames.map((n) => tr(n)).join(" · "))
-              : ""}
+              ? tf("Vestindo {0}", equippedNames.map((n) => tr(n)).join(" · "))
+              : tr("Nada equipado ainda — a loja tem cabeça, rosto e costas pra você.")}
           </p>
         </div>
-        <div className="mt-2 grid grid-cols-4 gap-2" role="radiogroup" aria-label={tr("Skin da ameba")}>
-          {SKINS.map((sk, i) => {
-            const locked = !skinUnlocked(sk, cleared, bossesTotal) && !fragmentItems.includes(sk.id);
-            const selected = selSkin === i;
-            const mythic = Boolean(sk.mythic);
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          {ACCESSORY_SLOTS.map((slotDef) => {
+            const wornId = parseEquipped(equippedAccessory)[slotDef.id];
+            const worn = wornId ? ACCESSORY_BY_ID.get(wornId) : undefined;
+            const rarity = worn ? (RARITIES.find((r) => r.id === worn.rarity) ?? RARITIES[0]!) : null;
             return (
-              <button
-                key={sk.id}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                disabled={locked}
-                aria-label={
-                  locked
-                    ? tf("{0}{1}, bloqueada: {2}", tr(sk.name), mythic ? tr(", skin mítica com efeito animado") : "", tr(sk.unlockText))
-                    : tf("{0}{1}", tr(sk.name), mythic ? tr(", skin mítica com efeito animado") : "")
-                }
-                title={locked ? tr(sk.unlockText) : tr(sk.name)}
-                onClick={() => {
-                  setSkin(i);
-                  prefsDirtyRef.current.add("skin");
-                  persistPreferences({ skin: i });
-                }}
-                className={`flex flex-col items-center rounded-3xl border-2 px-1 py-2 transition active:scale-95 ${
-                  locked && !mythic ? "opacity-50 saturate-0" : locked ? "opacity-80" : ""
-                } ${mythic ? "rarity-glow rarity-shine" : ""}`}
-                style={
-                  {
-                    borderColor: selected || mythic ? sk.body : "rgba(255,255,255,0.14)",
-                    background: selected
-                      ? `${sk.body}30`
-                      : mythic
-                        ? `linear-gradient(165deg, ${sk.body}30, rgba(0,0,0,0.42) 60%)`
-                        : "rgba(0,0,0,0.28)",
-                    "--rarity": sk.body,
-                  } as CSSProperties
-                }
-              >
-                {mythic && (
-                  <span className="mythic-hue rounded-full border border-[#ff4dd8] bg-[#ff4dd8]/20 px-1.5 py-px text-[8px] font-black tracking-widest text-[#ffb3ec] uppercase">
-                    {tr("★★★★★ Mítica")}</span>
+              <div key={slotDef.id} className="flex flex-col items-center rounded-3xl border-2 bg-black/28 px-2 py-3 text-center" style={{ borderColor: rarity?.color ?? "rgba(255,255,255,0.16)" }}>
+                <span className="text-[11px] font-black tracking-widest text-white/60 uppercase">{slotDef.icon} {tr(slotDef.name)}</span>
+                {worn ? (
+                  <>
+                    <SpriteImg spriteKey={`acessorios/${worn.id}`} size={64} className="mt-1" />
+                    <span className="mt-1 text-[12px] leading-tight font-black text-white/95">{tr(worn.name)}</span>
+                    <span className="text-[10px] font-black tracking-widest uppercase" style={{ color: rarity?.color }}>
+                      {"★".repeat(RARITIES.findIndex((r) => r.id === worn.rarity) + 1)} {tr(rarity?.name ?? "")}
+                    </span>
+                  </>
+                ) : (
+                  <span className="mt-3 text-sm font-bold text-white/45">{tr("— vazio —")}</span>
                 )}
-                <AmebaPreview
-                  muts={{ garra: 1, olho: 1 }}
-                  colorIdx={i}
-                  size={mythic ? 64 : 56}
-                  animate={!locked || mythic}
-                  character={selStrain}
-                />
-                <span className="mt-0.5 text-center text-[10px] leading-tight font-black text-white/90">
-                  {locked ? "🔒 " : ""}{tr(sk.name)}
-                </span>
-                {locked && (
-                  <span className="text-center text-[9px] leading-tight text-white/55">{tr(sk.unlockText)}</span>
-                )}
-              </button>
+              </div>
             );
           })}
         </div>
-
-
+        <p className="mt-3 text-center text-sm font-bold text-white/60">
+          {tf("Você tem {0} de {1} acessórios.", ownedAccessories.length, ACCESSORIES.length)}
+          {" · "}👹 {bossesTotal} {tr("chefões absorvidos no total")}
+        </p>
+        <button
+          type="button"
+          onClick={() => setMenuTab("loja")}
+          className="menu-item mt-2 w-full rounded-2xl bg-[linear-gradient(92deg,#b87a14,#ffc24d)] px-5 py-3.5 text-lg font-black tracking-wide text-[#3a2703] uppercase italic"
+        >
+          {tr("🛍️ Comprar e trocar acessórios")}
+        </button>
           </>
         )}
 
@@ -6228,17 +6190,27 @@ export function App() {
                 const ownedPermanent =
                   (item.id === "cepa-primordial" && fragmentItems.includes("cepa-primordial")) ||
                   (item.id === "titulo-lenda" && fragmentItems.includes("titulo-lenda")) ||
-                  (item.id === "skin-rotativa" && weeklyFragmentSkin !== undefined && fragmentItems.includes(weeklyFragmentSkin.id));
+                  (item.id === "acessorio-semana" && weeklyFragmentAccessory !== undefined && ownedAccessories.includes(weeklyFragmentAccessory.id));
                 const afford = fragments >= item.price;
                 const title =
-                  item.id === "skin-rotativa" && weeklyFragmentSkin
-                    ? tf("{0} {1} (skin da semana)", item.icon, tr(weeklyFragmentSkin.name))
+                  item.id === "acessorio-semana" && weeklyFragmentAccessory
+                    ? tf("{0} {1} (acessório da semana)", item.icon, tr(weeklyFragmentAccessory.name))
                     : tf("{0} {1}", item.icon, tr(item.name));
                 return (
                   <div key={item.id} className="flex flex-col rounded-[1.6rem] border-2 border-[#c792ff]/55 bg-black/28 px-4 py-3.5" style={{ background: "linear-gradient(165deg, rgba(199,146,255,0.16), rgba(4,20,28,0.96) 58%)" }}>
                     <div className="flex items-start gap-3">
-                      {item.id === "skin-rotativa" && weeklyFragmentSkin ? (
-                        <AmebaPreview muts={{ garra: 1, olho: 1 }} colorIdx={SKINS.indexOf(weeklyFragmentSkin)} size={72} animate />
+                      {item.id === "acessorio-semana" && weeklyFragmentAccessory ? (
+                        <AmebaPreview muts={{}} colorIdx={0} size={84} animate accessory={withAccessorySlot(equippedAccessory, weeklyFragmentAccessory.slot, weeklyFragmentAccessory.id)} character={selStrain} />
+                      ) : item.id === "cepa-primordial" ? (
+                        <SpriteImg spriteKey="personagens/astra" size={72} />
+                      ) : item.id === "titulo-lenda" ? (
+                        <SpriteImg spriteKey="acessorios/coroa-ouro" size={64} />
+                      ) : item.id === "essencia-dobrada" ? (
+                        <PowerSprite powerId="essencia" icon={item.icon} size={64} />
+                      ) : item.id === "passiva-inicial" ? (
+                        <PowerSprite powerId="fragmento" icon={item.icon} size={64} />
+                      ) : item.id === "reroll-ban-extra" ? (
+                        <PowerSprite powerId="sorte" icon={item.icon} size={64} />
                       ) : (
                         <span className="text-4xl" aria-hidden="true">{item.icon}</span>
                       )}
@@ -6735,7 +6707,7 @@ export function App() {
           {progress.data?.signedIn ? (
             <>
               <p className="text-[15px] leading-snug text-[#c8ece0]">
-                ✅ <strong>{tr("Você está na sua conta.")}</strong> {" "}{tr("Moedas, essência, talentos, acessórios, skins e dificuldades liberadas ficam salvos automaticamente enquanto você joga — não precisa fazer nada.")}</p>
+                ✅ <strong>{tr("Você está na sua conta.")}</strong> {" "}{tr("Moedas, essência, talentos, acessórios e dificuldades liberadas ficam salvos automaticamente enquanto você joga — não precisa fazer nada.")}</p>
               <p className="mt-3 text-sm font-bold text-white/60">
                 {tr("Seu código fixo de acesso (ele nunca muda):")}</p>
               <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -6989,21 +6961,21 @@ export function App() {
             <li>🎯 <strong>{tr("Nada de ficar rodando no centro:")}</strong> {" "}{tr("três bichos foram feitos pra quebrar esse ciclo — a")}{" "}<strong className="text-[#e8a8ff]">{tr("incubadora viva")}</strong> {" "}{tr("fica parada chocando filhotes (vá até ela matar a mãe, senão a placa enche), o")}{" "}<strong className="text-[#7ae0ff]">{tr("atirador fujão")}</strong> {" "}{tr("atira de longe e corre pros cantos da placa (persiga e encurrale: ele cansa) e o")}{" "}<strong className="text-[#ff9a3c]">{tr("pavio vivo")}</strong> {" "}{tr("corre atrás de você aceso e explode (mate antes ou saia do raio). No minimapa eles têm cor própria: roxo, ciano e laranja.")}</li>
             <li>🧫 <strong>{tr("Eventos da placa:")}</strong> {" "}{tr("entre hordas aparecem decisões rápidas de risco/recompensa (nutriente arriscado, antibiótico, divisão celular…) — cada um escolhe a sua, dá pra pular. Nas hordas 12 e 16 vem a")}{" "}<strong>{tr("escolha de rumo")}</strong>{tr(", que muda o estilo da build. E da horda 8 os")}{" "}<strong>{tr("elites coroados ganham afixo")}</strong> {" "}{tr("visível: veloz, blindado, explosivo, regenerador, divisor ou atirador — pagam mais e quase sempre largam cura. Tudo detalhado na aba")}{" "}<strong>{tr("🧫 Guia da placa")}</strong> {" "}{tr("do compêndio.")}</li>
             <li>🎲 <strong>{tr("Sem RNG sem piedade:")}</strong> {" "}{tr("nas evoluções você tem")}{" "}<strong>{tr("2 roletas grátis")}</strong> {" "}{tr("por run, até")}{" "}<strong>{tr("3 banimentos")}</strong> {" "}{tr("pra tirar poder indesejado da partida e")}{" "}<strong>{tr("épico+ garantido")}</strong> {" "}{tr("após 5 escolhas sem raridade alta (na lojinha, após 4 vitrines). Poder que você já pegou aparece mais pra upar — e absorver muito o mesmo bicho atrai a mutação dele.")}</li>
-            <li>🧬 <strong>{tr("Personagens, formatos e desafios:")}</strong> {" "}{tr("escolha seu personagem — Gronk, Brutus, Vex, Murk, Noctis ou a rara Astra (🔮 Fragmentos) — cada um com cara, corpo e passiva própria; jogue")}{" "}<strong>{tr("run curta")}</strong> {" "}{tr("de 10 hordas quando o tempo apertar; ligue")}{" "}<strong>{tr("desafios opt-in")}</strong> {" "}{tr("(sem lojinha, chefão duplo, divisão geral, vidro) pra ganhar essência extra. Todo dia tem")}{" "}<strong>{tr("desafio diário")}</strong> {" "}{tr("com a mesma placa pra todo mundo,")}{" "}<strong>{tr("missões do dia")}</strong> {" "}{tr("pagando essência e 🔮 Fragmentos Primordiais (lojinha exclusiva na aba Loja: skin rotativa semanal, personagem rara, título de ranking, essência dobrada e cargas pra próxima run) e ranking do dia. No solo, o botão")}{" "}<strong>⏩</strong> {" "}{tr("acelera pra 1,5x/2x — e se fechar no meio, dá pra")}{" "}<strong>{tr("retomar a run")}</strong> {" "}{tr("da última lojinha.")}</li>
+            <li>🧬 <strong>{tr("Personagens, formatos e desafios:")}</strong> {" "}{tr("escolha seu personagem — Gronk, Brutus, Vex, Murk, Noctis ou a rara Astra (🔮 Fragmentos) — cada um com cara, corpo e passiva própria; jogue")}{" "}<strong>{tr("run curta")}</strong> {" "}{tr("de 10 hordas quando o tempo apertar; ligue")}{" "}<strong>{tr("desafios opt-in")}</strong> {" "}{tr("(sem lojinha, chefão duplo, divisão geral, vidro) pra ganhar essência extra. Todo dia tem")}{" "}<strong>{tr("desafio diário")}</strong> {" "}{tr("com a mesma placa pra todo mundo,")}{" "}<strong>{tr("missões do dia")}</strong> {" "}{tr("pagando essência e 🔮 Fragmentos Primordiais (lojinha exclusiva na aba Loja: acessório da semana, personagem rara, título de ranking, essência dobrada e cargas pra próxima run) e ranking do dia. No solo, o botão")}{" "}<strong>⏩</strong> {" "}{tr("acelera pra 1,5x/2x — e se fechar no meio, dá pra")}{" "}<strong>{tr("retomar a run")}</strong> {" "}{tr("da última lojinha.")}</li>
             <li>⚙️ <strong>{tr("Tela clara no clímax:")}</strong> {" "}{tr("nas opções (menu ou pause) ajuste a")}{" "}<strong>{tr("opacidade dos efeitos")}</strong>{tr(", ligue/desligue os")}{" "}<strong>{tr("números de dano")}</strong> {" "}{tr("e o tamanho deles, ative")}{" "}<strong>{tr("reduzir flash")}</strong> {" "}{tr("e deixe a")}{" "}<strong>{tr("qualidade automática")}</strong> {" "}{tr("aliviar o aparelho se o FPS cair — sem mudar a dificuldade. Você e os perigos têm contorno pra não sumir no meio dos efeitos.")}</li>
             <li>🩸 <strong>{tr("Roubo de vida e regeneração têm teto:")}</strong> {" "}{tr("presas vampíricas, vampirismo e regen ajudam a segurar a barra, mas não enchem ela sozinhos — e nas dificuldades altas a cura rende menos ainda. Sustento é apoio, não imortalidade: desviar continua sendo a melhor defesa.")}</li>
-            <li>{tr("👹 A cada 5 hordas, um")}{" "}<strong>{tr("chefão diferente")}</strong>{tr(": o Macrófago Brutamontes (5), o Leviatã, Terror da Placa (10), a Matriarca dos Esporos, a Semeadora (15) e o Devorador Primordial, o Fim da Placa (20) — que enfurece quando está quase caindo. Venceu a 20? Você pode continuar nas")}{" "}<strong>{tr("hordas infinitas")}</strong> {" "}{tr("21, 22, 23… até onde sua evolução aguentar.")}</li>
+            <li>{tr("👹 A cada 5 hordas, um")}{" "}<strong>{tr("chefão diferente")}</strong>{tr(": o Macrófago Mafioso (5), o Leviatã Pirata (10), a Matriarca Rainha dos Esporos (15) e o Devorador Rei do Caos (20). Cada chefão muda de fase na metade da vida e entra em fúria aos 25% — quando ele rugir, sai de perto! Venceu a 20? Você pode continuar nas")}{" "}<strong>{tr("hordas infinitas")}</strong> {" "}{tr("21, 22, 23… até onde sua evolução aguentar.")}</li>
             <li>🛍️ <strong>{tr("Poder e passiva são coisas separadas:")}</strong> {" "}{tr("subiu de nível com DNA, escolhe")}{" "}<strong>{tr("poder")}</strong> {" "}{tr("(o que cresce no corpo e bate). Terminou a horda, abre a")}{" "}<strong>{tr("lojinha")}</strong>{tr(": ela sorteia")}{" "}<strong>{tr("3 passivas")}</strong> {" "}{tr("de um catálogo de")}{" "}<strong>31</strong> {" "}{tr("(comum, raro, épico, lendário e até mítico) pra você comprar com as moedas coletadas — vida, dano, velocidade, armadura, ímã, crítico, vampirismo… Não curtiu as 3?")}{" "}<strong>{tr("🎲 Roleta!")}</strong> {" "}{tr("A primeira roleta de cada horda é")}{" "}<strong>{tr("grátis")}</strong>{tr("; as seguintes custam moedas e o preço sobe a cada roleta. Comprar uma passiva repõe o espaço com outra sorteada. Atenção: as 🪙 moedas da run só valem dentro da partida — o que sobrar não vira carteira.")}</li>
             <li>{tr("💚 Machucou? Pegue as")}{" "}<strong className="text-[#3ce88a]">{tr("gotas verdes de cura")}</strong> {" "}{tr("que nascem no chão e caem dos bichos absorvidos — elas recuperam 10% da sua vida máxima na hora. A passiva")}{" "}<strong>{tr("Nascente Vital")}</strong> {" "}{tr("da lojinha faz gota cair com mais frequência dos bichos que você absorve.")}</li>
             <li>💰 <strong>{tr("Moedas separadas!")}</strong> {" "}{tr("🪙 Moeda da run (dos inimigos) compra passiva, roleta e poção só dentro da partida. 💰 Moeda da loja você ganha")}{" "}<strong>{tr("ao vencer cada horda")}</strong> {" "}{tr("— horda mais alta e dificuldade maior pagam mais (run cheia: 344 no Normal, 1.270 no Fim da Evolução) — e é ela que compra acessório na")}{" "}<strong>{tr("loja")}</strong>{tr(": cabeça, rosto e costas ao mesmo tempo — fedora de mafioso, óculos de corrida, mochila de explorador, máscara oni, auréola, asinhas, coroa de diamante… e a categoria")}{" "}<strong className="text-[#ff4dd8]">{tr("mítica ★★★★★")}</strong>{tr(": asas de fênix flamejantes, anel neon futurista, coroa da tempestade com raios, auréola do eclipse, manto da galáxia e cristais eternos orbitando — tudo animado!")}</li>
             <li>⭐ <strong>{tr("Raridade dos poderes:")}</strong> {" "}{tr("cada carta de evolução e passiva da lojinha mostra a raridade —")}{" "}<strong>{tr("comum ★, raro ★★, épico ★★★, lendário ★★★★ e mítico ★★★★★")}</strong>{tr(". Mais estrelas = poder mais forte e mais raro de aparecer. Se vier um mítico, pega sem pensar!")}</li>
-            <li>✨ <strong>{tr("Skins míticas")}</strong> {" "}{tr("têm efeito vivo: Fênix Primordial em chamas, Neon Futurista com anéis de luz, Tempestade Viva com raios, Cosmos Infinito, Aurora Celestial e Gelo & Fogo Eterno. Liberam absorvendo chefões ao longo das partidas.")}</li>
+            <li>✨ <strong>{tr("Acessórios míticos")}</strong> {" "}{tr("têm efeito vivo: asas de fênix em chamas, anel neon girando, coroa da tempestade com raios, auréola do eclipse, manto da galáxia e cristais eternos orbitando. São o objetivo longo da loja — e skin agora é só acessório: cabeça, rosto e costas ao mesmo tempo, com seu personagem mantendo a cara própria dele.")}</li>
             <li>{tr("🗺️ Cada dificuldade tem")}{" "}<strong>{tr("4 mapas")}</strong> {" "}{tr("que alternam a cada partida — da Lagoa Azul ao Abismo Violeta.")}</li>
             <li>{tr("🧭 O")}{" "}<strong>{tr("minimapa")}</strong> {" "}{tr("no canto mostra a placa inteira: 🔴 bichos (chefão piscando em rosa, elite com anel dourado, incubadora roxa, fujão ciano, pavio laranja pulsante), 🟡 comida/DNA, ✚ verde é vida, 🔵 parceiros e rivais — e você é o ponto verde com setinha.")}</li>
             <li>🌐 <strong>{tr("Modo Aberto:")}</strong> {" "}{tr("uma placa pública gigante pra até")}{" "}<strong>{tr("30 amebas")}</strong>{tr(", sem hordas e sem fim. Comida spawna no chão o tempo todo (e de vez em quando tem floração de nutrientes!), mobs infinitos pra matar e coletar XP, e")}{" "}<strong>{tr("PvP")}</strong>{tr(": encostou, mordeu — quem está maior morde mais forte. Morreu, seu corpo vira comida e você renasce como bolinha. O")}{" "}<strong>{tr("ranking ao vivo")}</strong> {" "}{tr("mostra quem está mais fidado, e segurar o")}{" "}<strong>{tr("turbo")}</strong> {" "}{tr("acelera gastando seu tamanho. Bots completam a placa quando falta gente de verdade.")}</li>
             <li>{tr("⚡ Algumas escolhas são")}{" "}<strong>{tr("habilidades ativas")}</strong> {" "}{tr("com botão próprio (até 4 por partida): cura, gosma, rugido, bolha, explosão celular, salto quântico que teleporta, fúria, vórtice que suga todo mundo, zero absoluto que congela tudo e chamada do enxame. No teclado: Q, E, R, F.")}</li>
             <li>{tr("★ Combine poderes para ativar")}{" "}<strong className="text-[#ffc24d]">{tr("combos")}</strong>{tr(": espinhos + toxina, flagelo + garra, cauda + veneno, tentáculos + elétrico…")}</li>
-            <li>🏆 <strong>{tr("Feche a dificuldade")}</strong> {" "}{tr("vencendo as 20 hordas e o chefão final: libera a próxima dificuldade, skins novas e poderes bloqueados — com recompensa de DNA maior. Skins também destravam absorvendo chefões ao longo das partidas.")}</li>
+            <li>🏆 <strong>{tr("Feche a dificuldade")}</strong> {" "}{tr("vencendo as 20 hordas e o chefão final: libera a próxima dificuldade e poderes bloqueados — com recompensa de DNA maior.")}</li>
             <li>{tr("⚠ Cuidado: os bichos também têm habilidades. Se um")}{" "}<strong className="text-[#ff8a8a]">{tr("tremer com um !")}</strong>{tr(", ele vai investir ou explodir — desvie!")}</li>
             <li>🌳 <strong>{tr("Árvore de talentos (permanente!):")}</strong> {" "}{tr("no fim de cada partida você ganha")}{" "}<strong className="text-[#e3ccff]">{tr("✨ Essência Primordial")}</strong> {" "}{tr("— hordas, absorvidos, chefões e vitória contam, e dificuldade maior multiplica. Gaste na árvore do menu:")}{" "}<strong>{tr("24 talentos em 4 ramos")}</strong> {" "}{tr("(Corpo, Predação, Mobilidade e Evolução), cada um fechando com um talento lendário tipo")}{" "}<strong>{tr("Segunda Chance")}</strong>, <strong>{tr("Matador de Chefões")}</strong> {" "}{tr("e")}{" "}<strong>{tr("Mente Primordial")}</strong>{tr(". Eles valem pra sempre, em toda partida — e as dificuldades acima do Normal foram feitas contando com eles, então invista antes de encarar as hordas finais do Pesadelo pra cima. Mudou de ideia? O reset devolve toda a essência.")}</li>
             <li>👥 <strong>{tr("Com amigos é melhor:")}</strong> {" "}{tr("na aba")}{" "}<strong>{tr("Multijogador")}</strong> {" "}{tr("você hospeda um")}{" "}<strong>{tr("servidor público")}</strong> {" "}{tr("(aparece na lista pra qualquer jogador entrar) ou uma")}{" "}<strong>{tr("sala privada")}</strong> {" "}{tr("(só com o código, que você copia na sala e manda pros amigos) — até")}{" "}<strong>{tr("4 jogadores")}</strong>{tr(", cada um no seu celular ou computador, de qualquer lugar. Também dá pra entrar direto num servidor da")}{" "}<strong>{tr("lista de servidores abertos")}</strong> {" "}{tr("ou colar o código de um amigo. Se um cair, um parceiro revive ficando perto. O")}{" "}<strong>{tr("XP e o nível são compartilhados")}</strong>{tr(": todo DNA que qualquer um absorve vai pra barra do grupo, todo mundo sobe de nível junto e escolhe a evolução ao mesmo tempo (cada um monta a própria build). Quantidade de bichos, DNA e moedas se ajustam ao tamanho do grupo, e o")}{" "}<strong>{tr("ranking")}</strong> {" "}{tr("é separado por dificuldade (Normal, Pesadelo, Inferno…), cada uma com sua lista, solo ou em equipe.")}</li>
@@ -7070,7 +7042,6 @@ export function App() {
       {showCompendium && (
         <Compendium
           cleared={cleared}
-          skinIdx={selSkin}
           discovered={progress.data?.preferences.discovered ?? []}
           onClose={() => setShowCompendium(false)}
         />

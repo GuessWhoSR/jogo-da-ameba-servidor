@@ -21,6 +21,12 @@ export interface NewsEntry {
 
 export const NEWS: NewsEntry[] = [
   {
+    icon: "🎩",
+    date: "2026-12-26",
+    title: "Desenho de verdade: sprites e animação nova!",
+    body: "Reformulação visual completa: personagem, bichos, chefões e mapa agora são desenho cartoon de verdade, com animação de andar, atacar, apanhar e morrer — e chefão mudando de fase aos 50% e em fúria aos 25%. Habilidades e passivas ganharam ícone desenhado e animado. Skin de corpo saiu: skin agora é só acessório (cabeça, rosto e costas), e quem tinha skin antiga recebeu moedas da loja e Fragmentos de volta, sem perder nada. Quatro acessórios novos na loja e na lojinha de Fragmentos!",
+  },
+  {
     icon: "👹",
     date: "2026-12-26",
     title: "Personagens de verdade e visual novo!",
@@ -60,7 +66,7 @@ export const NEWS: NewsEntry[] = [
     icon: "🔮",
     date: "2026-12-26",
     title: "Moedas separadas e Fragmento Primordial",
-    body: "Moeda da run só vale dentro da partida; moeda da loja cai a cada horda vencida. Missões do dia pagam Fragmento Primordial, com lojinha exclusiva: skin rotativa, personagem rara, título de ranking e mais.",
+    body: "Moeda da run só vale dentro da partida; moeda da loja cai a cada horda vencida. Missões do dia pagam Fragmento Primordial, com lojinha exclusiva: acessório da semana, personagem rara, título de ranking e mais.",
   },
   {
     icon: "🧬",
@@ -72,7 +78,7 @@ export const NEWS: NewsEntry[] = [
     icon: "☣️",
     date: "2026-12-26",
     title: "Menus de laboratório de contenção",
-    body: "Os menus internos ganharam clima biohazard/militar: painéis angulares, listras de perigo e câmara de contenção pra provar skin e acessório antes de comprar.",
+    body: "Os menus internos ganharam clima biohazard/militar: painéis angulares, listras de perigo e câmara de contenção pra provar acessório antes de comprar.",
   },
 ];
 
@@ -122,7 +128,7 @@ export const WEEKLY_TOTAL_FRAGMENTS = WEEKLY_TIERS.reduce(
 
 // ---------- Compartilhar build (imagem do fim da run) ----------
 // Gera um PNG bonitinho (1080×1350, formato de post) com a ameba real
-// do jogador — skin, acessório e mutações desenhados igual ao jogo —
+// do jogador — personagem, acessórios e mutações desenhados igual ao jogo —
 // nome, horda, dificuldade e poderes principais. Tudo no cliente:
 // compartilhar nativo do celular quando der, senão baixa o arquivo.
 export interface BuildCardPower {
