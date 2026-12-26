@@ -33,6 +33,7 @@ import {
   applyChoice,
   buyPassive,
   continueEndless,
+  materializeChoices,
   createGame,
   essenceForRun,
   rerollShop,
@@ -42,6 +43,7 @@ import {
   setReady,
   startNextWave,
   step,
+  syncPlayerToGroupLevel,
   unlockedPowerIds,
   type GameState,
   type Input,
@@ -533,6 +535,11 @@ export class MatchServer {
       // De volta pra própria ameba: restaura a vida de quando caiu
       // (enquanto desconectado ela fica caída e intocável).
       const me = room.state.players[player.idx];
+      if (me) {
+        me.away = false;
+        // Escolhas acumuladas enquanto estava fora abrem agora.
+        materializeChoices(room.state);
+      }
       if (me && me.down && player.hpAtDisconnect > 0 && !room.state.over) {
         me.hp = Math.min(me.maxHp, player.hpAtDisconnect);
         me.down = false;
@@ -579,6 +586,9 @@ export class MatchServer {
     }
     state.players.push(ameba);
     state.coop = true;
+    // XP/level são do grupo: quem entra no meio nasce no level de todo
+    // mundo e recebe as escolhas de evolução pendentes pra alcançar.
+    syncPlayerToGroupLevel(state, ameba);
     player.idx = ameba.idx;
     player.creditedCoins = 0;
     player.rewardsSettled = false;
@@ -904,18 +914,24 @@ export class MatchServer {
       // Ameba de quem caiu/saiu: caída e intocável até voltar.
       const me = state.players[p.idx];
       if (me && !state.over) {
+        // Fora da divisão de XP enquanto estiver fora (o level continua
+        // acompanhando o grupo pra quando voltar).
+        me.away = true;
         me.down = true;
         me.hp = 0;
         me.reviveP = 0;
         me.vx = 0;
         me.vy = 0;
       }
-      // Level-up pendente de desconectado não pode travar a partida em
-      // câmera lenta pra sempre: escolhe a primeira opção.
+      // Level-up pendente de desconectado (ou de quem saiu de vez) não
+      // pode travar a partida em câmera lenta pra sempre: escolhe a
+      // primeira opção. Com o level compartilhado todo mundo ganha
+      // escolha junto, então isso importa em todo level-up.
       if (
-        !p.connected &&
-        p.disconnectedAt > 0 &&
-        now - p.disconnectedAt > AUTO_CHOICE_MS
+        p.gone ||
+        (!p.connected &&
+          p.disconnectedAt > 0 &&
+          now - p.disconnectedAt > AUTO_CHOICE_MS)
       ) {
         const pending = state.pending.find((c) => c.player === p.idx);
         if (pending?.options[0]) applyChoice(state, p.idx, pending.options[0]);
