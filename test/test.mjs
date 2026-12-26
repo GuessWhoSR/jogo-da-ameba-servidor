@@ -179,7 +179,13 @@ try {
   const ranking = await action("listRecords", { limit: 10, sort: "wave", mode: "all", clientId: host });
   check("ranking lista o recorde", ranking.records.length === 1 && ranking.records[0].name === "JulioTeste" && ranking.records[0].isMine === true);
   prog = await action("getProgress", { clientId: host });
-  check("progresso consolidado", prog.coins === 460 && prog.cleared === 1 && prog.owned.includes("florzinha"));
+  check("progresso consolidado (com conversão das skins de corpo)", prog.coins === 1390 && prog.skinConversion.coins === 930 && prog.skinConversion.skins === 4 && prog.cleared === 1 && prog.owned.includes("florzinha"));
+  const weeklyBuy = await action("buyFragmentItem", { clientId: host, itemId: "acessorio-semana" });
+  check("acessório da semana exige Fragmentos", weeklyBuy.ok === false && /Faltam/.test(weeklyBuy.error ?? ""));
+  const newAccessory = await action("buyAccessory", { clientId: host, accessoryId: "monoculo" });
+  check("acessório novo da reformulação comprável", newAccessory.ok && newAccessory.wallet.coins === 290 && newAccessory.wallet.equipped.includes("monoculo"));
+  prog = await action("getProgress", { clientId: host });
+  check("conversão não paga duas vezes", prog.coins === 290 && prog.skinConversion.coins === 930);
   const saveCode = prog.saveCode;
   check("código de sincronização gerado", saveCode.startsWith("AMEBA2-"), `${saveCode.length} caracteres`);
 
@@ -245,7 +251,7 @@ try {
   check("perfil inexistente volta null", missingProfile.profile === null);
 
   const login = await action("loginWithCode", { clientId: guest, code: hostCode });
-  check("entrar com código fixo carrega a conta", login.ok && login.coins === 460 && login.accountCode === hostCode);
+  check("entrar com código fixo carrega a conta", login.ok && login.coins === 290 && login.accountCode === hostCode);
 
   console.log("== contas com usuário e senha ==");
   const contaGuest = "teste-conta-guest";
@@ -265,7 +271,7 @@ try {
     registered.status === 200 &&
       registered.body.user.username === "ContaTeste" &&
       registered.body.user.linkedCode === hostCode &&
-      registered.body.coins === 460 &&
+      registered.body.coins === 321 &&
       registered.body.cleared === 1,
     JSON.stringify(registered.body),
   );
@@ -287,13 +293,13 @@ try {
   );
   check(
     "progresso segue a conta em outro aparelho (sem código)",
-    progOutroAparelho.coins === 460 &&
+    progOutroAparelho.coins === 321 &&
       progOutroAparelho.accountUsername === "ContaTeste" &&
       progOutroAparelho.signedIn === true,
   );
   await actionWithCookie("addCoins", { clientId: "outro-aparelho-9999", amount: 40 }, cookie1);
   const prog500 = await actionWithCookie("getProgress", { clientId: "qualquer-0001" }, cookie1);
-  check("ganhos logado caem na conta", prog500.coins === 500);
+  check("ganhos logado caem na conta", prog500.coins === 361);
   const rankingConta = await actionWithCookie(
     "listRecords",
     { limit: 10, sort: "wave", mode: "all", clientId: "qualquer-0001" },
@@ -339,7 +345,7 @@ try {
   });
   check(
     "entrar com usuário e senha carrega a conta",
-    loggedIn.status === 200 && loggedIn.body.coins === 500,
+    loggedIn.status === 200 && loggedIn.body.coins === 361,
   );
   const cookie2 = loggedIn.setCookie.split(";")[0];
   const second = await authCall("/auth/register", {
@@ -480,14 +486,14 @@ try {
   server = startServer(dataDir);
   await waitHealth();
   prog = await action("getProgress", { clientId: host });
-  check("progresso sobrevive a reinício (arquivo JSON)", prog.coins === 460 && prog.cleared === 1);
+  check("progresso sobrevive a reinício (arquivo JSON)", prog.coins === 290 && prog.cleared === 1);
   const relogin = await authCall("/auth/login", {
     username: "ContaTeste",
     password: "senha123",
   });
   check(
     "conta sobrevive a reinício e entra de novo",
-    relogin.status === 200 && relogin.body.coins === 500,
+    relogin.status === 200 && relogin.body.coins === 361,
   );
   server.kill("SIGTERM");
   await new Promise((r) => setTimeout(r, 600));
@@ -500,9 +506,9 @@ try {
   const wiped = await action("getProgress", { clientId: host });
   check("servidor zerado começa do zero", wiped.coins === 0 && wiped.cleared === 0);
   const restored = await action("claimProgress", { clientId: host, code: saveCode });
-  check("restauração pelo código traz o progresso de volta", restored.ok && restored.coins === 460 && restored.cleared === 1 && restored.accountCode === hostCode);
+  check("restauração pelo código traz o progresso de volta", restored.ok && restored.coins === 290 && restored.cleared === 1 && restored.accountCode === hostCode);
   const after = await action("getProgress", { clientId: `acct:${hostCode}` });
-  check("conta restaurada com o mesmo código fixo", after.coins === 460 && after.code === hostCode && after.owned.includes("florzinha"));
+  check("conta restaurada com o mesmo código fixo", after.coins === 290 && after.code === hostCode && after.owned.includes("florzinha"));
   rmSync(freshDir, { recursive: true, force: true });
 } finally {
   server.kill("SIGTERM");
