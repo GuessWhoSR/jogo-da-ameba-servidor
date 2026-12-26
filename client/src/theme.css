@@ -113,7 +113,134 @@ textarea {
 }
 .mythic-hue { animation: mythic-hue 3.2s ease-in-out infinite; }
 
+/* ---- Tela inicial: fundo do mar microscópico + menu em lista ---- */
+
+/* Raios de luz balançando devagar por cima da arte de fundo. */
+@keyframes menu-ray-sway {
+  0%, 100% { transform: rotate(-2.5deg); opacity: 0.55; }
+  50% { transform: rotate(2.5deg); opacity: 0.9; }
+}
+.menu-ray {
+  transform-origin: 50% -10%;
+  animation: menu-ray-sway 9s ease-in-out infinite;
+}
+
+/* Bolhinhas/plâncton subindo pela tela inicial. */
+@keyframes menu-bubble-rise {
+  0% { transform: translate3d(0, 12vh, 0); opacity: 0; }
+  12% { opacity: var(--bubble-opacity, 0.7); }
+  88% { opacity: var(--bubble-opacity, 0.7); }
+  100% { transform: translate3d(var(--bubble-drift, 2rem), -108vh, 0); opacity: 0; }
+}
+.menu-bubble {
+  animation: menu-bubble-rise var(--bubble-time, 14s) linear infinite;
+  animation-delay: var(--bubble-delay, 0s);
+}
+
+/* Título com presença de logo de jogo: contorno escuro + brilho. */
+.menu-title {
+  text-shadow:
+    0 3px 0 rgba(2, 32, 54, 0.9),
+    0 6px 22px rgba(0, 10, 30, 0.85),
+    0 0 34px rgba(56, 200, 255, 0.45);
+}
+.menu-title-ameba {
+  text-shadow: none;
+  background: linear-gradient(180deg, #d8fff4 0%, #5ff2d0 38%, #17c8e8 78%, #0a7fd6 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 3px 0 rgba(2, 32, 54, 0.9)) drop-shadow(0 0 18px rgba(46, 230, 168, 0.55));
+}
+
+/* Itens do menu em lista (estilo jogo de PC): vidro escuro, texto
+   grande, desliza e acende no hover/toque. */
+.menu-item {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+.menu-item::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.16) 50%, transparent 70%);
+  transform: translateX(-120%);
+  transition: transform 0.55s ease;
+  pointer-events: none;
+}
+.menu-item:hover, .menu-item:focus-visible {
+  transform: translateX(8px);
+}
+.menu-item:hover::after, .menu-item:focus-visible::after {
+  transform: translateX(120%);
+}
+.menu-item:active { transform: translateX(4px) scale(0.985); }
+
+/* ---- Amebinha herói viva: flutua, respira, ondula e pisca ---- */
+@keyframes hero-float {
+  0%, 100% { transform: translateY(0) rotate(-1.6deg); }
+  50% { transform: translateY(-14px) rotate(1.6deg); }
+}
+.hero-float { animation: hero-float 4.6s ease-in-out infinite; }
+
+@keyframes hero-breathe {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(1.035, 0.97); }
+}
+.hero-breathe {
+  transform-origin: 50% 88%;
+  animation: hero-breathe 2.9s ease-in-out infinite;
+}
+
+/* Pseudópodes: a borda do corpo ondula mudando o raio dos cantos. */
+@keyframes hero-wobble {
+  0%, 100% { border-radius: 58% 42% 55% 45% / 52% 58% 42% 48%; }
+  33% { border-radius: 45% 55% 48% 52% / 60% 44% 56% 40%; }
+  66% { border-radius: 52% 48% 60% 40% / 44% 54% 46% 56%; }
+}
+.hero-body { animation: hero-wobble 5.2s ease-in-out infinite; }
+
+/* Capa balançando atrás do corpo. */
+@keyframes hero-cape {
+  0%, 100% { transform: rotate(2deg) skewX(-2deg); }
+  50% { transform: rotate(-4deg) skewX(3deg); }
+}
+.hero-cape {
+  transform-origin: 92% 8%;
+  animation: hero-cape 3.8s ease-in-out infinite;
+}
+
+/* Bracinho acenando de leve. */
+@keyframes hero-wave {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-16deg); }
+}
+.hero-arm {
+  transform-origin: 18% 82%;
+  animation: hero-wave 2.6s ease-in-out infinite;
+}
+
+/* Piscar: fecha rapidinho a cada poucos segundos. */
+@keyframes hero-blink {
+  0%, 91%, 100% { transform: scaleY(1); }
+  94%, 96% { transform: scaleY(0.08); }
+}
+.hero-eye {
+  transform-origin: 50% 50%;
+  animation: hero-blink 4.4s ease-in-out infinite;
+}
+
+@keyframes hero-shadow {
+  0%, 100% { transform: scaleX(1); opacity: 0.35; }
+  50% { transform: scaleX(0.78); opacity: 0.2; }
+}
+.hero-shadow { animation: hero-shadow 4.6s ease-in-out infinite; }
+
 @media (prefers-reduced-motion: reduce) {
   .toast-in, .rise-in, .pulse-glow, .rarity-glow, .mythic-hue { animation: none; }
   .rarity-shine::after { animation: none; display: none; }
+  .menu-ray, .menu-bubble, .hero-float, .hero-breathe, .hero-body,
+  .hero-cape, .hero-arm, .hero-eye, .hero-shadow { animation: none; }
+  .menu-item, .menu-item::after { transition: none; }
 }

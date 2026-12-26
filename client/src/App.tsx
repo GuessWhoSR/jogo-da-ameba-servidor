@@ -56,6 +56,8 @@ import {
   type RelayRoomInfo,
 } from "./relay";
 import { AmebaPreview } from "./previews";
+import menuBgTall from "./assets/menu-bg-tall.webp";
+import menuBgWide from "./assets/menu-bg-wide.webp";
 import { Compendium } from "./Compendium";
 import { Talents } from "./Talents";
 import { RarityBadge, rarityCardProps } from "./rarity";
@@ -109,6 +111,181 @@ const MENU_TABS: { id: MenuTab; icon: string; label: string; color: string }[] =
   { id: "progresso", icon: "📱", label: "Progresso", color: "#2ee6a8" },
   { id: "ajuda", icon: "❓", label: "Ajuda", color: "#e6fff5" },
 ];
+
+// Fundo da tela inicial: arte "fundo do mar microscópico" (retrato no
+// celular, paisagem no PC) com raios de luz balançando e bolhinhas
+// subindo por cima, pra cena parecer viva sem pesar.
+const MENU_BUBBLES: { left: string; size: number; time: string; delay: string; drift: string; opacity: number }[] = [
+  { left: "6%", size: 10, time: "13s", delay: "-2s", drift: "1.5rem", opacity: 0.55 },
+  { left: "14%", size: 6, time: "17s", delay: "-9s", drift: "-1rem", opacity: 0.45 },
+  { left: "26%", size: 14, time: "15s", delay: "-5s", drift: "2rem", opacity: 0.5 },
+  { left: "41%", size: 7, time: "12s", delay: "-11s", drift: "1rem", opacity: 0.6 },
+  { left: "55%", size: 11, time: "18s", delay: "-3s", drift: "-1.6rem", opacity: 0.45 },
+  { left: "68%", size: 6, time: "14s", delay: "-8s", drift: "1.2rem", opacity: 0.55 },
+  { left: "79%", size: 15, time: "16s", delay: "-13s", drift: "-2rem", opacity: 0.5 },
+  { left: "90%", size: 8, time: "12.5s", delay: "-6s", drift: "1rem", opacity: 0.6 },
+  { left: "96%", size: 12, time: "19s", delay: "-15s", drift: "-1.4rem", opacity: 0.4 },
+];
+
+function MenuBackdrop({ dim }: { dim: boolean }) {
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+      <img
+        src={menuBgTall}
+        alt=""
+        className="absolute inset-0 h-full w-full object-cover min-[900px]:hidden"
+      />
+      <img
+        src={menuBgWide}
+        alt=""
+        className="absolute inset-0 hidden h-full w-full object-cover min-[900px]:block"
+      />
+      {/* Véu pra leitura: escurece o lado do menu (PC) e o rodapé (celular) */}
+      <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(2,16,38,0.25)_0%,transparent_30%,transparent_55%,rgba(2,10,28,0.55)_100%)] min-[900px]:bg-[linear-gradient(90deg,rgba(2,12,34,0.72)_0%,rgba(2,12,34,0.35)_38%,transparent_62%)]" />
+      {dim && <div className="absolute inset-0 bg-[#02101f]/60" />}
+      {/* Raios de luz */}
+      <div className="menu-ray absolute -top-[12%] left-[16%] h-[75%] w-24 bg-[linear-gradient(180deg,rgba(140,240,255,0.35),transparent_80%)] blur-xl" />
+      <div
+        className="menu-ray absolute -top-[12%] left-[46%] h-[80%] w-32 bg-[linear-gradient(180deg,rgba(140,240,255,0.28),transparent_80%)] blur-xl"
+        style={{ animationDelay: "-3s" }}
+      />
+      <div
+        className="menu-ray absolute -top-[12%] left-[74%] h-[70%] w-20 bg-[linear-gradient(180deg,rgba(190,160,255,0.25),transparent_80%)] blur-xl"
+        style={{ animationDelay: "-6s" }}
+      />
+      {/* Bolhinhas subindo */}
+      {MENU_BUBBLES.map((b, i) => (
+        <span
+          key={i}
+          className="menu-bubble absolute bottom-0 rounded-full border border-white/50 bg-[radial-gradient(circle_at_32%_30%,rgba(255,255,255,0.85),rgba(160,230,255,0.12)_55%,transparent_75%)]"
+          style={
+            {
+              left: b.left,
+              width: b.size,
+              height: b.size,
+              "--bubble-time": b.time,
+              "--bubble-delay": b.delay,
+              "--bubble-drift": b.drift,
+              "--bubble-opacity": b.opacity,
+            } as CSSProperties
+          }
+        />
+      ))}
+    </div>
+  );
+}
+
+// Amebinha herói da tela inicial (a de capa do exemplo escolhido):
+// flutua, respira, ondula os pseudópodes, pisca, acena o bracinho e
+// olha pro toque/cursor. Tocar nela dá um apertãozinho de gelatina.
+function HeroAmeba() {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const tiltRef = useRef<HTMLDivElement>(null);
+  const pupilsRef = useRef<HTMLDivElement>(null);
+  const squashRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const look = (clientX: number, clientY: number) => {
+      const root = rootRef.current;
+      if (!root) return;
+      const rect = root.getBoundingClientRect();
+      const dx = clientX - (rect.left + rect.width / 2);
+      const dy = clientY - (rect.top + rect.height / 2);
+      const dist = Math.hypot(dx, dy) || 1;
+      const reach = Math.min(1, dist / 260);
+      const px = (dx / dist) * reach;
+      const py = (dy / dist) * reach;
+      if (pupilsRef.current) {
+        pupilsRef.current.style.transform = `translate(${px * 7}%, ${py * 9}%)`;
+      }
+      if (tiltRef.current) {
+        tiltRef.current.style.transform = `rotate(${px * 4}deg) translate(${px * 3}%, ${py * 2}%)`;
+      }
+    };
+    const onMove = (e: PointerEvent) => look(e.clientX, e.clientY);
+    window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("pointerdown", onMove, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerdown", onMove);
+    };
+  }, []);
+
+  const poke = () => {
+    squashRef.current?.animate(
+      [
+        { transform: "scale(1, 1)" },
+        { transform: "scale(1.14, 0.82)", offset: 0.35 },
+        { transform: "scale(0.94, 1.1)", offset: 0.65 },
+        { transform: "scale(1, 1)" },
+      ],
+      { duration: 520, easing: "ease-out" },
+    );
+  };
+
+  return (
+    <div ref={rootRef} className="relative aspect-square w-full select-none" aria-hidden="true">
+      <div className="hero-float absolute inset-0">
+        <div ref={tiltRef} className="absolute inset-0 transition-transform duration-300 ease-out">
+          <div ref={squashRef} className="absolute inset-0" style={{ transformOrigin: "50% 88%" }}>
+            {/* Capa vermelha voando atrás */}
+            <svg className="hero-cape absolute top-[24%] -left-[20%] h-[64%] w-[78%] drop-shadow-[0_18px_24px_rgba(120,0,30,0.45)]" viewBox="0 0 200 170" aria-hidden="true">
+              <defs>
+                <linearGradient id="hero-cape-grad" x1="1" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#ff7a5c" />
+                  <stop offset="45%" stopColor="#e83a4e" />
+                  <stop offset="100%" stopColor="#9c1230" />
+                </linearGradient>
+              </defs>
+              <path d="M196 18 C130 2 52 26 10 74 C34 70 40 92 20 116 C58 106 76 134 98 156 C132 130 178 112 194 78 C200 56 200 34 196 18 Z" fill="url(#hero-cape-grad)" />
+            </svg>
+            {/* Bracinho esquerdo */}
+            <div className="absolute top-[56%] left-[2%] h-[17%] w-[24%] -rotate-[24deg] bg-[linear-gradient(180deg,#63f2cf,#17b8a6)] [border-radius:60%_40%_55%_45%/70%_60%_40%_30%]" />
+            {/* Bracinho acenando */}
+            <div className="hero-arm absolute top-[30%] right-[-4%] h-[17%] w-[27%] -rotate-[32deg] bg-[linear-gradient(180deg,#7df7d8,#1cc4ae)] [border-radius:45%_60%_40%_55%/60%_70%_30%_40%]" />
+            {/* Corpo gelatinoso que respira e ondula */}
+            <div
+              onPointerDown={poke}
+              className="hero-body hero-breathe absolute top-[6%] left-[13%] h-[86%] w-[74%] cursor-pointer bg-[radial-gradient(circle_at_34%_24%,#c9fff0_0%,#5ff2d0_34%,#1fd3b8_62%,#0a9db8_100%)] shadow-[inset_-14px_-20px_34px_rgba(0,90,110,0.35),inset_10px_14px_26px_rgba(255,255,255,0.45),0_24px_44px_rgba(0,20,50,0.5)]"
+            >
+              {/* Brilhos e bolhinhas dentro do corpo */}
+              <span className="absolute top-[7%] left-[16%] h-[20%] w-[34%] -rotate-[18deg] rounded-full bg-white/55 blur-[3px]" />
+              <span className="absolute right-[18%] bottom-[16%] h-[7%] w-[9%] rounded-full bg-white/35" />
+              <span className="absolute bottom-[26%] left-[14%] h-[5%] w-[7%] rounded-full bg-white/30" />
+              <span className="absolute top-[44%] right-[10%] h-[4.5%] w-[6%] rounded-full bg-white/30" />
+              {/* Rosto */}
+              <span ref={pupilsRef} className="absolute inset-0 block transition-transform duration-200 ease-out">
+                <span className="hero-eye absolute top-[30%] left-[24%] block h-[17%] w-[15%] rounded-full bg-[radial-gradient(circle_at_38%_30%,#3d5a80_0%,#0a1c33_55%)] shadow-[inset_0_-3px_6px_rgba(90,200,255,0.5)]">
+                  <span className="absolute top-[14%] left-[18%] h-[34%] w-[38%] rounded-full bg-white" />
+                  <span className="absolute right-[16%] bottom-[16%] h-[16%] w-[20%] rounded-full bg-white/85" />
+                </span>
+                <span className="hero-eye absolute top-[30%] right-[24%] block h-[17%] w-[15%] rounded-full bg-[radial-gradient(circle_at_38%_30%,#3d5a80_0%,#0a1c33_55%)] shadow-[inset_0_-3px_6px_rgba(90,200,255,0.5)]">
+                  <span className="absolute top-[14%] left-[18%] h-[34%] w-[38%] rounded-full bg-white" />
+                  <span className="absolute right-[16%] bottom-[16%] h-[16%] w-[20%] rounded-full bg-white/85" />
+                </span>
+                {/* Sobrancelhas */}
+                <span className="absolute top-[25%] left-[25%] block h-[3.5%] w-[14%] -rotate-6 rounded-full bg-[#065a6e]/80" />
+                <span className="absolute top-[25%] right-[25%] block h-[3.5%] w-[14%] rotate-6 rounded-full bg-[#065a6e]/80" />
+                {/* Boquinha aberta sorrindo */}
+                <span className="absolute top-[50%] left-1/2 block h-[13%] w-[22%] -translate-x-1/2 overflow-hidden bg-[#7a1f33] [border-radius:12%_12%_90%_90%/18%_18%_100%_100%]">
+                  <span className="absolute right-[12%] -bottom-[38%] left-[12%] h-[70%] rounded-full bg-[#ff8fa8]" />
+                </span>
+                {/* Bochechas */}
+                <span className="absolute top-[49%] left-[10%] block h-[8%] w-[15%] rounded-full bg-[#ff9db4]/70 blur-[2px]" />
+                <span className="absolute top-[49%] right-[10%] block h-[8%] w-[15%] rounded-full bg-[#ff9db4]/70 blur-[2px]" />
+              </span>
+            </div>
+            {/* Cordão da capa com medalhão dourado */}
+            <div className="pointer-events-none absolute top-[43%] left-[17%] h-[17%] w-[66%] rounded-b-full border-b-[6px] border-[#e83a4e]" />
+            <div className="pointer-events-none absolute top-[55%] left-1/2 h-[9%] w-[11%] -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_35%_30%,#ffe9a8,#ffc24d_55%,#c47f12)] shadow-[0_3px_10px_rgba(0,0,0,0.4)]" />
+          </div>
+        </div>
+      </div>
+      {/* Sombra suave embaixo, acompanhando o flutuar */}
+      <div className="hero-shadow absolute -bottom-[4%] left-1/2 h-[7%] w-[62%] -translate-x-1/2 rounded-full bg-[#010a1e] blur-md" />
+    </div>
+  );
+}
 // "host" aqui é só o líder do lobby (quem criou a sala e aperta
 // começar): a partida é simulada no servidor do jogo, não no celular
 // de ninguém, e todo mundo — líder ou não — joga do mesmo jeito,
@@ -655,7 +832,8 @@ export function App() {
   const [showOver, setShowOver] = useState(false);
   const [joyVis, setJoyVis] = useState<{ ox: number; oy: number; dx: number; dy: number } | null>(null);
   const [menuStage, setMenuStage] = useState(0);
-  const [menuTab, setMenuTab] = useState<MenuTab>("jogar");
+  // null = tela inicial (menu em lista); uma aba abre a seção dela.
+  const [menuTab, setMenuTab] = useState<MenuTab | null>(null);
   const [difficulty, setDifficulty] = useState(0);
   const [skin, setSkin] = useState(0);
   const [roomDifficulty, setRoomDifficulty] = useState(0);
@@ -1746,6 +1924,7 @@ export function App() {
     // Sair não fecha a sala: o servidor credita minhas recompensas e
     // a partida continua pros outros.
     setScreen("menu");
+    setMenuTab(null);
     setRoomCode("");
     setRoster([]);
     setShowOver(false);
@@ -2528,13 +2707,6 @@ export function App() {
     setJoyVis(null);
   };
 
-  const menuMuts: Record<string, number>[] = [
-    {},
-    { flagelo: 2, patas: 2, braco: 1 },
-    { braco: 2, garra: 2, olho: 1, orbita: 2 },
-    { fogo: 3, gelo: 2, flor: 3, vento: 2, espinhos: 2 },
-    { braco: 5, garra: 5, nuvem: 3, orbita: 3, laser: 3, asas: 3, tentaculos: 3, presas: 2 },
-  ];
   const menuLabels = [
     "Você começa assim: uma bolinha indefesa.",
     "Um bracinho musculoso… já dá pra socar.",
@@ -3561,83 +3733,144 @@ export function App() {
   }
 
   // ---------- menu ----------
+  // Tela inicial: arte de fundo do mar microscópico, amebinha herói
+  // viva flutuando e menu em lista estilo jogo de PC (no celular a
+  // lista fica embaixo do título, confortável pro dedo). Tocar num
+  // item abre a seção; "← Menu" volta pra cá.
+  const menuChips = (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#ffc24d]/50 bg-black/45 px-3 py-1.5 text-sm font-black text-[#ffc24d] backdrop-blur-sm min-[900px]:px-4 min-[900px]:text-base">
+        🪙 {coins} moedas
+      </span>
+      <button
+        type="button"
+        onClick={() => setShowTalents(true)}
+        aria-label={`Abrir a árvore de talentos: você tem ${essence} de essência e ${myTalentPoints} pontos investidos`}
+        className="inline-flex items-center gap-1.5 rounded-full border border-[#c792ff]/60 bg-black/45 px-3 py-1.5 text-sm font-black text-[#e3ccff] backdrop-blur-sm transition active:scale-95 min-[900px]:px-4 min-[900px]:text-base"
+      >
+        ✨ {essence} essência · 🌳 {myTalentPoints} talentos
+      </button>
+      {equippedAccessory && (
+        <span className="rounded-full border border-white/20 bg-black/45 px-3 py-1.5 text-sm font-bold text-white/85 backdrop-blur-sm">
+          Vestindo: {ACCESSORIES.find((a) => a.id === equippedAccessory)?.name}
+        </span>
+      )}
+    </div>
+  );
+
   return (
-    <div className="min-h-dvh bg-[radial-gradient(ellipse_at_top,#14505c_0%,#082631_45%,#04141c_100%)] text-[#e6fff5]">
-      <SafeAreaTopScrim backgroundColor="#14505c" />
-      <main className="mx-auto w-full max-w-md px-5 pt-6 pb-10">
-        <div className="flex flex-col items-center text-center">
-          <AmebaPreview
-            muts={menuMuts[menuStage] ?? {}}
-            colorIdx={selSkin}
-            size={190}
-            accessory={equippedAccessory}
-          />
-          <h1 className="text-4xl font-black tracking-tight">
-            Jogo da <span className="text-[#2ee6a8]">Ameba</span>
-          </h1>
-          <p className="mt-2 min-h-12 max-w-xs text-[#a8d8c8]" aria-live="polite">
-            {menuLabels[menuStage]}
-          </p>
-          <div className="flex gap-1.5" aria-hidden="true">
-            {menuMuts.map((_, i) => (
-              <span
-                key={i}
-                className={`h-2 rounded-full transition-all ${i === menuStage ? "w-7 bg-[#2ee6a8]" : "w-2 bg-white/25"}`}
-              />
-            ))}
-          </div>
+    <div className="relative min-h-dvh overflow-x-clip bg-[#041e3d] text-[#e6fff5]">
+      <MenuBackdrop dim={menuTab !== null} />
+      <SafeAreaTopScrim backgroundColor="transparent" />
+      {menuTab === null && (
+        <div className="absolute top-[8.5%] right-0 z-[5] w-32 sm:w-44 lg:top-[15%] lg:right-[5%] lg:w-[400px]">
+          <HeroAmeba />
         </div>
-
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#ffc24d]/50 bg-[#ffc24d]/12 px-4 py-1.5 font-black text-[#ffc24d]">
-            🪙 {coins} moedas
-          </span>
-          <button
-            type="button"
-            onClick={() => setShowTalents(true)}
-            aria-label={`Abrir a árvore de talentos: você tem ${essence} de essência e ${myTalentPoints} pontos investidos`}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#c792ff]/60 bg-[#c792ff]/15 px-4 py-1.5 font-black text-[#e3ccff] transition active:scale-95"
-          >
-            ✨ {essence} essência · 🌳 {myTalentPoints} talentos
-          </button>
-          {equippedAccessory && (
-            <span className="rounded-full border border-white/20 bg-black/30 px-3 py-1.5 text-sm font-bold text-white/85">
-              Vestindo: {ACCESSORIES.find((a) => a.id === equippedAccessory)?.name}
-            </span>
-          )}
-        </div>
-
-
-        {/* Menu tabs: each category on its own screen */}
-        <nav className="mt-6 grid grid-cols-3 gap-1.5" role="tablist" aria-label="Categorias do menu">
-          {MENU_TABS.map((tab) => {
-            const selected = menuTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                aria-label={`Aba ${tab.label}`}
-                onClick={() => setMenuTab(tab.id)}
-                className="flex flex-col items-center gap-0.5 rounded-2xl border-2 px-1 py-2 transition active:scale-95"
-                style={{
-                  borderColor: selected ? tab.color : "rgba(255,255,255,0.14)",
-                  background: selected ? `${tab.color}26` : "rgba(0,0,0,0.28)",
-                }}
-              >
-                <span className="text-xl leading-none" aria-hidden="true">{tab.icon}</span>
-                <span
-                  className="text-[11px] leading-tight font-black"
-                  style={{ color: selected ? tab.color : "rgba(255,255,255,0.75)" }}
-                >
-                  {tab.label}
+      )}
+      <main
+        className={
+          menuTab === null
+            ? "relative z-10 mx-auto flex min-h-dvh w-full max-w-7xl flex-col px-5 pt-5 pb-6 min-[900px]:px-14 min-[900px]:pt-12"
+            : "relative z-10 mx-auto w-full max-w-2xl px-4 pt-5 pb-12 min-[900px]:max-w-3xl min-[900px]:px-6"
+        }
+      >
+        {menuTab === null ? (
+          <>
+            <div className="rise-in">
+              <h1 className="menu-title font-black tracking-tight uppercase italic">
+                <span className="block text-[22px] leading-none text-white min-[900px]:text-4xl">
+                  Jogo da
                 </span>
-              </button>
-            );
-          })}
-        </nav>
+                <span className="menu-title-ameba block text-[56px] leading-[0.95] min-[900px]:text-[104px]">
+                  Ameba
+                </span>
+              </h1>
+              <p
+                className="mt-1.5 min-h-8 max-w-[230px] text-[13px] leading-snug font-bold text-white/90 [text-shadow:0_2px_10px_rgba(0,10,30,0.9)] min-[900px]:max-w-sm min-[900px]:text-base"
+                aria-live="polite"
+              >
+                {menuLabels[menuStage]}
+              </p>
+            </div>
 
+            <nav
+              className="mt-3 flex w-[74%] max-w-[330px] flex-col gap-1 min-[900px]:mt-8 min-[900px]:gap-2 min-[900px]:w-full min-[900px]:max-w-[430px] min-[900px]:gap-2"
+              aria-label="Menu principal"
+            >
+              {MENU_TABS.map((tab, i) => {
+                const isPlay = tab.id === "jogar";
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-label={`Abrir ${tab.label}`}
+                    onClick={() => setMenuTab(tab.id)}
+                    className={
+                      isPlay
+                        ? "menu-item pulse-glow flex min-h-12 items-center gap-3 rounded-full bg-[linear-gradient(92deg,#12d98a_0%,#2ee6a8_55%,#7dffc4_100%)] pr-5 pl-4 text-left shadow-[0_10px_30px_rgba(46,230,168,0.45)] min-[900px]:min-h-16"
+                        : "menu-item flex min-h-10 items-center gap-3 rounded-full border border-white/18 bg-[#03182e]/55 pr-4 pl-3.5 text-left shadow-[0_6px_18px_rgba(0,8,26,0.45)] backdrop-blur-[3px] min-[900px]:min-h-13"
+                    }
+                    style={{ animationDelay: `${i * 45}ms` }}
+                  >
+                    <span
+                      className={
+                        isPlay
+                          ? "flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/90 text-lg text-[#04734d] min-[900px]:h-11 min-[900px]:w-11 min-[900px]:text-xl"
+                          : "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-base min-[900px]:h-9 min-[900px]:w-9 min-[900px]:text-lg"
+                      }
+                      style={isPlay ? undefined : { background: `${tab.color}30` }}
+                      aria-hidden="true"
+                    >
+                      {isPlay ? "▶" : tab.icon}
+                    </span>
+                    <span
+                      className={
+                        isPlay
+                          ? "flex-1 text-[26px] font-black tracking-wide text-white uppercase italic [text-shadow:0_2px_0_rgba(3,90,55,0.65)] min-[900px]:text-4xl"
+                          : "flex-1 text-lg font-black tracking-wide text-white uppercase italic [text-shadow:0_2px_8px_rgba(0,10,30,0.9)] min-[900px]:text-2xl"
+                      }
+                    >
+                      {tab.label}
+                    </span>
+                    <span
+                      className={isPlay ? "text-xl font-black text-white/90" : "font-black text-white/45"}
+                      aria-hidden="true"
+                    >
+                      »
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="mt-4">{menuChips}</div>
+          </>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setMenuTab(null)}
+                aria-label="Voltar ao menu principal"
+                className="menu-item flex min-h-11 items-center gap-2 rounded-full border border-white/25 bg-[#03182e]/65 px-5 font-black tracking-wide uppercase italic backdrop-blur-sm"
+              >
+                ← Menu
+              </button>
+              <span className="menu-title text-xl font-black tracking-tight uppercase italic min-[900px]:text-2xl">
+                Jogo da <span className="menu-title-ameba">Ameba</span>
+              </span>
+            </div>
+            <div className="mt-4">{menuChips}</div>
+          </>
+        )}
+
+        <div
+          className={
+            menuTab === null
+              ? "hidden"
+              : "mt-4 rounded-[28px] border border-white/15 bg-[#041e33]/75 px-4 pt-1 pb-7 shadow-[0_24px_60px_rgba(0,6,20,0.55)] backdrop-blur-md min-[900px]:px-7"
+          }
+        >
         {menuTab === "jogar" && (
           <>
         <label className="mt-6 block text-sm font-bold text-[#8fc7b8]" htmlFor="player-name">
@@ -3666,7 +3899,7 @@ export function App() {
           <h2 className="text-xl font-black" style={{ color: "#2ee6a8" }}>🎮 Jogar</h2>
           <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
         </div>
-        <p className="mt-1 text-sm font-bold text-white/60">Escolha a dificuldade e bora pra placa — solo aqui, e com a galera na aba 👥 Multijogador.</p>
+        <p className="mt-1 text-sm font-bold text-white/60">Escolha a dificuldade e bora pra placa — solo aqui, e com a galera no 👥 Multijogador.</p>
         {/* Difficulty selector: clear one to unlock the next, right
             above the play buttons so choosing flows into playing */}
         <h3 className="mt-4 text-sm font-black tracking-wide text-[#8fc7b8]">
@@ -3740,7 +3973,7 @@ export function App() {
         <button
           type="button"
           onClick={() => setMenuTab("multi")}
-          aria-label="Abrir a aba Multijogador: criar sala no servidor, entrar com código ou escolher uma sala da lista"
+          aria-label="Abrir o Multijogador: criar sala no servidor, entrar com código ou escolher uma sala da lista"
           className="mt-3 w-full rounded-full border-2 border-[#38c8ff] bg-[#38c8ff]/15 px-8 py-4 text-lg font-black text-[#a8e2ff] transition active:scale-95"
         >
           👥 Multijogador — servidores e salas
@@ -4802,6 +5035,7 @@ export function App() {
         </section>
           </>
         )}
+        </div>
       </main>
       {showTalents && (
         <Talents
