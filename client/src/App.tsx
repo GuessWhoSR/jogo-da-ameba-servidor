@@ -53,6 +53,7 @@ import {
   statsFor,
   step,
   totalTalentPoints,
+  walletCoinsForRun,
   type GameEvent,
   type GameState,
   type GuestPrediction,
@@ -1641,7 +1642,8 @@ export function App() {
     const me = state?.players[myIdxRef.current];
     if (!state || !me) return;
     coinsCreditedRef.current = true;
-    if (me.coinsRun > 0) addCoins.mutate({ clientId, amount: me.coinsRun });
+    const walletCoins = walletCoinsForRun(me.coinsRun, state.difficulty, state.totalWaves);
+    if (walletCoins > 0) addCoins.mutate({ clientId, amount: walletCoins });
     if (state.t >= 15) {
       const gained = essenceForRun({
         wave: state.wave,
@@ -4843,7 +4845,7 @@ export function App() {
                 {!locked && (
                   <span className="mt-1 block text-[11px] leading-snug font-black text-[#e3ccff]">
                     {d.recommendedTalents > 0
-                      ? `🌳 ~${d.recommendedTalents} pontos de talento recomendados · ✨ essência ×${String(1 + i * 0.5).replace(".", ",")}${d.sustainMul < 1 ? ` · 🩸 cura rende ${Math.round(d.sustainMul * 100)}%` : ""}`
+                      ? `🌳 ~${d.recommendedTalents} pontos de talento recomendados · ✨ essência ×${String(1 + i * 0.42).replace(".", ",")}${d.sustainMul < 1 ? ` · 🩸 cura rende ${Math.round(d.sustainMul * 100)}%` : ""}`
                       : "🌳 Fecha sem talentos · ✨ essência base"}
                   </span>
                 )}
