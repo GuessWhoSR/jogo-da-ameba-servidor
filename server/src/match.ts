@@ -69,6 +69,10 @@ export interface MatchConn {
   bufferedAmount: () => number;
   room?: MatchRoom | null;
   player?: MatchPlayer | null;
+  // Conta com usuário/senha resolvida do cookie da conexão: logado,
+  // recompensas e recordes vão pra conta, em qualquer aparelho.
+  accountKey?: string | null;
+  accountUsername?: string | null;
 }
 
 interface Seqs {
@@ -86,6 +90,7 @@ interface MatchPlayer {
   idx: number; // índice em state.players na partida atual (-1 fora dela)
   clientId: string;
   playerKey: string;
+  accountKey: string | null;
   name: string;
   skin: number;
   accessory: string | null;
@@ -225,11 +230,14 @@ function freshSeqs(keepInput = 0): Seqs {
 // ---------- servidor de partidas ----------
 export class MatchServer {
   private rooms = new Map<string, MatchRoom>();
-  private ctx: { db: () => AnyDb };
+  private ctx: { db: () => AnyDb; accountKey?: string | null; accountUsername?: string | null };
   private actions: MatchActions;
   private sweepTimer: ReturnType<typeof setInterval>;
 
-  constructor(ctx: { db: () => AnyDb }, actions: MatchActions) {
+  constructor(
+    ctx: { db: () => AnyDb; accountKey?: string | null; accountUsername?: string | null },
+    actions: MatchActions,
+  ) {
     this.ctx = ctx;
     this.actions = actions;
     this.sweepTimer = setInterval(() => this.sweep(), 5_000);
@@ -335,12 +343,18 @@ export class MatchServer {
     return null;
   }
 
-  private makePlayer(slot: number, opts: JoinOpts, playerKey: string): MatchPlayer {
+  private makePlayer(
+    slot: number,
+    opts: JoinOpts,
+    playerKey: string,
+    accountKey: string | null = null,
+  ): MatchPlayer {
     return {
       slot,
       idx: -1,
       clientId: opts.clientId,
       playerKey,
+      accountKey,
       name: sanitizeName(opts.name),
       skin: clampInt(opts.skin, 0, 30, slot),
       accessory: sanitizeAccessory(opts.accessory),
@@ -390,7 +404,7 @@ export class MatchServer {
     if (conn.room) this.leave(conn, true);
     const code = this.generateCode();
     if (!code) return this.sendError(conn, "server_full");
-    const playerKey = await this.resolvePlayerKey(msg.clientId);
+    const playerKey = conn.accountKey ?? (await this.resolvePlayerKey(msg.clientId));
     const isPublic = msg.isPublic === true;
     const name = sanitizeName(msg.name);
     const serverName =
@@ -430,6 +444,7 @@ export class MatchServer {
         accessory: sanitizeAccessory(msg.accessory),
       },
       playerKey,
+      conn.accountKey ?? null,
     );
     room.players.push(player);
     this.rooms.set(code, room);
@@ -452,7 +467,7 @@ export class MatchServer {
     const room = this.rooms.get(code);
     if (!room) return this.sendError(conn, "room_not_found");
     if (conn.room && conn.room !== room) this.leave(conn, true);
-    const playerKey = await this.resolvePlayerKey(msg.clientId);
+    const playerKey = conn.accountKey ?? (await this.resolvePlayerKey(msg.clientId));
     const opts: JoinOpts = {
       clientId: msg.clientId,
       name: sanitizeName(msg.name),
@@ -481,7 +496,7 @@ export class MatchServer {
       const usedSlots = new Set(room.players.map((p) => p.slot));
       let slot = 0;
       while (usedSlots.has(slot)) slot++;
-      player = this.makePlayer(slot, opts, playerKey);
+      player = this.makePlayer(slot, opts, playerKey, conn.accountKey ?? null);
       room.players.push(player);
       await this.refreshProgress(player);
       this.attach(conn, room, player);
@@ -514,6 +529,7 @@ export class MatchServer {
 
     // Reconexão: mesma conta voltando pra mesma vaga.
     player.clientId = opts.clientId;
+    if (conn.accountKey) player.accountKey = conn.accountKey;
     if (room.phase === "lobby") {
       player.name = opts.name;
       player.skin = opts.skin;
@@ -945,10 +961,11 @@ export class MatchServer {
       for (const p of room.matchPlayers) {
         if (!p.victoryCredited) {
           p.victoryCredited = true;
-          void this.callAction("saveVictory", {
-            clientId: p.clientId,
-            difficulty: state.difficulty,
-          });
+          void this.callAction(
+            "saveVictory",
+            { clientId: p.clientId, difficulty: state.difficulty },
+            p,
+          );
         }
       }
     }
@@ -1015,9 +1032,15 @@ export class MatchServer {
   private async callAction(
     name: keyof MatchActions,
     args: Record<string, unknown>,
+    player?: MatchPlayer,
   ): Promise<void> {
     try {
-      await this.actions[name].handler(this.ctx, args);
+      // Logado: a ação age na conta (ctx.accountKey), não no
+      // clientId passageiro do aparelho.
+      const ctx = player?.accountKey
+        ? { ...this.ctx, accountKey: player.accountKey }
+        : this.ctx;
+      await this.actions[name].handler(ctx, args);
     } catch (err) {
       console.error(`match: ação ${name} falhou`, err);
     }
@@ -1038,7 +1061,11 @@ export class MatchServer {
     if (delta > 0) {
       coins = Math.min(60_000, delta);
       player.creditedCoins += delta;
-      await this.callAction("addCoins", { clientId: player.clientId, amount: coins });
+      await this.callAction(
+        "addCoins",
+        { clientId: player.clientId, amount: coins },
+        player,
+      );
     }
     if (final && !player.rewardsSettled) {
       player.rewardsSettled = true;
@@ -1052,25 +1079,33 @@ export class MatchServer {
           talents: me.talents,
         });
         if (essence > 0) {
-          await this.callAction("addEssence", {
-            clientId: player.clientId,
-            amount: Math.min(6_000, essence),
-          });
+          await this.callAction(
+            "addEssence",
+            {
+              clientId: player.clientId,
+              amount: Math.min(6_000, essence),
+            },
+            player,
+          );
         }
       }
       if (state.t > 8) {
-        await this.callAction("saveRecord", {
-          clientId: player.clientId,
-          name: player.name,
-          mode: "coop",
-          seconds: Math.floor(state.t),
-          kills: state.kills,
-          level: me.level,
-          bosses: state.bosses,
-          difficulty: state.difficulty,
-          victory: state.victory,
-          wave: state.wave,
-        });
+        await this.callAction(
+          "saveRecord",
+          {
+            clientId: player.clientId,
+            name: player.name,
+            mode: "coop",
+            seconds: Math.floor(state.t),
+            kills: state.kills,
+            level: me.level,
+            bosses: state.bosses,
+            difficulty: state.difficulty,
+            victory: state.victory,
+            wave: state.wave,
+          },
+          player,
+        );
       }
     }
     if ((coins > 0 || essence > 0) && player.conn) {
@@ -1204,7 +1239,7 @@ export class MatchServer {
 }
 
 export function createMatchServer(
-  ctx: { db: () => AnyDb },
+  ctx: { db: () => AnyDb; accountKey?: string | null; accountUsername?: string | null },
   actions: MatchActions,
 ): MatchServer {
   return new MatchServer(ctx, actions);

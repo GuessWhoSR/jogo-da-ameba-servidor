@@ -128,6 +128,41 @@ export const arenaPlayers = sqliteTable("arena_players", {
     .$defaultFn(() => new Date()),
 });
 
+// Contas com usuário + senha (só na versão standalone/Render): o
+// progresso da conta mora na linha de `progress` com
+// player_key = accounts.player_key ("account:<uuid>"), então logar em
+// qualquer aparelho carrega o mesmo progresso, sem código. A senha
+// nunca é guardada: só o hash scrypt (ver server/src/auth.ts).
+// linked_code: código fixo AMEBA-XXXX-XXXX já vinculado a esta conta
+// (uma vez só; o progresso dele foi juntado ao da conta).
+export const accounts = sqliteTable("accounts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  username: text("username").notNull(),
+  usernameLower: text("username_lower").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  playerKey: text("player_key").notNull().unique(),
+  linkedCode: text("linked_code").unique(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Sessões de login: o navegador guarda o token num cookie httpOnly e
+// aqui fica só o SHA-256 dele, com validade de 30 dias. Sair apaga a
+// linha; vazar o banco não vaza sessão utilizável.
+export const sessions = sqliteTable("sessions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  tokenHash: text("token_hash").notNull().unique(),
+  accountId: integer("account_id").notNull(),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
 export const arenaWorld = sqliteTable("arena_world", {
   id: integer("id").primaryKey(),
   hostKey: text("host_key"),

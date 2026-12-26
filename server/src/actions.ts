@@ -1,12 +1,16 @@
-// Actions for Jogo da Ameba.
+// Actions for Jogo da Ameba — versão standalone (Render).
 //
-// Co-op model (up to 4 players): the host's phone simulates the whole
-// game and publishes snapshots here; guests send inputs here. This
-// database keeps the room roster, the public server list and the whole
-// co-op transport (polling). An external fast relay was tried in v22
-// and removed: the public-link publish scanner blocks external client
-// connections, so the link stopped syncing (see client/src/relay.ts).
-// Solo play never touches the network except to save the run.
+// Base copiada do Space, com duas diferenças de identidade:
+// 1. Conta com usuário + senha (server/src/auth.ts): a sessão httpOnly
+//    é resolvida pelo servidor HTTP e chega aqui como ctx.accountKey;
+//    logado, TODA ação age no progresso da conta, em qualquer
+//    aparelho, sem código de sincronização.
+// 2. Sem conta, continua valendo o código fixo AMEBA-XXXX-XXXX (e o
+//    código comprido de sincronização com a cópia do Muse), como
+//    caminho de convidado/migração — ninguém é obrigado a ter conta.
+// O banco é Postgres externo (Neon) via DATABASE_URL, com arquivo
+// JSON local de fallback (ver server/src/db.ts). O coop autoritativo
+// mora em match.ts; solo roda no cliente e só salva aqui.
 
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
 import { and, desc, eq } from "drizzle-orm";
@@ -43,6 +47,10 @@ function normalizeAccessCode(raw: string): string | null {
 }
 
 async function resolvePlayerKey(ctx: Ctx, clientId: string): Promise<string> {
+  // Conta com usuário/senha logada (sessão httpOnly): ela manda na
+  // identidade, seja qual for o clientId que o cliente mandou. É isso
+  // que faz o progresso seguir a pessoa entre aparelhos.
+  if (ctx.accountKey) return ctx.accountKey;
   if (clientId.startsWith("acct:")) {
     const code = normalizeAccessCode(clientId.slice(5));
     if (code) {
@@ -1397,9 +1405,11 @@ export const Actions = {
       equipped: z.string().nullable(),
       // The player's fixed access code: issued once, never changes.
       code: z.string(),
-      // True when this session is on an account (Muse login or access
-      // code), false for a temporary guest session.
+      // True when this session is on an account (usuário/senha ou
+      // código fixo), false for a temporary guest session.
       signedIn: z.boolean(),
+      // Nome de usuário da conta logada (null sem login por senha).
+      accountUsername: z.string().nullable(),
       // Self-contained sync code (AMEBA2-…): merges this progress into
       // another copy of the game, including the public browser link.
       saveCode: z.string(),
@@ -1445,6 +1455,7 @@ export const Actions = {
         equipped: row?.equippedAccessory ?? null,
         code,
         signedIn: !key.startsWith("guest:"),
+        accountUsername: ctx.accountUsername ?? null,
         saveCode,
         preferences: toPreferences(row),
       };
@@ -1536,6 +1547,24 @@ export const Actions = {
           coins: existing.coins, cleared: existing.cleared,
         };
       }
+      // Logado com usuário/senha: o código vira migração — o progresso
+      // dele é juntado NA conta (nunca o contrário) e a sessão continua
+      // sendo a da conta.
+      if (ctx.accountKey) {
+        if (!existing) {
+          return fail(
+            "Esse código ainda não tem progresso aqui, então não há o que trazer pra sua conta.",
+          );
+        }
+        await mergeSessionInto(ctx, existing.playerKey, ctx.accountKey);
+        const account = await getProgressRow(ctx, ctx.accountKey);
+        const accountCode = await ensurePlayerCode(ctx, ctx.accountKey);
+        ctx.invalidateQueries();
+        return {
+          ok: true, error: null, accountCode, created: false,
+          coins: account?.coins ?? 0, cleared: account?.cleared ?? 0,
+        };
+      }
       // First time this code appears in this copy of the game: create the
       // account under exactly that code (it never changes), ready to
       // receive the progress via one sync from the other place.
@@ -1591,6 +1620,13 @@ export const Actions = {
             "Esse código parece incompleto ou com algum caractere trocado. Copia ele de novo, inteiro, e cola aqui.",
           );
         }
+        // Logado com usuário/senha: a sincronização cai direto na
+        // conta, juntando o melhor dos dois lados.
+        if (ctx.accountKey) {
+          const merged = await applySnapshot(ctx, ctx.accountKey, snap);
+          const accountCode = await ensurePlayerCode(ctx, ctx.accountKey);
+          return { ok: true, error: null, accountCode, ...merged };
+        }
         // The sync lands on the account of the fixed access code carried
         // inside it, so the player ends up signed into the same account
         // (same code) here. Older sync codes carry no access code and
@@ -1630,6 +1666,20 @@ export const Actions = {
         return fail(
           "Esse código ainda não existe aqui. Entra com ele na caixa de cima pra criar sua conta aqui (o código continua o mesmo) e depois sincroniza uma vez com o código comprido de onde seu progresso está.",
         );
+      }
+      // Logado com usuário/senha: junta o progresso do código na conta.
+      if (ctx.accountKey) {
+        await mergeSessionInto(ctx, source.playerKey, ctx.accountKey);
+        const account = await getProgressRow(ctx, ctx.accountKey);
+        const accountCode = await ensurePlayerCode(ctx, ctx.accountKey);
+        ctx.invalidateQueries();
+        return {
+          ok: true,
+          error: null,
+          accountCode,
+          coins: account?.coins ?? 0,
+          cleared: account?.cleared ?? 0,
+        };
       }
       await mergeSessionInto(ctx, key, source.playerKey);
       const account = await getProgressRow(ctx, source.playerKey);
@@ -2061,3 +2111,57 @@ export const Actions = {
     },
   }),
 } satisfies ActionsModule;
+
+// ---------- ajudantes pro módulo de contas (auth.ts) ----------
+// O login com usuário/senha mora fora das actions (cookie httpOnly no
+// servidor HTTP), mas reaproveita exatamente estas regras de
+// identidade e mesclagem — nada de lógica duplicada divergindo.
+
+export { normalizeAccessCode };
+
+export async function resolveClientPlayerKey(
+  ctx: Ctx,
+  clientId: string,
+): Promise<string> {
+  // Sem a conta da sessão: aqui queremos a identidade que o cliente
+  // tinha ANTES de logar (convidado ou código fixo), pra juntar o
+  // progresso dela na conta nova.
+  return resolvePlayerKey({ ...ctx, accountKey: null }, clientId);
+}
+
+export async function mergeProgressInto(
+  ctx: Ctx,
+  fromKey: string,
+  toKey: string,
+): Promise<void> {
+  await mergeSessionInto(ctx, fromKey, toKey);
+}
+
+export async function ensureAccountCode(
+  ctx: Ctx,
+  key: string,
+): Promise<string> {
+  return ensurePlayerCode(ctx, key);
+}
+
+export async function progressSummary(
+  ctx: Ctx,
+  key: string,
+): Promise<{ coins: number; cleared: number; code: string }> {
+  const code = await ensurePlayerCode(ctx, key);
+  const row = await getProgressRow(ctx, key);
+  return { coins: row?.coins ?? 0, cleared: row?.cleared ?? 0, code };
+}
+
+export async function findProgressByCode(
+  ctx: Ctx,
+  code: string,
+): Promise<{ playerKey: string } | null> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.progress)
+    .where(eq(schema.progress.code, code))
+    .limit(1);
+  return rows[0] ? { playerKey: rows[0].playerKey } : null;
+}
