@@ -78,6 +78,7 @@ import {
   type RelayRoomInfo,
 } from "./relay";
 import { AmebaPreview } from "./previews";
+import "./fonts";
 import menuBgTall from "./assets/menu-bg-tall.webp";
 import menuBgWide from "./assets/menu-bg-wide.webp";
 import { Compendium } from "./Compendium";
@@ -406,7 +407,7 @@ function MenuBackdrop({ dim }: { dim: boolean }) {
         style={{ animationDelay: "-6s" }}
       />
       {/* Bolhinhas subindo */}
-      {MENU_BUBBLES.map((b, i) => (
+      {MENU_BUBBLES.slice(0, 4).map((b, i) => (
         <span
           key={i}
           className="menu-bubble absolute bottom-0 rounded-full border border-white/50 bg-[radial-gradient(circle_at_32%_30%,rgba(255,255,255,0.85),rgba(160,230,255,0.12)_55%,transparent_75%)]"
@@ -498,7 +499,7 @@ function HeroAmeba() {
             {/* Corpo gelatinoso que respira e ondula */}
             <div
               onPointerDown={poke}
-              className="hero-body hero-breathe absolute top-[6%] left-[13%] h-[86%] w-[74%] cursor-pointer bg-[radial-gradient(circle_at_34%_24%,#c9fff0_0%,#5ff2d0_34%,#1fd3b8_62%,#0a9db8_100%)] shadow-[inset_-14px_-20px_34px_rgba(0,90,110,0.35),inset_10px_14px_26px_rgba(255,255,255,0.45),0_24px_44px_rgba(0,20,50,0.5)]"
+              className="hero-body hero-breathe absolute top-[6%] left-[13%] h-[86%] w-[74%] cursor-pointer border-[5px] border-[#0a1410] bg-[radial-gradient(circle_at_34%_24%,#c9fff0_0%,#5ff2d0_34%,#1fd3b8_62%,#0a9db8_100%)] shadow-[inset_-14px_-20px_34px_rgba(0,90,110,0.35),inset_10px_14px_26px_rgba(255,255,255,0.45),0_24px_44px_rgba(0,20,50,0.5)]"
             >
               {/* Brilhos e bolhinhas dentro do corpo */}
               <span className="absolute top-[7%] left-[16%] h-[20%] w-[34%] -rotate-[18deg] rounded-full bg-white/55 blur-[3px]" />
@@ -516,15 +517,13 @@ function HeroAmeba() {
                   <span className="absolute right-[16%] bottom-[16%] h-[16%] w-[20%] rounded-full bg-white/85" />
                 </span>
                 {/* Sobrancelhas */}
-                <span className="absolute top-[25%] left-[25%] block h-[3.5%] w-[14%] -rotate-6 rounded-full bg-[#065a6e]/80" />
-                <span className="absolute top-[25%] right-[25%] block h-[3.5%] w-[14%] rotate-6 rounded-full bg-[#065a6e]/80" />
+                <span className="absolute top-[24%] left-[23%] block h-[4.5%] w-[17%] rotate-[14deg] rounded-full bg-[#0a1410]" />
+                <span className="absolute top-[24%] right-[23%] block h-[4.5%] w-[17%] -rotate-[14deg] rounded-full bg-[#0a1410]" />
                 {/* Boquinha aberta sorrindo */}
                 <span className="absolute top-[50%] left-1/2 block h-[13%] w-[22%] -translate-x-1/2 overflow-hidden bg-[#7a1f33] [border-radius:12%_12%_90%_90%/18%_18%_100%_100%]">
                   <span className="absolute right-[12%] -bottom-[38%] left-[12%] h-[70%] rounded-full bg-[#ff8fa8]" />
                 </span>
                 {/* Bochechas */}
-                <span className="absolute top-[49%] left-[10%] block h-[8%] w-[15%] rounded-full bg-[#ff9db4]/70 blur-[2px]" />
-                <span className="absolute top-[49%] right-[10%] block h-[8%] w-[15%] rounded-full bg-[#ff9db4]/70 blur-[2px]" />
               </span>
             </div>
             {/* Cordão da capa com medalhão dourado */}
@@ -5076,23 +5075,23 @@ export function App() {
   // lista fica embaixo do título, confortável pro dedo). Tocar num
   // item abre a seção; "← Menu" volta pra cá.
   const menuChips = (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
       <span className="inline-flex items-center gap-1.5 rounded-full border border-[#ffc24d]/50 bg-black/45 px-3 py-1.5 text-sm font-black text-[#ffc24d] backdrop-blur-sm min-[900px]:px-4 min-[900px]:text-base" title={tr("Moedas da loja: ganhas por horda vencida, compram acessórios")}>
-        💰 {coins} {" "}{tr("da loja")}</span>
+        💰 {coins}<span className="hidden sm:inline">{" "}{tr("da loja")}</span></span>
       <button
         type="button"
         onClick={() => setMenuTab("loja")}
         aria-label={tf("Abrir a lojinha de Fragmentos: você tem {0} Fragmentos Primordiais", fragments)}
         className="inline-flex items-center gap-1.5 rounded-full border border-[#c792ff]/60 bg-black/45 px-3 py-1.5 text-sm font-black text-[#e3ccff] backdrop-blur-sm transition active:scale-95 min-[900px]:px-4 min-[900px]:text-base"
       >
-        🔮 {fragments} {" "}{tr("fragmentos")}</button>
+        🔮 {fragments}<span className="hidden sm:inline">{" "}{tr("fragmentos")}</span></button>
       <button
         type="button"
         onClick={() => setShowTalents(true)}
         aria-label={tf("Abrir a árvore de talentos: você tem {0} de essência e {1} pontos investidos", essence, myTalentPoints)}
         className="inline-flex items-center gap-1.5 rounded-full border border-[#c792ff]/60 bg-black/45 px-3 py-1.5 text-sm font-black text-[#e3ccff] backdrop-blur-sm transition active:scale-95 min-[900px]:px-4 min-[900px]:text-base"
       >
-        ✨ {essence} {" "}{tr("essência · 🌳")}{" "}{myTalentPoints} {" "}{tr("talentos")}</button>
+        ✨ {essence}<span className="hidden sm:inline">{" "}{tr("essência")} · 🌳 {myTalentPoints}{" "}{tr("talentos")}</span></button>
       <button
         type="button"
         onClick={() => setMenuTab("progresso")}
@@ -5119,12 +5118,12 @@ export function App() {
       <MenuBackdrop dim={menuTab !== null} />
       <SafeAreaTopScrim backgroundColor="transparent" />
       {menuTab === null && (
-        <div className="absolute top-[8.5%] right-0 z-[5] w-32 sm:w-44 lg:top-[15%] lg:right-[5%] lg:w-[400px]">
+        <div className="absolute top-[8.5%] right-0 z-[5] hidden w-32 sm:w-44 min-[900px]:block lg:top-[13%] lg:right-[4%] lg:w-[430px]">
           <HeroAmeba />
         </div>
       )}
       {menuTab === null && (
-        <div className="absolute top-[30%] right-2 z-[6] w-[104px] sm:w-[128px] min-[900px]:top-auto min-[900px]:right-[6.5%] min-[900px]:bottom-[6%] min-[900px]:w-[216px]">
+        <div className="absolute top-[190px] left-1/2 z-[6] w-[140px] -translate-x-1/2 min-[900px]:top-auto min-[900px]:right-[6.5%] min-[900px]:bottom-[5%] min-[900px]:left-auto min-[900px]:w-[216px] min-[900px]:translate-x-0">
           <PlayerAmebaBubble
             skinIdx={selSkin}
             skinName={(SKINS[selSkin] ?? selSkinDef).name}
@@ -5145,15 +5144,16 @@ export function App() {
       >
         {menuTab === null ? (
           <>
-            <div className="rise-in">
+            <div className="hud-bar rise-in min-[900px]:self-start">{menuChips}</div>
+            <div className="rise-in mt-3 text-center min-[900px]:mt-4 min-[900px]:text-left">
               <h1 className="menu-title font-black tracking-tight uppercase italic">
-                <span className="block text-[22px] leading-none text-white min-[900px]:text-4xl">
+                <span className="block text-[24px] leading-none text-white min-[900px]:text-4xl">
                   {lang === "en" ? "Amoeba" : "Jogo da"}</span>
-                <span className="menu-title-ameba block text-[44px] leading-[0.95] min-[900px]:text-[88px]">
+                <span className="menu-title-ameba block text-[54px] leading-[0.95] min-[900px]:text-[82px]">
                   {lang === "en" ? "Game" : "Ameba"}</span>
               </h1>
               <p
-                className="mt-1.5 min-h-8 max-w-[230px] text-[13px] leading-snug font-bold text-white/90 [text-shadow:0_2px_10px_rgba(0,10,30,0.9)] min-[900px]:max-w-sm min-[900px]:text-base"
+                className="mx-auto mt-1.5 inline-block min-h-7 max-w-[320px] rounded-lg border-2 border-black bg-black/70 px-3 py-1 text-[13px] leading-snug font-black tracking-wide text-white uppercase shadow-[0_4px_0_rgba(0,0,0,0.8)] min-[900px]:mx-0 min-[900px]:max-w-sm min-[900px]:text-base"
                 aria-live="polite"
               >
                 {menuLabels[menuStage]}
@@ -5161,11 +5161,12 @@ export function App() {
             </div>
 
             <nav
-              className="mt-2 flex w-[74%] max-w-[330px] flex-col gap-1 min-[900px]:mt-5 min-[900px]:w-full min-[900px]:max-w-[430px] min-[900px]:gap-1.5"
+              className="mt-[190px] grid w-full grid-cols-3 gap-2 min-[900px]:mt-4 min-[900px]:flex min-[900px]:w-full min-[900px]:max-w-[450px] min-[900px]:flex-col min-[900px]:gap-1"
               aria-label={tr("Menu principal")}
             >
               {MENU_TABS.map((tab, i) => {
                 const isPlay = tab.id === "jogar";
+                const isMulti = tab.id === "multi";
                 return (
                   <button
                     key={tab.id}
@@ -5174,16 +5175,18 @@ export function App() {
                     onClick={() => setMenuTab(tab.id)}
                     className={
                       isPlay
-                        ? "menu-item pulse-glow flex min-h-12 items-center gap-3 rounded-full bg-[linear-gradient(92deg,#12d98a_0%,#2ee6a8_55%,#7dffc4_100%)] pr-5 pl-4 text-left shadow-[0_10px_30px_rgba(46,230,168,0.45)] min-[900px]:min-h-16"
-                        : "menu-item flex min-h-[34px] items-center gap-3 rounded-full border border-white/18 bg-[#03182e]/55 pr-4 pl-3.5 text-left shadow-[0_6px_18px_rgba(0,8,26,0.45)] backdrop-blur-[3px] min-[900px]:min-h-11"
+                        ? "menu-item pulse-glow col-span-3 flex min-h-[60px] items-center gap-3 rounded-2xl bg-[linear-gradient(92deg,#2fbf1f_0%,#63e62e_55%,#a8f53c_100%)] pr-5 pl-4 text-left min-[900px]:min-h-[60px]"
+                        : isMulti
+                          ? "menu-item col-span-3 flex min-h-[52px] items-center gap-3 rounded-2xl bg-[linear-gradient(92deg,#241436,#3b1d5e)] pr-4 pl-3.5 text-left min-[900px]:min-h-[44px]"
+                          : "menu-item flex min-h-[68px] flex-col items-center justify-center gap-1 rounded-2xl bg-[#101e26]/92 px-1 py-2 text-center min-[900px]:min-h-[38px] min-[900px]:flex-row min-[900px]:justify-start min-[900px]:gap-3 min-[900px]:py-1 min-[900px]:pr-4 min-[900px]:pl-3.5 min-[900px]:text-left"
                     }
                     style={{ animationDelay: `${i * 45}ms` }}
                   >
                     <span
                       className={
                         isPlay
-                          ? "flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/90 text-lg text-[#04734d] min-[900px]:h-11 min-[900px]:w-11 min-[900px]:text-xl"
-                          : "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-base min-[900px]:h-9 min-[900px]:w-9 min-[900px]:text-lg"
+                          ? "flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-[2.5px] border-black bg-[#0a2a12] text-xl text-white min-[900px]:h-12 min-[900px]:w-12 min-[900px]:text-2xl"
+                          : "flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xl min-[900px]:h-9 min-[900px]:w-9 min-[900px]:text-lg"
                       }
                       style={isPlay ? undefined : { background: `${tab.color}30` }}
                       aria-hidden="true"
@@ -5193,14 +5196,16 @@ export function App() {
                     <span
                       className={
                         isPlay
-                          ? "flex-1 text-[26px] font-black tracking-wide text-white uppercase italic [text-shadow:0_2px_0_rgba(3,90,55,0.65)] min-[900px]:text-4xl"
-                          : "flex-1 text-lg font-black tracking-wide text-white uppercase italic [text-shadow:0_2px_8px_rgba(0,10,30,0.9)] min-[900px]:text-2xl"
+                          ? "flex-1 text-[34px] font-black tracking-wide text-white uppercase italic [text-shadow:0_3px_0_rgba(4,20,10,0.9)] min-[900px]:text-[42px]"
+                          : isMulti
+                            ? "flex-1 text-[24px] font-black tracking-wide text-white uppercase italic [text-shadow:0_3px_0_rgba(0,0,0,0.9)] min-[900px]:text-2xl"
+                            : "text-[13px] leading-tight font-black tracking-wide text-white uppercase italic [text-shadow:0_2px_0_rgba(0,0,0,0.9)] min-[900px]:flex-1 min-[900px]:text-[21px]"
                       }
                     >
                       {tr(tab.label)}
                     </span>
                     <span
-                      className={isPlay ? "text-xl font-black text-white/90" : "font-black text-white/45"}
+                      className={isPlay || isMulti ? "text-xl font-black text-white/90" : "hidden font-black text-white/45 min-[900px]:block"}
                       aria-hidden="true"
                     >
                       »
@@ -5209,8 +5214,6 @@ export function App() {
                 );
               })}
             </nav>
-
-            <div className="mt-2">{menuChips}</div>
           </>
         ) : (
           <>
@@ -5225,11 +5228,11 @@ export function App() {
               <span className="menu-title text-xl font-black tracking-tight uppercase italic min-[900px]:text-2xl">
                 {lang === "en" ? "Amoeba" : "Jogo da"}{" "}<span className="menu-title-ameba">{lang === "en" ? "Game" : "Ameba"}</span>
               </span>
-              <span className="inline-flex items-center gap-1.5 border border-[#ff2d2d]/60 bg-black/60 px-2.5 py-1 text-[10px] font-black tracking-[0.2em] text-[#ffb3b3] uppercase">
-                <span className="lab-alert-dot inline-block h-1.5 w-1.5 rounded-full bg-[#ff2d2d]" aria-hidden="true" />
-                {tr("☣ Setor de contenção")}</span>
+              <span className="inline-flex items-center gap-1.5 rounded-lg border-2 border-black bg-[#63e62e] px-2.5 py-1 text-[11px] font-black tracking-[0.14em] text-[#0a2a12] uppercase shadow-[0_3px_0_rgba(0,0,0,0.8)]">
+                <span className="lab-alert-dot inline-block h-1.5 w-1.5 rounded-full bg-[#0a2a12]" aria-hidden="true" />
+                {tr("🧫 Placa de Petri")}</span>
             </div>
-            <div className="mt-4">{menuChips}</div>
+            <div className="hud-bar mt-4">{menuChips}</div>
           </>
         )}
 
@@ -6982,7 +6985,7 @@ export function App() {
             <li>🧬 <strong>{tr("Cepas, formatos e desafios:")}</strong> {" "}{tr("comece como Clássica, Tanque, Predadora, Enxame, Vampira ou a rara Primordial (🔮 Fragmentos); jogue")}{" "}<strong>{tr("run curta")}</strong> {" "}{tr("de 10 hordas quando o tempo apertar; ligue")}{" "}<strong>{tr("desafios opt-in")}</strong> {" "}{tr("(sem lojinha, chefão duplo, divisão geral, vidro) pra ganhar essência extra. Todo dia tem")}{" "}<strong>{tr("desafio diário")}</strong> {" "}{tr("com a mesma placa pra todo mundo,")}{" "}<strong>{tr("missões do dia")}</strong> {" "}{tr("pagando essência e 🔮 Fragmentos Primordiais (lojinha exclusiva na aba Loja: skin rotativa semanal, cepa rara, título de ranking, essência dobrada e cargas pra próxima run) e ranking do dia. No solo, o botão")}{" "}<strong>⏩</strong> {" "}{tr("acelera pra 1,5x/2x — e se fechar no meio, dá pra")}{" "}<strong>{tr("retomar a run")}</strong> {" "}{tr("da última lojinha.")}</li>
             <li>⚙️ <strong>{tr("Tela clara no clímax:")}</strong> {" "}{tr("nas opções (menu ou pause) ajuste a")}{" "}<strong>{tr("opacidade dos efeitos")}</strong>{tr(", ligue/desligue os")}{" "}<strong>{tr("números de dano")}</strong> {" "}{tr("e o tamanho deles, ative")}{" "}<strong>{tr("reduzir flash")}</strong> {" "}{tr("e deixe a")}{" "}<strong>{tr("qualidade automática")}</strong> {" "}{tr("aliviar o aparelho se o FPS cair — sem mudar a dificuldade. Você e os perigos têm contorno pra não sumir no meio dos efeitos.")}</li>
             <li>🩸 <strong>{tr("Roubo de vida e regeneração têm teto:")}</strong> {" "}{tr("presas vampíricas, vampirismo e regen ajudam a segurar a barra, mas não enchem ela sozinhos — e nas dificuldades altas a cura rende menos ainda. Sustento é apoio, não imortalidade: desviar continua sendo a melhor defesa.")}</li>
-            <li>{tr("👹 A cada 5 hordas, um")}{" "}<strong>{tr("chefão diferente")}</strong>{tr(": o Macrófago Gigante (5), o Leviatã Microscópico (10), a Matriarca dos Esporos (15) e o Devorador Primordial (20) — que enfurece quando está quase caindo. Venceu a 20? Você pode continuar nas")}{" "}<strong>{tr("hordas infinitas")}</strong> {" "}{tr("21, 22, 23… até onde sua evolução aguentar.")}</li>
+            <li>{tr("👹 A cada 5 hordas, um")}{" "}<strong>{tr("chefão diferente")}</strong>{tr(": o Macrófago Brutamontes (5), o Leviatã, Terror da Placa (10), a Matriarca dos Esporos, a Semeadora (15) e o Devorador Primordial, o Fim da Placa (20) — que enfurece quando está quase caindo. Venceu a 20? Você pode continuar nas")}{" "}<strong>{tr("hordas infinitas")}</strong> {" "}{tr("21, 22, 23… até onde sua evolução aguentar.")}</li>
             <li>🛍️ <strong>{tr("Poder e passiva são coisas separadas:")}</strong> {" "}{tr("subiu de nível com DNA, escolhe")}{" "}<strong>{tr("poder")}</strong> {" "}{tr("(o que cresce no corpo e bate). Terminou a horda, abre a")}{" "}<strong>{tr("lojinha")}</strong>{tr(": ela sorteia")}{" "}<strong>{tr("3 passivas")}</strong> {" "}{tr("de um catálogo de")}{" "}<strong>31</strong> {" "}{tr("(comum, raro, épico, lendário e até mítico) pra você comprar com as moedas coletadas — vida, dano, velocidade, armadura, ímã, crítico, vampirismo… Não curtiu as 3?")}{" "}<strong>{tr("🎲 Roleta!")}</strong> {" "}{tr("A primeira roleta de cada horda é")}{" "}<strong>{tr("grátis")}</strong>{tr("; as seguintes custam moedas e o preço sobe a cada roleta. Comprar uma passiva repõe o espaço com outra sorteada. Atenção: as 🪙 moedas da run só valem dentro da partida — o que sobrar não vira carteira.")}</li>
             <li>{tr("💚 Machucou? Pegue as")}{" "}<strong className="text-[#3ce88a]">{tr("gotas verdes de cura")}</strong> {" "}{tr("que nascem no chão e caem dos bichos absorvidos — elas recuperam 10% da sua vida máxima na hora. A passiva")}{" "}<strong>{tr("Nascente Vital")}</strong> {" "}{tr("da lojinha faz gota cair com mais frequência dos bichos que você absorve.")}</li>
             <li>💰 <strong>{tr("Moedas separadas!")}</strong> {" "}{tr("🪙 Moeda da run (dos inimigos) compra passiva, roleta e poção só dentro da partida. 💰 Moeda da loja você ganha")}{" "}<strong>{tr("ao vencer cada horda")}</strong> {" "}{tr("— horda mais alta e dificuldade maior pagam mais (run cheia: 344 no Normal, 1.270 no Fim da Evolução) — e é ela que compra acessório na")}{" "}<strong>{tr("loja")}</strong>{tr(": óculos escuros, auréola, asinhas, coroa de diamante… e a categoria")}{" "}<strong className="text-[#ff4dd8]">{tr("mítica ★★★★★")}</strong>{tr(": asas de fênix flamejantes, anel neon futurista, coroa da tempestade com raios, auréola do eclipse, manto da galáxia e cristais eternos orbitando — tudo animado!")}</li>

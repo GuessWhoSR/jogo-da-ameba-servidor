@@ -604,6 +604,7 @@ export function Compendium({
                         {tr(ENEMY_NAMES[selCreature])}
                       </h3>
                       <p className="text-sm font-bold text-white/65">{tr(ENEMY_INFO[selCreature].role)}</p>
+                      <p className="mt-1 inline-block rounded-lg border-2 border-black bg-black/45 px-2 py-0.5 text-[13px] font-black text-[#ffe9a8]">🎩 {tf("Acessório: {0}", tr(ENEMY_INFO[selCreature].accessory))}</p>
                       <p className="mt-2 text-[15px] leading-snug text-[#e6fff5]">
                         {tr(ENEMY_INFO[selCreature].behavior)}
                       </p>
@@ -801,6 +802,7 @@ export function Compendium({
                           {tr(boss.name)}
                         </h3>
                         <p className="text-sm font-bold text-white/65">{tr(boss.tagline)}</p>
+                        <p className="mt-1 inline-block rounded-lg border-2 border-black bg-black/45 px-2 py-0.5 text-[13px] font-black text-[#ffe9a8]">🎩 {tf("Acessório: {0}", tr(boss.accessory))}</p>
                         <p className="mt-2 text-[15px] leading-snug text-[#e6fff5]">{tr(boss.behavior)}</p>
                         <p className="mt-1.5 text-[15px] leading-snug text-[#ffe9a8]">💡 {tr(boss.tip)}</p>
                       </div>

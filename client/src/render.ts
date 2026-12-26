@@ -1758,6 +1758,11 @@ export function drawAmeba(
   ctx.arc(0, 0, r * 2.5, 0, Math.PI * 2);
   ctx.fill();
 
+  // Sombra dura cartoon no chão da placa.
+  ctx.fillStyle = "rgba(4,12,16,0.35)";
+  ctx.beginPath();
+  ctx.ellipse(0, r * 0.94, r * 0.92, r * 0.28, 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.rotate(facing);
   ctx.scale(squash, 2 - squash > 0.6 ? 1 / Math.sqrt(squash) : 1);
 
@@ -2119,11 +2124,17 @@ export function drawAmeba(
   grad.addColorStop(0, opts.hurt ? "#ffb3b3" : "#d8fff0");
   grad.addColorStop(0.35, c.body);
   grad.addColorStop(1, c.deep);
-  blobPath(ctx, 0, 0, r, t, opts.down ? 0.02 : 0.075, colorIdx * 2.4);
+  blobPath(ctx, 0, 0, r, t, opts.down ? 0.015 : 0.045, colorIdx * 2.4);
   ctx.fillStyle = grad;
   ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,0.65)";
-  ctx.lineWidth = 2.2;
+  // Contorno preto grosso do cartoon limpo.
+  ctx.strokeStyle = "#0a1410";
+  ctx.lineWidth = Math.max(3, r * 0.11);
+  ctx.lineJoin = "round";
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,0.5)";
+  ctx.lineWidth = 1.6;
+  blobPath(ctx, 0, 0, r * 0.94, t, opts.down ? 0.015 : 0.045, colorIdx * 2.4);
   ctx.stroke();
 
   // Skin pattern + camaleão color spots
@@ -2987,6 +2998,457 @@ const BOSS_STYLE = [
   { body: "#ff3c3c", deep: "#4d0505", light: "#ffb3a8" },
 ];
 
+// Acessório característico de cada espécie/chefão (personalidade +
+// leitura visual rápida no meio da horda). Desenhado por cima do corpo,
+// sempre no topo, com contorno preto grosso do cartoon limpo.
+function drawSpeciesAccessory(
+  ctx: CanvasRenderingContext2D,
+  kind: Enemy["kind"],
+  gen: number,
+  r: number,
+  t: number,
+) {
+  const ink = "#0a0f12";
+  const top = -r * 0.86;
+  ctx.save();
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  const band = (color: string, y = top, h = r * 0.34) => {
+    ctx.fillStyle = color;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = Math.max(2, r * 0.09);
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.72, y - h / 2, r * 1.44, h, h * 0.45);
+    ctx.fill();
+    ctx.stroke();
+  };
+  const dome = (color: string, w = 0.78, h = 0.62) => {
+    ctx.fillStyle = color;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = Math.max(2, r * 0.09);
+    ctx.beginPath();
+    ctx.ellipse(0, top + r * 0.08, r * w, r * h, 0, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  };
+  const brim = (color: string, w = 1.02) => {
+    ctx.fillStyle = color;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = Math.max(2, r * 0.09);
+    ctx.beginPath();
+    ctx.ellipse(0, top + r * 0.1, r * w, r * 0.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  };
+  const shades = (y = -r * 0.18) => {
+    ctx.fillStyle = "#101418";
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = Math.max(2, r * 0.08);
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.roundRect(side * r * 0.62 - r * 0.3, y - r * 0.2, r * 0.6, r * 0.4, r * 0.12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(255,255,255,0.75)";
+      ctx.lineWidth = Math.max(1.6, r * 0.07);
+      ctx.beginPath();
+      ctx.moveTo(side * r * 0.62 - r * 0.16, y + r * 0.1);
+      ctx.lineTo(side * r * 0.62 + r * 0.08, y - r * 0.12);
+      ctx.stroke();
+      ctx.strokeStyle = ink;
+    }
+    ctx.lineWidth = Math.max(2, r * 0.09);
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.32, y - r * 0.08);
+    ctx.lineTo(r * 0.32, y - r * 0.08);
+    ctx.stroke();
+  };
+  const crown = (color: string, points = 3, crack = false) => {
+    const w = r * 1.15;
+    const y = top + r * 0.16;
+    const h = r * 0.52;
+    ctx.fillStyle = color;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = Math.max(2, r * 0.09);
+    ctx.beginPath();
+    ctx.moveTo(-w / 2, y);
+    for (let i = 0; i < points; i++) {
+      const x0 = -w / 2 + (w / points) * i;
+      ctx.lineTo(x0 + w / points / 2, y - h);
+      ctx.lineTo(x0 + w / points, y - h * 0.35);
+    }
+    ctx.lineTo(w / 2, y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    if (crack) {
+      ctx.strokeStyle = "#ff5c3c";
+      ctx.lineWidth = Math.max(2, r * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(r * 0.08, y - h * 0.85);
+      ctx.lineTo(-r * 0.05, y - h * 0.45);
+      ctx.lineTo(r * 0.14, y - h * 0.2);
+      ctx.stroke();
+    }
+  };
+  const star = (x: number, y: number, s: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = Math.max(1.6, r * 0.06);
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i / 10) * Math.PI * 2;
+      const d = i % 2 === 0 ? s : s * 0.45;
+      const px = x + Math.cos(a) * d;
+      const py = y + Math.sin(a) * d;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  };
+
+  if (kind === "boss") {
+    if (gen === 0) {
+      shades(-r * 0.22);
+      // Corrente dourada
+      ctx.strokeStyle = "#ffc24d";
+      ctx.lineWidth = Math.max(3, r * 0.11);
+      ctx.beginPath();
+      ctx.arc(0, r * 0.08, r * 0.62, Math.PI * 0.18, Math.PI * 0.82);
+      ctx.stroke();
+      ctx.fillStyle = "#ffc24d";
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(2, r * 0.07);
+      ctx.beginPath();
+      ctx.arc(0, r * 0.72, r * 0.17, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (gen === 1) {
+      dome("#123a5c", 0.82, 0.55);
+      brim("#0d2c46", 0.95);
+      star(0, top - r * 0.22, r * 0.2, "#ffe14d");
+    } else if (gen === 2) {
+      crown("#7a4a21", 4);
+      for (let i = -1; i <= 1; i++) {
+        ctx.fillStyle = i === 0 ? "#e83a4e" : "#ff8a5c";
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = Math.max(2, r * 0.07);
+        ctx.beginPath();
+        ctx.ellipse(i * r * 0.42, top - r * 0.42, r * 0.3, r * 0.17, 0, Math.PI, Math.PI * 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#fff6dd";
+        ctx.beginPath();
+        ctx.arc(i * r * 0.42 - r * 0.1, top - r * 0.48, r * 0.05, 0, Math.PI * 2);
+        ctx.arc(i * r * 0.42 + r * 0.12, top - r * 0.44, r * 0.04, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      crown("#1c1c22", 4, true);
+    }
+    ctx.restore();
+    return;
+  }
+
+  switch (kind) {
+    case "bacteria":
+      band("#e83a4e");
+      ctx.fillStyle = "#e83a4e";
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(2, r * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(r * 0.66, top);
+      ctx.lineTo(r * 1.05, top + r * 0.34 + Math.sin(t * 7) * r * 0.06);
+      ctx.lineTo(r * 0.6, top + r * 0.3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
+    case "virus":
+      shades();
+      break;
+    case "paramecio":
+      band("#38c8ff");
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(0, top, r * 0.13, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    case "fungo":
+      brim("#e8c878", 1.05);
+      dome("#d8a84d", 0.58, 0.5);
+      break;
+    case "nk":
+      band("#2b2f36", top + r * 0.1, r * 0.3);
+      ctx.strokeStyle = "#ff5c5c";
+      ctx.lineWidth = Math.max(2, r * 0.09);
+      ctx.beginPath();
+      ctx.arc(0, top + r * 0.1, r * 0.17, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.26, top + r * 0.1);
+      ctx.lineTo(r * 0.26, top + r * 0.1);
+      ctx.moveTo(0, top - r * 0.16);
+      ctx.lineTo(0, top + r * 0.36);
+      ctx.stroke();
+      break;
+    case "esporo":
+      dome("#5c7a3c", 0.8, 0.6);
+      star(0, top - r * 0.2, r * 0.22, "#ffe14d");
+      break;
+    case "caracol":
+      dome("#b8c8d8", 0.72, 0.72);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(2.4, r * 0.1);
+      ctx.beginPath();
+      ctx.moveTo(0, top - r * 0.62);
+      ctx.lineTo(0, top + r * 0.05);
+      ctx.stroke();
+      ctx.fillStyle = "#e83a4e";
+      ctx.beginPath();
+      ctx.ellipse(r * 0.16, top - r * 0.68, r * 0.3, r * 0.13, -0.35, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    case "aguaviva": {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(3, r * 0.13);
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.05, r * 0.88, Math.PI * 1.08, Math.PI * 1.92);
+      ctx.stroke();
+      for (const side of [-1, 1]) {
+        ctx.fillStyle = "#7a3cff";
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = Math.max(2, r * 0.08);
+        ctx.beginPath();
+        ctx.roundRect(side * r * 0.88 - r * 0.17, -r * 0.34, r * 0.34, r * 0.58, r * 0.14);
+        ctx.fill();
+        ctx.stroke();
+      }
+      break;
+    }
+    case "sanguessuga": {
+      ctx.fillStyle = "#7a1230";
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(2, r * 0.08);
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(0, r * 0.52);
+        ctx.lineTo(side * r * 0.52, r * 0.3);
+        ctx.lineTo(side * r * 0.52, r * 0.74);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#a8134f";
+      ctx.beginPath();
+      ctx.arc(0, r * 0.52, r * 0.14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case "hidra":
+      crown("#ffc24d", 3);
+      break;
+    case "artilheiro":
+      dome("#4d5c3c", 0.86, 0.58);
+      brim("#3c4a2e", 0.98);
+      star(0, top - r * 0.18, r * 0.18, "#d8e8a0");
+      break;
+    case "protetor": {
+      ctx.strokeStyle = "#b87a14";
+      ctx.lineWidth = Math.max(2.4, r * 0.1);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.3, r * 0.1);
+      ctx.lineTo(0, r * 0.52);
+      ctx.lineTo(r * 0.3, r * 0.1);
+      ctx.stroke();
+      star(0, r * 0.66, r * 0.3, "#ffc24d");
+      break;
+    }
+    case "fantasma":
+      brim("#23262e", 0.95);
+      ctx.fillStyle = "#2e323c";
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(2, r * 0.09);
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.52, top - r * 0.78, r * 1.04, r * 0.85, r * 0.08);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#7a3cff";
+      ctx.fillRect(-r * 0.52, top - r * 0.16, r * 1.04, r * 0.16);
+      break;
+    case "rotifero": {
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = r * 0.34;
+      ctx.beginPath();
+      ctx.ellipse(0, r * 0.62, r * 0.92, r * 0.4, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = "#e83a4e";
+      ctx.lineWidth = r * 0.36;
+      for (const a of [0.3, 1.35, 2.4, 3.45, 4.5, 5.55]) {
+        ctx.beginPath();
+        ctx.ellipse(0, r * 0.62, r * 0.92, r * 0.4, 0, a, a + 0.42);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(1.8, r * 0.06);
+      ctx.beginPath();
+      ctx.ellipse(0, r * 0.62, r * 1.09, r * 0.57, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+    case "bacteriofago": {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(2.4, r * 0.1);
+      ctx.beginPath();
+      ctx.moveTo(0, top + r * 0.1);
+      ctx.quadraticCurveTo(r * 0.2, top - r * 0.5, r * 0.42, top - r * 0.72);
+      ctx.stroke();
+      const pulse = 1 + Math.sin(t * 6) * 0.15;
+      ctx.fillStyle = "#b8e83c";
+      ctx.beginPath();
+      ctx.arc(r * 0.46, top - r * 0.76, r * 0.22 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case "ourico": {
+      band("#3c4a56", top + r * 0.22, r * 0.26);
+      ctx.fillStyle = "rgba(168,216,255,0.85)";
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(2, r * 0.09);
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(side * r * 0.36, top + r * 0.22, r * 0.27, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      break;
+    }
+    case "lampreia":
+      band("#23262e");
+      ctx.strokeStyle = "#38c8ff";
+      ctx.lineWidth = Math.max(2, r * 0.09);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.2, top + r * 0.1);
+      ctx.lineTo(r * 0.05, top - r * 0.12);
+      ctx.lineTo(r * 0.0, top + r * 0.02);
+      ctx.lineTo(r * 0.24, top - r * 0.14);
+      ctx.stroke();
+      break;
+    case "medusa":
+      crown("#a86bff", 3);
+      break;
+    case "escaravelho": {
+      ctx.fillStyle = "#ffc24d";
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(2, r * 0.09);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.18, top + r * 0.12);
+      ctx.quadraticCurveTo(0, top - r * 0.95, r * 0.34, top - r * 0.72);
+      ctx.quadraticCurveTo(r * 0.14, top - r * 0.3, r * 0.2, top + r * 0.12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case "salamandra":
+      band("#ff6a2a");
+      ctx.fillStyle = "#ffe14d";
+      for (const fx of [-0.42, 0, 0.42]) {
+        ctx.beginPath();
+        ctx.moveTo(fx * r - r * 0.13, top + r * 0.12);
+        ctx.quadraticCurveTo(fx * r, top - r * 0.3, fx * r + r * 0.13, top + r * 0.12);
+        ctx.closePath();
+        ctx.fill();
+      }
+      break;
+    case "espectro":
+      ctx.fillStyle = "rgba(46,38,78,0.92)";
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(2, r * 0.09);
+      ctx.beginPath();
+      ctx.ellipse(0, top + r * 0.28, r * 0.82, r * 0.78, 0, Math.PI * 0.95, Math.PI * 2.05);
+      ctx.quadraticCurveTo(r * 0.3, top - r * 0.55, 0, top - r * 0.62);
+      ctx.quadraticCurveTo(-r * 0.55, top - r * 0.4, -r * 0.82, top + r * 0.28);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
+    case "kraken":
+      dome("#23262e", 0.9, 0.6);
+      brim("#171a20", 1.08);
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(0, top - r * 0.24, r * 0.19, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = ink;
+      ctx.beginPath();
+      ctx.arc(-r * 0.07, top - r * 0.26, r * 0.05, 0, Math.PI * 2);
+      ctx.arc(r * 0.07, top - r * 0.26, r * 0.05, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    case "serafim": {
+      ctx.save();
+      ctx.translate(0, top - r * 0.34 + Math.sin(t * 3) * r * 0.05);
+      ctx.rotate(-0.22);
+      ctx.strokeStyle = "#ffe14d";
+      ctx.lineWidth = Math.max(3, r * 0.13);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.52, r * 0.18, 0, Math.PI * 0.15, Math.PI * 1.55);
+      ctx.stroke();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(1.6, r * 0.05);
+      ctx.beginPath();
+      ctx.moveTo(r * 0.3, -r * 0.16);
+      ctx.lineTo(r * 0.42, r * 0.05);
+      ctx.stroke();
+      ctx.restore();
+      break;
+    }
+    case "incubadora": {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(2, r * 0.08);
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(side * r * 0.34, -r * 0.12, r * 0.26, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.08, -r * 0.14);
+      ctx.lineTo(r * 0.08, -r * 0.14);
+      ctx.stroke();
+      band("#e8a8ff", top + r * 0.05, r * 0.26);
+      break;
+    }
+    case "fujao":
+      dome("#38c8ff", 0.78, 0.55);
+      ctx.fillStyle = "#1e8fd6";
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(2, r * 0.09);
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.85, top + r * 0.12, r * 0.42, r * 0.16, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    case "pavio":
+      dome("#ffc24d", 0.84, 0.6);
+      brim("#f59e0b", 1.0);
+      ctx.fillStyle = ink;
+      ctx.beginPath();
+      ctx.arc(0, top - r * 0.2, r * 0.1, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    default:
+      break;
+  }
+  ctx.restore();
+}
+
 export function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, t: number, targetAngle: number, distToTarget = 999) {
   const bossStyle = e.kind === "boss" ? (BOSS_STYLE[e.gen] ?? BOSS_STYLE[0]!) : null;
   const s = bossStyle ?? ENEMY_STYLE[e.kind];
@@ -3018,11 +3480,17 @@ export function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, t: number, ta
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = "#ff5c5c";
-    ctx.font = `900 ${Math.max(15, e.r * 0.75)}px ui-rounded, system-ui, sans-serif`;
+    ctx.font = `900 ${Math.max(15, e.r * 0.75)}px "Ameba Display", "Arial Black", sans-serif`;
     ctx.textAlign = "center";
     ctx.fillText("!", 0, -e.r * 1.55);
   }
 
+  // Sombra dura cartoon no chão da placa.
+  ctx.fillStyle = "rgba(4,12,16,0.35)";
+  ctx.beginPath();
+  ctx.ellipse(0, e.r * 0.92, e.r * 0.95, e.r * 0.3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.save();
   if (e.kind === "bacteria") {
     ctx.rotate(targetAngle + Math.sin(t * 6 + e.wob) * 0.2);
     const grad = ctx.createLinearGradient(0, -e.r, 0, e.r);
@@ -4147,6 +4615,9 @@ export function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, t: number, ta
     ctx.arc(0, 0, e.r * 0.4, 0, Math.PI * 2);
     ctx.fill();
   }
+  ctx.restore();
+  // Acessório característico da espécie/chefão por cima do corpo.
+  drawSpeciesAccessory(ctx, e.kind, e.gen, e.r, t);
   // Elite: golden ring + crown, worth a fortune in coins and DNA.
   if (e.elite) {
     ctx.strokeStyle = `rgba(255,194,77,${0.75 + Math.sin(t * 6) * 0.25})`;
@@ -4335,7 +4806,7 @@ export function drawMinimap(
   ctx.restore();
   // legend
   ctx.save();
-  ctx.font = "700 9px ui-rounded, system-ui, sans-serif";
+  ctx.font = '700 9px "Ameba Cond", sans-serif';
   ctx.textAlign = "center";
   ctx.fillStyle = "rgba(230,255,245,0.75)";
   ctx.fillText(tr("🔴 bicho · 🟡 comida · ✚ vida"), cx, cy + size / 2 + 12);
@@ -4380,8 +4851,33 @@ export function drawScene(
   ctx.arc(0, 0, ARENA_R, 0, Math.PI * 2);
   ctx.fill();
 
-  // Bubbles + specks (only near camera for perf)
+  // Grade limpa da placa (cartoon organizado, menos gosma).
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, ARENA_R, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.strokeStyle = "rgba(10,30,40,0.14)";
+  ctx.lineWidth = 2;
+  const gridStep = 180;
+  const gx0 = Math.floor((camX - w / 2) / gridStep) * gridStep;
+  const gy0 = Math.floor((camY - h / 2) / gridStep) * gridStep;
+  ctx.beginPath();
+  for (let gx = gx0; gx < camX + w / 2 + gridStep; gx += gridStep) {
+    ctx.moveTo(gx, camY - h / 2 - gridStep);
+    ctx.lineTo(gx, camY + h / 2 + gridStep);
+  }
+  for (let gy = gy0; gy < camY + h / 2 + gridStep; gy += gridStep) {
+    ctx.moveTo(camX - w / 2 - gridStep, gy);
+    ctx.lineTo(camX + w / 2 + gridStep, gy);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // Bubbles + specks (only near camera for perf; bem menos bolha agora)
+  let bubbleIdx = 0;
   for (const b of BUBBLES) {
+    bubbleIdx += 1;
+    if (bubbleIdx % 3 !== 0) continue;
     if (Math.abs(b.x - camX) > w / 2 + 80 || Math.abs(b.y - camY) > h / 2 + 80) continue;
     ctx.fillStyle = `rgba(${map.bubble},${b.a})`;
     ctx.beginPath();
@@ -4496,7 +4992,12 @@ export function drawScene(
     }
   }
 
-  // Dish rim (glass)
+  // Dish rim (glass) com contorno preto cartoon
+  ctx.strokeStyle = "#0a1418";
+  ctx.lineWidth = 16;
+  ctx.beginPath();
+  ctx.arc(0, 0, ARENA_R + 8, 0, Math.PI * 2);
+  ctx.stroke();
   ctx.strokeStyle = map.rim;
   ctx.lineWidth = 10;
   ctx.beginPath();
@@ -4750,7 +5251,7 @@ export function drawScene(
       ctx.stroke();
       ctx.setLineDash([]);
       if (affix) {
-        ctx.font = "900 17px ui-rounded, system-ui, sans-serif";
+        ctx.font = '900 17px "Ameba Display", sans-serif';
         ctx.textAlign = "center";
         ctx.fillText(affix.icon, e.x, e.y - e.r - 14);
       }
@@ -4988,7 +5489,7 @@ export function drawScene(
     });
     // Name + level
     ctx.save();
-    ctx.font = "700 13px ui-rounded, system-ui, sans-serif";
+    ctx.font = '700 13px "Ameba Display", sans-serif';
     ctx.textAlign = "center";
     ctx.fillStyle = "rgba(2,20,26,0.55)";
     const label = tf("{0} · Nv {1}", p.name, p.level);
@@ -5012,7 +5513,7 @@ export function drawScene(
       ctx.beginPath();
       ctx.arc(p.x, p.y, stats.radius + 14, -Math.PI / 2, -Math.PI / 2 + p.reviveP * Math.PI * 2);
       ctx.stroke();
-      ctx.font = "800 15px ui-rounded, system-ui, sans-serif";
+      ctx.font = '800 15px "Ameba Display", sans-serif';
       ctx.textAlign = "center";
       ctx.fillStyle = "#ffb3b3";
       ctx.fillText(tr("SOCORRO!"), p.x, p.y + stats.radius + 34);
@@ -5048,7 +5549,7 @@ export function drawScene(
       ctx.font = "30px system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(def.icon, sig.x, sig.y + 4 + Math.sin(wallT * 5) * 4);
-      ctx.font = "800 13px ui-rounded, system-ui, sans-serif";
+      ctx.font = '800 13px "Ameba Display", sans-serif';
       const label = owner ? `${owner.name} · ${tr(def.label)}` : tr(def.label);
       const tw = ctx.measureText(label).width;
       ctx.fillStyle = "rgba(2,20,26,0.72)";
@@ -5107,8 +5608,8 @@ export function drawScene(
     ctx.globalAlpha = Math.min(1, tx.life * 1.6);
     const dmgScale = tx.dmg ? renderOpts.damageSize : 1;
     ctx.font = tx.big
-      ? `900 ${Math.round(26 * dmgScale)}px ui-rounded, system-ui, sans-serif`
-      : `800 ${Math.round(16 * dmgScale)}px ui-rounded, system-ui, sans-serif`;
+      ? `900 ${Math.round(26 * dmgScale)}px "Ameba Display", "Arial Black", sans-serif`
+      : `800 ${Math.round(16 * dmgScale)}px "Ameba Display", "Arial Black", sans-serif`;
     ctx.textAlign = "center";
     ctx.strokeStyle = "rgba(2,20,26,0.8)";
     ctx.lineWidth = 4;

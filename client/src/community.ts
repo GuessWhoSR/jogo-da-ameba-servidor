@@ -21,6 +21,12 @@ export interface NewsEntry {
 
 export const NEWS: NewsEntry[] = [
   {
+    icon: "🎨",
+    date: "2026-12-26",
+    title: "Identidade cartoon nova!",
+    body: "O jogo inteiro ganhou cara própria: fonte de jogo, caixinhas com contorno preto e sombra dura, HUD padrão em todos os menus, tela inicial de mobile e versão web caprichada. Dentro da partida, traço cartoon limpo, menos bolha e menos gosma — e cada bicho e chefão agora tem nome próprio e um acessório característico pra reconhecer de longe!",
+  },
+  {
     icon: "🏅",
     date: "2026-12-26",
     title: "Perfil, conquistas e medalhas!",
@@ -242,24 +248,24 @@ export async function renderBuildCard(opts: BuildCardOpts): Promise<Blob> {
   ctx.textAlign = "center";
 
   // Título do jogo + nome do jogador.
-  ctx.font = "900 italic 64px ui-rounded, system-ui, sans-serif";
+  ctx.font = '900 italic 64px "Ameba Display", sans-serif';
   ctx.fillStyle = "#e6fff5";
   ctx.shadowColor = "rgba(56,200,255,0.65)";
   ctx.shadowBlur = 26;
   ctx.fillText(fitText(ctx, opts.gameTitle.toUpperCase(), W - 120), W / 2, 118);
   ctx.shadowBlur = 0;
 
-  ctx.font = "900 76px ui-rounded, system-ui, sans-serif";
+  ctx.font = '900 76px "Ameba Display", sans-serif';
   ctx.fillStyle = "#ffffff";
   ctx.fillText(fitText(ctx, opts.playerName, W - 140), W / 2, 208);
 
-  ctx.font = "800 40px ui-rounded, system-ui, sans-serif";
+  ctx.font = '800 40px "Ameba Display", sans-serif';
   ctx.fillStyle = "#a8ffd9";
   ctx.fillText(fitText(ctx, opts.headline, W - 140), W / 2, 266);
 
   // Dificuldade + cepa em plaquinhas.
   const chip = (text: string, cx: number, color: string) => {
-    ctx.font = "900 34px ui-rounded, system-ui, sans-serif";
+    ctx.font = '900 34px "Ameba Display", sans-serif';
     const w = Math.min(470, ctx.measureText(text).width + 56);
     roundRectPath(ctx, cx - w / 2, 292, w, 58, 29);
     ctx.fillStyle = "rgba(2,20,26,0.72)";
@@ -289,22 +295,22 @@ export async function renderBuildCard(opts: BuildCardOpts): Promise<Blob> {
     ctx.strokeStyle = "rgba(120,230,200,0.35)";
     ctx.lineWidth = 2.5;
     ctx.stroke();
-    ctx.font = "900 44px ui-rounded, system-ui, sans-serif";
+    ctx.font = '900 44px "Ameba Display", sans-serif';
     ctx.fillStyle = "#2ee6a8";
     ctx.fillText(fitText(ctx, st.value, tileW - 18), x + tileW / 2, 902);
-    ctx.font = "800 27px ui-rounded, system-ui, sans-serif";
+    ctx.font = '800 27px "Ameba Display", sans-serif';
     ctx.fillStyle = "rgba(230,255,245,0.72)";
     ctx.fillText(fitText(ctx, st.label, tileW - 14), x + tileW / 2, 942);
   });
 
   // Poderes principais.
-  ctx.font = "900 38px ui-rounded, system-ui, sans-serif";
+  ctx.font = '900 38px "Ameba Display", sans-serif';
   ctx.fillStyle = "#ffc24d";
   ctx.fillText(opts.powersTitle, W / 2, 1032);
 
   const powers = opts.powers.slice(0, 6);
   if (powers.length === 0) {
-    ctx.font = "800 34px ui-rounded, system-ui, sans-serif";
+    ctx.font = '800 34px "Ameba Display", sans-serif';
     ctx.fillStyle = "rgba(230,255,245,0.75)";
     ctx.fillText("🫧", W / 2, 1105);
   } else {
@@ -324,17 +330,17 @@ export async function renderBuildCard(opts: BuildCardOpts): Promise<Blob> {
       ctx.font = "40px system-ui, sans-serif";
       ctx.fillText(pw.icon, x + 46, y + 60);
       ctx.textAlign = "left";
-      ctx.font = "900 31px ui-rounded, system-ui, sans-serif";
+      ctx.font = '900 31px "Ameba Display", sans-serif';
       ctx.fillStyle = pw.color;
       ctx.fillText(fitText(ctx, pw.name, cellW - 118), x + 88, y + 42);
-      ctx.font = "800 26px ui-rounded, system-ui, sans-serif";
+      ctx.font = '800 26px "Ameba Display", sans-serif';
       ctx.fillStyle = "rgba(230,255,245,0.75)";
       ctx.fillText(`${opts.levelShort} ${pw.level}`, x + 88, y + 74);
       ctx.textAlign = "center";
     });
   }
 
-  ctx.font = "800 32px ui-rounded, system-ui, sans-serif";
+  ctx.font = '800 32px "Ameba Display", sans-serif';
   ctx.fillStyle = "rgba(168,226,255,0.92)";
   ctx.fillText(fitText(ctx, opts.footer, W - 120), W / 2, H - 62);
 

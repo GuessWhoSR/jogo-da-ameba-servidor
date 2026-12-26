@@ -1244,7 +1244,7 @@ export function drawArena(
       ctx.setLineDash([]);
     }
     ctx.save();
-    ctx.font = `800 ${isMe ? 15 : 13}px ui-rounded, system-ui, sans-serif`;
+    ctx.font = `800 ${isMe ? 15 : 13}px "Ameba Display", sans-serif`;
     ctx.textAlign = "center";
     const label = `${isLeader ? "👑 " : ""}${p.name} · ${Math.round(p.score)}`;
     const tw = ctx.measureText(label).width;
@@ -1277,8 +1277,8 @@ export function drawArena(
     ctx.save();
     ctx.globalAlpha = Math.min(1, tx.life * 1.6);
     ctx.font = tx.big
-      ? "900 26px ui-rounded, system-ui, sans-serif"
-      : "800 16px ui-rounded, system-ui, sans-serif";
+      ? '900 26px "Ameba Display", sans-serif'
+      : '800 16px "Ameba Display", sans-serif';
     ctx.textAlign = "center";
     ctx.strokeStyle = "rgba(2,20,26,0.8)";
     ctx.lineWidth = 4;
