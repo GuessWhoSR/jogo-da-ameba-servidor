@@ -20,8 +20,6 @@ import {
   POWER_RARITIES,
   STRAINS,
   SYNERGIES,
-  FAMILIES,
-  FUSIONS,
   isUnlocked,
   powerRarity,
   powerRarityDef,
@@ -470,33 +468,6 @@ export function Compendium({
 
           {tab === "combos" && (
             <>
-              <h3 className="mt-3 text-lg font-black text-[#ffc24d]">{tr("🧬 Famílias de DNA")}</h3>
-              <div className="mt-2 space-y-1.5">
-                {FAMILIES.map((fam) => (
-                  <p key={fam.id} className="rounded-2xl bg-black/28 px-3 py-2 text-sm font-bold">
-                    <span style={{ color: fam.color }}>{fam.icon} {tr(fam.name)}</span>
-                    <span className="text-white/75"> — {tr(fam.desc)}</span>
-                  </p>
-                ))}
-              </div>
-              <h3 className="mt-4 text-lg font-black text-[#ff4dd8]">
-                {tr("✨ Fusões de poderes")} ({FUSIONS.filter((f) => discovered.includes(`fusao:${f.id}`)).length}/{FUSIONS.length})
-              </h3>
-              <p className="mt-1 text-sm text-[#a8d8c8]">{tr("Dois poderes no nível máximo abrem a carta de fusão na evolução: +30% nos dois e um espaço liberado.")}</p>
-              <div className="mt-2 space-y-2">
-                {FUSIONS.map((f) => (
-                  <article key={f.id} className="rounded-3xl border bg-black/28 p-3.5" style={{ borderColor: f.color }}>
-                    <h4 className="font-black" style={{ color: f.color }}>
-                      {f.icon} {tr(f.name)} {discovered.includes(`fusao:${f.id}`) ? "✅" : "❓"}
-                    </h4>
-                    <p className="mt-0.5 text-[13px] font-bold text-white/70">
-                      {tr(POWER_BY_ID.get(f.a)?.name ?? f.a)} + {tr(POWER_BY_ID.get(f.b)?.name ?? f.b)} ({tr("nível máximo")})
-                    </p>
-                    <p className="mt-1 text-sm">{tr(f.desc)}</p>
-                  </article>
-                ))}
-              </div>
-              <h3 className="mt-4 text-lg font-black text-[#ffc24d]">{tr("★ Combos")}</h3>
               <p className="mt-3 text-sm leading-snug text-[#a8d8c8]">
                 {tr("Pegou os dois poderes de um combo na mesma partida? Ele ativa na hora, com efeito extra — e entra pra sua coleção de formas:")}{" "}
                 <strong className="text-[#ffc24d]">
