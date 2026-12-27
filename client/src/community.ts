@@ -21,6 +21,12 @@ export interface NewsEntry {
 
 export const NEWS: NewsEntry[] = [
   {
+    icon: "🔄",
+    date: "2026-12-27",
+    title: "Virada suave e poder no lugar certo!",
+    body: "Virar de lado agora é um giro de verdade: o personagem passa por uma pose de perfil desenhada, com a cabeça liderando e o pé pivotando — nada de imagem só espelhando. As passivas da lojinha saíram do visual do boneco (o benefício continua exatamente igual) pra deixar só as habilidades que você ganha ao upar aparecendo no corpo. E cada uma das 48 habilidades foi revisada nos 6 personagens: Salto Quântico agora é perna de mola de verdade nos dois quadris, presa vampírica nasce na boca, olho de caramujo substitui os olhos e build combinada mescla sem uma parte tampar a outra.",
+  },
+  {
     icon: "🧩",
     date: "2026-12-27",
     title: "Poder encaixado em cada personagem!",

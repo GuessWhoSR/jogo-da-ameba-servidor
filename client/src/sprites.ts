@@ -105,6 +105,10 @@ export const animSpriteKey = (nome: string, frame: AnimFrame) =>
 export const WALK_FRAME_COUNT = 4;
 export const walkSpriteKey = (nome: string, frame: number) =>
   `animacao/${nome}-andar-${(frame % WALK_FRAME_COUNT) + 1}`;
+// Pose de perfil desenhada do meio da virada esquerda<->direita
+// (artes/recortar-virada.py): o giro mostra esta pose em vez de só
+// espelhar a imagem.
+export const turnSpriteKey = (nome: string) => `animacao/${nome}-virada`;
 
 export const accessorySpriteKey = (id: string) => `acessorios/${id}`;
 export const powerSpriteKey = (id: string) => `poderes/${id}`;

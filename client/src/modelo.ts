@@ -7,9 +7,10 @@
 // 2º troca o outro, 3º em diante vira braço extra da mochilinha nas
 // costas. Perna rápida substitui as pernas, olho laser deixa os
 // olhinhos vermelhos, olho de caramujo substitui os olhos, presa
-// vampírica nasce na boca. Passiva vira acessório legível (capa/bota
-// de velocidade, ombreira de armadura, lente de crítico, frasco no
-// cinto, medalhão de vida). Nível maior = parte maior e mais
+// vampírica nasce na boca. Passiva da lojinha NÃO aparece no visual
+// (decisão do Julio em 2026-12-27: é muita coisa no boneco) — ela
+// continua dando o benefício mecânico exatamente igual, só não veste
+// capa/bota/lente/frasco/medalhão. Nível maior = parte maior e mais
 // brilhante, nunca um item novo empilhado.
 //
 // COMO ADICIONAR CONTEÚDO NOVO sobre o modelo:
@@ -114,9 +115,9 @@ export const BODY_PARTS: Record<string, BodyPartDef> = {
   // ---- mutações (habilidades que crescem no corpo) ----
   garra: P("braco", "braco-garra", "Braço-garra de cristal"),
   flagelo: P("cauda", "cauda-flagelo", "Cauda-flagelo"),
-  espinhos: P("costas", "costas-espinhos", "Casco de espinhos nas costas"),
+  espinhos: { ...P("costas", "costas-espinhos", "Casco de espinhos nas costas"), size: 0.9 },
   olho: P("olhos", "olhos-caramujo", "Olhos de caramujo esticadinhos"),
-  carapaca: P("costas", "costas-casco", "Casco de tartaruga nas costas"),
+  carapaca: { ...P("costas", "costas-casco", "Casco de tartaruga nas costas"), size: 0.92 },
   veneno: P("braco", "braco-veneno", "Braço-seringa de toxina"),
   acido: P("braco", "braco-acido", "Braço-borrifador de ácido"),
   eletrico: P("cabeca", "cabeca-eletrico", "Antenas elétricas na cabeça"),
@@ -128,7 +129,7 @@ export const BODY_PARTS: Record<string, BodyPartDef> = {
   chifre: P("cabeca", "cabeca-chifre", "Chifre de rinoceronte"),
   cauda: P("cauda", "cauda-escorpiao", "Cauda de escorpião"),
   tentaculos: P("braco", "braco-tentaculo", "Braço-tentáculo de polvo"),
-  asas: { ...P("costas", "costas-asas", "Asas de libélula nas costas"), size: 0.72 },
+  asas: { ...P("costas", "costas-asas", "Asas de libélula nas costas"), size: 0.98 },
   presas: P("boca", "boca-presas", "Presas vampíricas na boca"),
   camaleao: I("pele", "camaleao", "Pele de camaleão"),
   patas: P("pernas", "pernas-tardigrado", "Pernas de tardígrado"),
@@ -146,7 +147,7 @@ export const BODY_PARTS: Record<string, BodyPartDef> = {
   nuvem: I("aura", "nuvem", "Nuvem de tempestade acima"),
   flor: P("cabeca", "cabeca-flor", "Flor da vida na cabeça"),
   espelho: P("peito", "peito-espelho", "Peitoral espelho"),
-  casca: P("costas", "costas-espinhos", "Casca explosiva nas costas"),
+  casca: { ...P("costas", "costas-espinhos", "Casca explosiva nas costas"), size: 0.9 },
   adrenalina: P("peito", "peito-coracao", "Coração de adrenalina no peito"),
   gigante: I("pele", "gigante", "Corpo gigante"),
   sorte: P("peito", "passiva-amuleto", "Amuleto da sorte no peito"),
@@ -155,13 +156,14 @@ export const BODY_PARTS: Record<string, BodyPartDef> = {
   gosma: P("braco", "braco-veneno", "Braço de gosma venenosa"),
   onda: I("boca", "onda", "Boca do rugido sônico"),
   escudo: P("peito", "passiva-muco", "Emblema da bolha protetora no peito"),
-  explosao: I("peito", "explosao", "Núcleo explosivo no peito"),
+  explosao: P("peito", "peito-nucleo", "Núcleo explosivo no peito"),
   salto: P("pernas", "pernas-mola", "Pernas de mola do salto quântico"),
   furia: P("cabeca", "cabeca-fogo", "Cabelo de fúria flamejante"),
   vortice: P("braco", "braco-vento", "Braço-vórtice"),
   zero: P("cabeca", "cabeca-gelo", "Coroa do zero absoluto"),
   enxame: I("aura", "enxame", "Enxame ao redor"),
-  // ---- passivas da lojinha (acessório legível, sem poluir) ----
+  // ---- passivas da lojinha (NÃO vestem o boneco; mapa guardado
+  // só como registro — resolveBodyParts ignora passiva) ----
   vitalidade: P("peito", "peito-coracao", "Medalhão de coração no peito"),
   forca: P("ombros", "passiva-ombreiras", "Ombreiras de força"),
   velocidade: {
@@ -230,7 +232,6 @@ export interface BodyPlacement {
 // os dois primeiros substituem os braços, o resto sai da mochila.
 export function resolveBodyParts(
   muts: Record<string, number>,
-  passives: Record<string, number> = {},
 ): BodyPlacement[] {
   const all: BodyPlacement[] = [];
   let order = 0;
@@ -249,8 +250,12 @@ export function resolveBodyParts(
       });
     }
   };
-  for (const [id, lvl] of Object.entries(muts)) push(id, lvl);
-  for (const [id, lvl] of Object.entries(passives)) push(id, lvl);
+  // Só habilidade que ganha/upar veste o boneco. Passiva fica fora
+  // do visual (benefício mecânico intacto, em game.ts).
+  for (const [id, lvl] of Object.entries(muts)) {
+    if (KIND_BY_ID.get(id) === "passiva") continue;
+    push(id, lvl);
+  }
 
   const bySlot = new Map<BodySlot, BodyPlacement[]>();
   for (const p of all) {
@@ -277,6 +282,9 @@ export function resolveBodyParts(
 // Rótulo pra carta de evolução/compêndio/pause: a mesma parte que
 // aparece no boneco dentro da partida.
 export function bodyPartLabel(id: string): string | null {
+  if (KIND_BY_ID.get(id) === "passiva") {
+    return "Passiva · só benefício, sem visual no boneco";
+  }
   const def = BODY_PARTS[id];
   return def ? `${SLOT_LABEL[def.slot]} · ${def.part}` : null;
 }
@@ -388,14 +396,18 @@ export interface CharacterMeasures {
   beltY: number;     // altura do cinto (fração da altura)
   headW: number;     // largura da parte de cabeça (× r)
   armW: number;      // comprimento do braço substituído (× r)
+  shoulderFrontX: number; // ombro da frente a partir do centro (× r)
+  shoulderBackX: number;  // ombro de trás a partir do centro (× r)
+  hipX: number;      // quadril de cada perna a partir do centro (× r)
+  legW: number;      // largura de UMA perna substituída (× r)
 }
 export const CHARACTER_MEASURES: CharacterMeasures[] = [
-  { eyeSpan: 0.20, mouthW: 0.30, top: [0.50, 0.09], shoulderX: 0.92, shoulderY: 0.44, chest: [0.44, 0.66], beltY: 0.80, headW: 1.15, armW: 1.38 }, // Gronk
-  { eyeSpan: 0.19, mouthW: 0.26, top: [0.42, 0.07], shoulderX: 1.02, shoulderY: 0.40, chest: [0.40, 0.62], beltY: 0.78, headW: 1.28, armW: 1.52 }, // Brutus
-  { eyeSpan: 0.17, mouthW: 0.30, top: [0.30, 0.05], shoulderX: 0.80, shoulderY: 0.38, chest: [0.38, 0.58], beltY: 0.72, headW: 0.88, armW: 1.30 }, // Vex
-  { eyeSpan: 0.18, mouthW: 0.16, top: [0.42, 0.08], shoulderX: 0.88, shoulderY: 0.52, chest: [0.40, 0.68], beltY: 0.82, headW: 1.08, armW: 1.24 }, // Murk
-  { eyeSpan: 0.20, mouthW: 0.28, top: [0.47, 0.08], shoulderX: 0.95, shoulderY: 0.58, chest: [0.42, 0.72], beltY: 0.84, headW: 1.12, armW: 1.30 }, // Noctis
-  { eyeSpan: 0.18, mouthW: 0.30, top: [0.40, 0.05], shoulderX: 0.82, shoulderY: 0.62, chest: [0.42, 0.72], beltY: 0.85, headW: 1.02, armW: 1.18 }, // Astra
+  { eyeSpan: 0.20, mouthW: 0.30, top: [0.50, 0.09], shoulderX: 0.92, shoulderY: 0.56, chest: [0.44, 0.66], beltY: 0.78, headW: 1.15, armW: 1.28, shoulderFrontX: 0.68, shoulderBackX: 0.78, hipX: 0.38, legW: 0.52 }, // Gronk
+  { eyeSpan: 0.19, mouthW: 0.26, top: [0.42, 0.07], shoulderX: 1.02, shoulderY: 0.52, chest: [0.40, 0.62], beltY: 0.76, headW: 1.28, armW: 1.38, shoulderFrontX: 0.80, shoulderBackX: 0.90, hipX: 0.42, legW: 0.56 }, // Brutus
+  { eyeSpan: 0.17, mouthW: 0.30, top: [0.30, 0.05], shoulderX: 0.80, shoulderY: 0.48, chest: [0.38, 0.58], beltY: 0.70, headW: 0.88, armW: 1.32, shoulderFrontX: 0.50, shoulderBackX: 0.66, hipX: 0.30, legW: 0.46 }, // Vex: braço e perna longos
+  { eyeSpan: 0.18, mouthW: 0.16, top: [0.42, 0.08], shoulderX: 0.88, shoulderY: 0.64, chest: [0.40, 0.68], beltY: 0.80, headW: 1.08, armW: 1.02, shoulderFrontX: 0.78, shoulderBackX: 0.88, hipX: 0.40, legW: 0.50 }, // Murk
+  { eyeSpan: 0.20, mouthW: 0.28, top: [0.47, 0.08], shoulderX: 0.95, shoulderY: 0.68, chest: [0.42, 0.72], beltY: 0.82, headW: 1.12, armW: 1.06, shoulderFrontX: 0.74, shoulderBackX: 0.84, hipX: 0.38, legW: 0.48 }, // Noctis
+  { eyeSpan: 0.18, mouthW: 0.30, top: [0.40, 0.05], shoulderX: 0.82, shoulderY: 0.68, chest: [0.42, 0.72], beltY: 0.83, headW: 1.02, armW: 0.96, shoulderFrontX: 0.68, shoulderBackX: 0.78, hipX: 0.36, legW: 0.46 }, // Astra
 ];
 
 // Ajuste fino por personagem × lugar do corpo, por cima das medidas:
@@ -404,12 +416,12 @@ export const CHARACTER_MEASURES: CharacterMeasures[] = [
 // a grade personagem × skill mostrou torto naquele personagem.
 export interface SlotCalib { dx?: number; dy?: number; scale?: number; rot?: number }
 export const CHAR_SLOT_FIT: Partial<Record<BodySlot, SlotCalib>>[] = [
-  { pernas: { scale: 0.96 } },                                   // Gronk
-  { braco: { dy: 0.05 }, cabeca: { scale: 0.94 } },              // Brutus
-  { boca: { scale: 0.9, dy: 0.03 }, olhos: { scale: 0.94 }, pernas: { scale: 0.9 } }, // Vex
-  { boca: { scale: 1.35 }, pernas: { scale: 0.88 }, costas: { scale: 0.92 } }, // Murk: boca pequena, parte cresce pra ler
-  { braco: { dy: 0.06 }, cabeca: { dy: 0.03 } },                 // Noctis
-  { braco: { dy: 0.08, scale: 0.94 }, cabeca: { dx: -0.06 } },   // Astra: bracinho curto e baixo
+  {},                                                            // Gronk
+  { cabeca: { scale: 0.94 } },                                   // Brutus
+  { boca: { scale: 0.92 }, olhos: { scale: 0.94 }, cabeca: { scale: 0.9 } }, // Vex
+  { boca: { scale: 1.3 }, costas: { scale: 0.92 } },             // Murk: boca pequena, parte cresce pra ler
+  {},                                                            // Noctis
+  { cabeca: { dx: -0.06 } },                                     // Astra
 ];
 
 // Onde cada sprite de parte "gruda" (ponto de âncora dentro da arte,
@@ -427,14 +439,14 @@ export const PART_SPRITE_FIT: Record<string, PartSpriteFit> = {
   "partes/olhos-caramujo": { ax: 0.5, ay: 0.96 },
   "partes/lente-critico": { ax: 0.46, ay: 0.42 },
   "partes/passiva-lente": { ax: 0.46, ay: 0.42 },
-  "partes/boca-presas": { ax: 0.5, ay: 0.5 },
+  "partes/boca-presas": { ax: 0.5, ay: 0.08 },
   "partes/boca-voraz": { ax: 0.5, ay: 0.5 },
-  "partes/boca-lingua": { ax: 0.06, ay: 0.16 },
+  "partes/boca-lingua": { ax: 0.04, ay: 0.5 },
   "partes/passiva-capa": { ax: 0.16, ay: 0.14 },
   "partes/cauda-escorpiao": { ax: 0.12, ay: 0.88 },
   "partes/cauda-flagelo": { ax: 0.08, ay: 0.3 },
-  "partes/pernas-mola": { ax: 0.5, ay: 0.98, scaleY: 0.72 },
-  "partes/pernas-tardigrado": { ax: 0.5, ay: 0.96, scaleY: 0.8 },
+  "partes/pernas-mola": { ax: 0.5, ay: 0.04 },
+  "partes/pernas-tardigrado": { ax: 0.5, ay: 0.04 },
   "partes/passiva-botas": { ax: 0.5, ay: 0.98, scaleY: 0.82 },
   "partes/passiva-frasco": { ax: 0.5, ay: 0.08 },
   "partes/passiva-sangue": { ax: 0.5, ay: 0.08 },
@@ -446,7 +458,7 @@ export const PART_SPRITE_FIT: Record<string, PartSpriteFit> = {
 export const SLOT_SPRITE_FIT: Partial<Record<BodySlot, PartSpriteFit>> = {
   braco: { ax: 0.05, ay: 0.5 },   // socket na borda esquerda da arte
   cabeca: { ax: 0.5, ay: 0.94 },  // base da parte senta no crânio
-  pernas: { ax: 0.5, ay: 0.98, scaleY: 0.78 },
+  pernas: { ax: 0.5, ay: 0.04 },
   cinto: { ax: 0.5, ay: 0.1 },    // pendura do cinto pra baixo
 };
 export function partSpriteFit(p: BodyPlacement): PartSpriteFit {

@@ -16,7 +16,7 @@ export function AmebaPreview({
   march = false,
 }: {
   muts: Record<string, number>;
-  // Passivas vestidas no boneco (acessório legível do modelo oficial).
+  // Passivas: não aparecem no visual (só benefício); campo legado.
   passives?: Record<string, number>;
   colorIdx: number;
   size: number;
