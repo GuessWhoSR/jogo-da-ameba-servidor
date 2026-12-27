@@ -83,6 +83,7 @@ let authStatePromise: Promise<AuthState> | null = null;
 async function callAuth(path: string, body?: unknown): Promise<unknown> {
   const res = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
+    credentials: "same-origin",
     headers: body === undefined ? {} : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -107,17 +108,29 @@ export function getAuthState(force = false): Promise<AuthState> {
     authStatePromise = null;
   }
   if (authState) return Promise.resolve(authState);
-  authStatePromise ??= callAuth("/auth/me")
-    .then((data) => {
-      authState = data as AuthState;
-      return authState;
-    })
-    .catch(() => {
-      // Sem resposta do /auth/me: segue como convidado nesta leitura;
-      // a aba Progresso tenta de novo ao abrir.
-      authStatePromise = null;
-      return { user: null, storage: "arquivo", dbReady: false };
-    });
+  // Logo depois de um deploy (ou com o banco na nuvem acordando), a
+  // primeira leitura da sessão pode falhar por alguns segundos. Sem
+  // tentar de novo, o jogo caía pra convidado com 0 moedas mesmo com
+  // o cookie de sessão válido no aparelho — foi o que o Julio viu ao
+  // recarregar depois do deploy. Tenta de novo com espera crescente
+  // antes de concluir que não há login; falha nunca fica guardada.
+  authStatePromise ??= (async (): Promise<AuthState> => {
+    const waits = [0, 800, 1600, 3200, 6000];
+    for (let i = 0; i < waits.length; i++) {
+      if (waits[i]) await new Promise((r) => setTimeout(r, waits[i]));
+      try {
+        const data = (await callAuth("/auth/me")) as AuthState;
+        authState = data;
+        return data;
+      } catch {
+        if (i === waits.length - 1) {
+          authStatePromise = null;
+          return { user: null, storage: "arquivo", dbReady: false };
+        }
+      }
+    }
+    return { user: null, storage: "arquivo", dbReady: false };
+  })();
   return authStatePromise;
 }
 
@@ -173,6 +186,7 @@ export function clearProgressCopy() {
 async function callAction(action: string, args: unknown): Promise<unknown> {
   const res = await fetch("/actions", {
     method: "POST",
+    credentials: "same-origin",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ action, args: args ?? {} }),
   });

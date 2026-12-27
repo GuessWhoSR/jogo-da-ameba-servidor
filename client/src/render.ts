@@ -2035,19 +2035,56 @@ function levelScale(p: BodyPlacement): number {
 }
 
 // Desenha a peça pela largura alvo (× r): peça larga e peça alta
-// param no mesmo tamanho legível, sem depender do recorte.
+// param no mesmo tamanho legível, sem depender do recorte. cx/cy é o
+// PONTO DE ENCAIXE no corpo (mão, cintura, topo da cabeça...); o
+// pivô diz onde esse ponto fica dentro do desenho da peça, então
+// girar/balançar acontece pelo encaixe e a peça não descola.
 function drawPiece(
   ctx: CanvasRenderingContext2D, sprite: string, g: PartGeom,
   cx: number, cy: number, wR: number,
-  opts: { flip?: boolean; rotation?: number; scaleX?: number; scaleY?: number } = {},
+  opts: {
+    flip?: boolean; rotation?: number; scaleX?: number; scaleY?: number;
+    pivotX?: number; pivotY?: number;
+  } = {},
 ) {
   const w = wR * g.r * g.width;
   const h = w / Math.max(0.2, spriteAspect(sprite));
   drawSprite(ctx, sprite, cx, cy, h, {
     flip: opts.flip, rotation: opts.rotation,
     scaleX: opts.scaleX, scaleY: opts.scaleY,
+    pivotX: opts.pivotX, pivotY: opts.pivotY,
   });
   return h;
+}
+
+// Ajuste fino por peça (lapidação 2026-12-27, captura do Julio: a
+// asa estava certa, o resto amontoava na frente com dimensão errada).
+// w = multiplicador da largura da camada; dy = sobe/desce em × r.
+const PIECE_FIT: Record<string, { w?: number; dy?: number }> = {
+  vento: { w: 0.9 }, vortice: { w: 0.9 }, bolha: { w: 0.94 },
+  acido: { w: 0.94 }, gosma: { w: 0.94 }, bumerangue: { w: 0.92 },
+  braco: { w: 0.95 }, lingua: { w: 1.04 },
+  furia: { w: 0.82 }, chuva: { w: 0.96 }, eletrico: { w: 0.9 },
+  nuvem: { w: 0.94 }, gelo: { w: 0.94 }, zero: { w: 0.94 },
+  chifre: { w: 0.94 }, flor: { w: 0.98 }, foto: { w: 1.0 },
+  onda: { w: 0.9 }, carapaca: { w: 1.06 },
+};
+const pieceFit = (p: BodyPlacement) => PIECE_FIT[p.id] ?? {};
+
+// Movimento vivo de cada camada (pedido do Julio: animação de
+// MOVIMENTO em toda habilidade aparente, não só efeito). Cada peça
+// tem massa e atraso próprios: o passo empurra, a peça responde um
+// instante depois, e parado ela respira/balança de leve — nunca
+// estátua colada, nunca descolando do encaixe.
+function lagSwing(g: PartGeom, lag: number, amp: number, idleAmp = 0.35): number {
+  const step = Math.sin(g.phase * Math.PI * 2 - lag) * amp * g.gait;
+  const idle = Math.sin(g.t * 2.1 - lag * 1.7) * amp * idleAmp * (1 - g.gait);
+  return step + idle;
+}
+function lagBob(g: PartGeom, lag: number, amp: number): number {
+  // Sobe e desce duas vezes por ciclo (um bob por passo), atrasado.
+  return Math.sin(g.phase * Math.PI * 4 - lag) * amp * g.r * g.gait
+    + Math.sin(g.t * 2.4 - lag) * amp * g.r * 0.3 * (1 - g.gait);
 }
 
 function drawArmWeapon(
@@ -2055,21 +2092,32 @@ function drawArmWeapon(
 ) {
   const { r, t } = g;
   const side = front ? g.dirSign : -g.dirSign;
+  // Mão do personagem: na lateral do corpo, na altura do quadril.
+  // A arma nasce NA mão (pivô no punho/cabo da arte) e balança em
+  // oposição à perna do mesmo lado, como braço andando de verdade.
   const swingPhase = g.phase * Math.PI * 2 + (front ? Math.PI : 0);
-  const swing = Math.sin(swingPhase) * 0.16 * g.gait
-    + Math.sin(t * 2.2 + side * 2) * 0.03 * (1 - g.gait);
+  const swing = Math.sin(swingPhase - 0.35) * 0.34 * g.gait
+    + Math.sin(t * 2.2 + side * 2) * 0.06 * (1 - g.gait);
   const thrust = front ? g.attackPulse : g.attackPulse * 0.35;
-  const cx = side * r * (front ? 1.08 : 1.34) + g.dirSign * thrust * r * 0.34;
-  const cy = g.shoulderY + r * 0.42 - thrust * r * 0.22
-    + Math.abs(Math.sin(swingPhase)) * r * 0.05 * g.gait;
-  drawPiece(ctx, p.sprite, g, cx, cy,
-    (front ? 1.62 : 1.44) * levelScale(p) * p.size, {
-      flip: side < 0,
-      rotation: side * (0.1 + swing) - g.dirSign * thrust * 0.55,
-      scaleX: 1 + thrust * 0.08,
-    });
+  const handX = side * r * (front ? 0.88 : 1.02)
+    + Math.cos(swingPhase) * r * 0.1 * g.gait
+    + g.dirSign * thrust * r * 0.3;
+  const handY = g.shoulderY + r * 0.62 - thrust * r * 0.3
+    + Math.abs(Math.sin(swingPhase)) * r * 0.06 * g.gait
+    + Math.sin(t * 2.4 + side) * r * 0.02 * (1 - g.gait);
+  const w = (front ? 1.36 : 1.22) * levelScale(p) * p.size
+    * (pieceFit(p).w ?? 1);
+  drawPiece(ctx, p.sprite, g, handX, handY, w, {
+    flip: side < 0,
+    // Pivô no cabo/punho (lado esquerdo da arte); o golpe gira a
+    // arma pra frente a partir da mão, sem soltar dela.
+    pivotX: -0.34, pivotY: 0.08,
+    rotation: side * (0.06 + swing) - g.dirSign * thrust * 0.6,
+    scaleX: 1 + thrust * 0.1,
+    scaleY: 1 + Math.sin(swingPhase * 2) * 0.02 * g.gait,
+  });
   if (p.lvl >= p.max) {
-    sparkle(ctx, cx + side * r * 0.5, cy - r * 0.55,
+    sparkle(ctx, handX + side * r * 0.85, handY - r * 0.5,
       5.5 + Math.sin(t * 6 + p.order) * 1.6, "#ffe14d");
   }
 }
@@ -2081,15 +2129,21 @@ function drawBoot(
   const side = front ? g.dirSign : -g.dirSign;
   const sprite = `${p.sprite}-${side > 0 ? "d" : "e"}`;
   const ph = g.phase * Math.PI * 2 + (front ? 0 : Math.PI);
-  const lift = Math.max(0, Math.sin(ph)) * r * 0.2 * g.gait;
-  const swingX = Math.cos(ph) * r * 0.17 * g.gait;
-  const w = 1.22 * levelScale(p);
-  const h = (w * r * g.width) / Math.max(0.2, spriteAspect(sprite));
-  const footY = g.height / 2 + r * 0.04;
+  // Cada bota acompanha a perna dela: levanta na passagem, avança e
+  // volta com o passo, comprime no contato e gira a ponta no
+  // desprendimento — pivô no tornozelo, sola sempre no chão dela.
+  const lift = Math.max(0, Math.sin(ph)) * r * 0.22 * g.gait;
+  const swingX = Math.cos(ph) * r * 0.19 * g.gait;
+  const contact = Math.max(0, -Math.sin(ph)) * g.gait;
+  const w = 0.7 * levelScale(p);
+  const footY = g.height / 2 + r * 0.05;
   drawPiece(ctx, sprite, g,
-    side * r * 0.46 + swingX, footY - h / 2 - lift, w, {
-      rotation: Math.cos(ph) * 0.13 * g.gait,
-      scaleY: 1 - Math.max(0, Math.cos(ph * 2)) * 0.05 * g.gait,
+    side * r * 0.44 + swingX, footY - lift, w, {
+      pivotX: side > 0 ? 0.1 : -0.1, pivotY: 0.46,
+      rotation: (Math.cos(ph) * 0.16 - Math.max(0, Math.sin(ph)) * 0.1) * g.gait
+        + Math.sin(g.t * 2.2 + side * 2) * 0.015 * (1 - g.gait),
+      scaleY: 1 - contact * 0.09,
+      scaleX: 1 + contact * 0.05,
     });
 }
 
@@ -2110,51 +2164,71 @@ function drawPartsBehind(
         r * (0.2 + lvl * 0.04), t, i * 1.7);
     }
   }
-  const stepBob = Math.sin(g.phase * Math.PI * 4 - 0.5) * r * 0.035 * g.gait;
   for (const p of parts) {
     if (p.slot === "costas") {
-      const flap = Math.sin(g.phase * Math.PI * 2 - 0.9) * 0.09 * g.gait
-        + Math.sin(t * 5.2 + p.order) * 0.03 * (0.4 + g.gait);
       if (p.sub === "asa") {
+        // Asa aprovada pelo Julio: mesmo tamanho/posição, batida
+        // viva acompanhando o passo (bate mais rápido andando).
+        const beat = Math.sin(t * (6.5 + g.gait * 12) + p.order);
         drawPiece(ctx, p.sprite, g, -g.dirSign * r * 0.18,
-          g.shoulderY + r * 0.18 + stepBob, 3.55 * levelScale(p), {
-            rotation: -g.dirSign * 0.1 + flap * 0.5,
-            scaleX: 1 + Math.sin(t * (7 + g.gait * 13)) * (0.05 + g.gait * 0.06),
-            scaleY: 1 + Math.sin(t * (7 + g.gait * 13) + 0.6) * 0.04,
+          g.shoulderY + r * 0.18 + lagBob(g, 0.7, 0.03),
+          3.55 * levelScale(p), {
+            pivotX: 0, pivotY: -0.1,
+            rotation: -g.dirSign * 0.08 + beat * 0.045 * (0.5 + g.gait)
+              + lagSwing(g, 0.9, 0.05),
+            scaleX: 1 + beat * (0.05 + g.gait * 0.06),
+            scaleY: 1 + Math.sin(t * (6.5 + g.gait * 12) + 0.7) * 0.05,
           });
       } else if (p.sub === "mochila") {
-        drawPiece(ctx, p.sprite, g, -g.dirSign * r * 0.74,
-          g.shoulderY + r * 0.36 + stepBob, 2.1 * levelScale(p), {
+        // Mochila espiando por cima do ombro de trás (ovos/tentáculo
+        // visíveis), quicando atrasada a cada passo.
+        drawPiece(ctx, p.sprite, g, -g.dirSign * r * 0.58,
+          g.shoulderY - r * 0.02 + lagBob(g, 1.1, 0.055),
+          1.95 * levelScale(p), {
             flip: g.dirSign > 0,
-            rotation: -g.dirSign * (0.05 + flap),
+            pivotX: 0.12, pivotY: 0.42,
+            rotation: -g.dirSign * (0.04 + lagSwing(g, 1.2, 0.09)),
+            scaleY: 1 + Math.sin(g.phase * Math.PI * 4 - 1.1) * 0.03 * g.gait,
           });
       } else if (p.sub === "cauda") {
-        const wag = Math.sin(g.phase * Math.PI * 2 + p.order) * 0.13 * (0.35 + g.gait)
-          + Math.sin(t * 3.6) * 0.04;
-        drawPiece(ctx, p.sprite, g, -g.dirSign * r * 1.02,
-          g.shoulderY + r * 0.16 + stepBob, 2.0 * levelScale(p), {
+        // Cauda mecânica nasce no quadril de trás (soquete da arte)
+        // e abana com atraso, chicoteando no golpe.
+        const wag = lagSwing(g, 1.5, 0.17, 0.55)
+          + Math.sin(t * 3.4 + p.order) * 0.05;
+        drawPiece(ctx, p.sprite, g, -g.dirSign * r * 0.72,
+          g.beltY + r * 0.28 + lagBob(g, 1.3, 0.03),
+          1.3 * levelScale(p), {
             flip: g.dirSign > 0,
-            rotation: -g.dirSign * wag + g.attackPulse * g.dirSign * 0.18,
+            pivotX: -0.3, pivotY: 0.44,
+            rotation: -g.dirSign * wag + g.attackPulse * g.dirSign * 0.22,
           });
       } else {
-        // Capa/manto: preso nos ombros, voando pra trás com o passo.
-        drawPiece(ctx, p.sprite, g, -g.dirSign * r * 0.15,
-          g.shoulderY + r * 0.45 + stepBob, 3.0 * levelScale(p), {
+        // Capa/manto preso nos ombros: ondula voando pra trás, com
+        // atraso em relação ao passo e respiro parado.
+        const wave = lagSwing(g, 1.0, 0.11, 0.5);
+        drawPiece(ctx, p.sprite, g, -g.dirSign * r * 0.12,
+          g.shoulderY - r * 0.06 + lagBob(g, 0.9, 0.035),
+          2.8 * levelScale(p), {
             flip: g.dirSign > 0,
-            rotation: -g.dirSign * (0.07 + flap) - g.attackPulse * g.dirSign * 0.1,
-            scaleX: 1 + g.gait * 0.07,
+            pivotX: 0.05, pivotY: -0.42,
+            rotation: -g.dirSign * (0.05 + wave)
+              - g.attackPulse * g.dirSign * 0.12,
+            scaleX: 1 + g.gait * 0.08 + Math.sin(t * 3.1 + p.order) * 0.02,
+            scaleY: 0.85 + Math.sin(g.phase * Math.PI * 2 - 1.0) * 0.03 * g.gait
+              + Math.sin(t * 2.6) * 0.015 * (1 - g.gait),
           });
       }
     } else if (p.slot === "braco" && p.rank === 1) {
       drawArmWeapon(ctx, p, g, false);
     } else if (p.slot === "cabeca" && p.rank === 1) {
-      // Segunda peça de cabeça: atrás e um pouco acima da principal.
-      const w = 1.32 * levelScale(p);
+      // Segunda peça de cabeça: atrás e um pouco acima da principal,
+      // acompanhando o balanço da cabeça com atraso maior.
+      const w = 1.18 * levelScale(p) * (pieceFit(p).w ?? 1);
       const h = (w * r * g.width) / Math.max(0.2, spriteAspect(p.sprite));
-      drawPiece(ctx, p.sprite, g, g.eye.x - g.dirSign * r * 0.34,
-        g.topY - h * 0.22, w, {
-          rotation: -g.dirSign * 0.14
-            + Math.sin(g.phase * Math.PI * 2 - 0.4) * 0.05 * g.gait,
+      drawPiece(ctx, p.sprite, g, g.eye.x - g.dirSign * r * 0.36,
+        g.topY + h * 0.18 + lagBob(g, 0.8, 0.03), w, {
+          pivotX: 0, pivotY: 0.4,
+          rotation: -g.dirSign * 0.16 + lagSwing(g, 0.8, 0.07),
         });
     }
   }
@@ -2166,8 +2240,6 @@ function drawPartsFront(
 ) {
   const { r, t } = g;
   const m = (id: string) => muts[id] ?? 0;
-  const stepSin = Math.sin(g.phase * Math.PI * 2);
-  const contact = Math.pow(0.5 + 0.5 * Math.cos(g.phase * Math.PI * 4), 2);
 
   // Ordem das camadas da frente: botas → armadura → cinto → arma →
   // cabeça → rosto. Nenhuma peça tampa a outra numa build cheia.
@@ -2181,48 +2253,73 @@ function drawPartsFront(
       drawBoot(ctx, p, g, false);
       drawBoot(ctx, p, g, true);
     } else if (p.slot === "tronco") {
+      // Armadura vestida no tronco: ombreira na linha do ombro,
+      // barra acima do cinto, respirando e gingando com o passo.
       const second = p.rank === 1;
-      const cy = (g.shoulderY + g.beltY) / 2 + r * (second ? -0.22 : 0.38)
-        + contact * r * 0.02 * g.gait;
-      drawPiece(ctx, p.sprite, g, g.eye.x * 0.4, cy,
-        (second ? 1.55 : 1.85) * levelScale(p), {
-          rotation: stepSin * 0.03 * g.gait,
-          scaleY: 1 + Math.sin(t * 4.6 + p.order) * 0.015,
+      const w = (second ? 1.38 : 1.68) * levelScale(p) * p.size
+        * (pieceFit(p).w ?? 1);
+      drawPiece(ctx, p.sprite, g, g.eye.x * 0.4,
+        g.shoulderY - r * (second ? 0.3 : -0.02) + lagBob(g, 0.45, 0.028),
+        w, {
+          pivotX: 0, pivotY: -0.4,
+          rotation: lagSwing(g, 0.45, 0.035, 0.25),
+          scaleX: 1 + Math.sin(t * 2.6 + p.order) * 0.012 * (1 - g.gait)
+            + g.attackPulse * 0.02,
+          scaleY: 0.9 + Math.sin(t * 2.6 + p.order) * 0.02 * (1 - g.gait)
+            + Math.sin(g.phase * Math.PI * 4 - 0.45) * 0.018 * g.gait,
         });
     } else if (p.slot === "cinto") {
+      // Cinto na cintura de verdade: faixa achatada abraçando o
+      // quadril, frascos/ovos balançando como pêndulo atrasado.
       const second = p.rank === 1;
+      const w = (second ? 1.4 : 1.5) * levelScale(p);
       drawPiece(ctx, p.sprite, g, g.eye.x * 0.4,
-        g.beltY + r * (second ? 0.5 : 0.2) + contact * r * 0.03 * g.gait,
-        (second ? 1.66 : 1.78) * levelScale(p), {
-          rotation: stepSin * 0.045 * g.gait,
+        g.beltY - r * (second ? -0.3 : 0.16) + lagBob(g, 0.75, 0.04),
+        w, {
+          pivotX: 0, pivotY: -0.34,
+          rotation: lagSwing(g, 0.85, 0.075, 0.4),
+          scaleY: 0.78 + Math.sin(g.phase * Math.PI * 4 - 0.75) * 0.03 * g.gait,
+          scaleX: 1 + Math.sin(t * 2.6) * 0.01 * (1 - g.gait),
         });
     } else if (p.slot === "braco" && p.rank === 0) {
       drawArmWeapon(ctx, p, g, true);
     } else if (p.slot === "cabeca") {
-      const w = 1.45 * levelScale(p);
+      // Peça de cabeça sentada no topo (base da arte abraçando o
+      // crânio), acenando com o balanço da cabeça, com atraso.
+      const w = 1.32 * levelScale(p) * (pieceFit(p).w ?? 1);
       const h = (w * r * g.width) / Math.max(0.2, spriteAspect(p.sprite));
       const flicker = p.id === "furia" || p.id === "chuva"
-        ? 1 + Math.sin(t * 11) * 0.05 + g.attackPulse * 0.08 : 1;
-      drawPiece(ctx, p.sprite, g, g.eye.x + g.dirSign * r * 0.05,
-        g.topY - h * 0.14 + Math.sin(g.phase * Math.PI * 4 - 0.4) * r * 0.03 * g.gait,
-        w * flicker, {
-          rotation: Math.sin(g.phase * Math.PI * 2 - 0.4) * 0.055 * g.gait
-            + Math.sin(t * 2.8) * 0.025 + g.dirSign * g.attackPulse * 0.08,
+        ? 1 + Math.sin(t * 11) * 0.035 + g.attackPulse * 0.06 : 1;
+      drawPiece(ctx, p.sprite, g, g.eye.x + g.dirSign * r * 0.04,
+        g.topY + h * 0.3 + lagBob(g, 0.55, 0.032), w * flicker, {
+          pivotX: 0, pivotY: 0.4,
+          rotation: lagSwing(g, 0.6, 0.075, 0.35)
+            + g.dirSign * g.attackPulse * 0.07,
           scaleY: flicker,
         });
     } else if (p.slot === "rosto") {
       if (p.sub === "olhos") {
-        drawPiece(ctx, p.sprite, g, g.eye.x, g.eye.y + r * 0.02,
-          1.38 * levelScale(p), {
-            rotation: stepSin * 0.03 * g.gait,
-            scaleX: 1 + g.attackPulse * 0.06,
+        // Óculos pregados nos olhos, seguindo a cabeça com um
+        // atrasinho e abrindo no golpe.
+        drawPiece(ctx, p.sprite, g, g.eye.x,
+          g.eye.y + r * 0.03 + lagBob(g, 0.5, 0.02),
+          1.24 * levelScale(p), {
+            pivotX: 0, pivotY: 0,
+            rotation: lagSwing(g, 0.55, 0.045, 0.3),
+            scaleX: 1 + g.attackPulse * 0.07,
+            scaleY: 1 + Math.sin(t * 2.6) * 0.015 * (1 - g.gait),
           });
       } else {
+        // Máscara só na boca/queixo: mastiga de leve, abre no golpe
+        // e balança com a cabeça — os olhos ficam livres.
+        const chew = Math.sin(t * (3.2 + g.gait * 5) + p.order) * 0.03;
         drawPiece(ctx, p.sprite, g, g.mouth.x,
-          g.mouth.y + r * 0.3 + g.attackPulse * r * 0.04,
-          1.08 * levelScale(p), {
-            rotation: stepSin * 0.03 * g.gait,
-            scaleY: 1 + g.attackPulse * 0.1,
+          g.mouth.y + r * 0.02 + lagBob(g, 0.5, 0.022),
+          1.16 * levelScale(p) * (pieceFit(p).w ?? 1), {
+            pivotX: 0, pivotY: -0.38,
+            rotation: lagSwing(g, 0.55, 0.05, 0.3),
+            scaleY: 1 + chew + g.attackPulse * 0.14,
+            scaleX: 1 + g.attackPulse * 0.04,
           });
       }
     }
@@ -2976,6 +3073,12 @@ const SHOOTERS = new Set(["nk", "fujao", "artilheiro", "medusa"]);
 interface EnemyAnimState {
   shootT: number; abilityT: number; chargeT: number; touchCd: number;
   telegraph: boolean; attackAt: number; bite: boolean;
+  // Fase do passo ACUMULADA quadro a quadro + lado atual. Antes a
+  // fase era tempo × velocidade: qualquer mudança de velocidade
+  // (empurrão, lentidão, separação da horda) embaralhava o quadro e
+  // o bicho piscava entre passo-a/base/passo-b — "dois bichos num
+  // só", como o Julio viu. Acumulando, o ciclo só anda pra frente.
+  phase: number; lastT: number; flip: boolean;
 }
 const enemyAnim = new WeakMap<object, EnemyAnimState>();
 function enemyAttack(e: Enemy, t: number): { p: number; bite: boolean } {
@@ -2984,6 +3087,7 @@ function enemyAttack(e: Enemy, t: number): { p: number; bite: boolean } {
     enemyAnim.set(e, {
       shootT: e.shootT, abilityT: e.abilityT, chargeT: e.chargeT,
       touchCd: e.touchCd, telegraph: e.telegraphT > 0, attackAt: -10, bite: false,
+      phase: e.wob * 7, lastT: t, flip: e.vx > 0,
     });
     return { p: 1, bite: false };
   }
@@ -3026,9 +3130,17 @@ function drawEnemySprite(
   const loco = boss ? "marcha" : (ENEMY_LOCO[e.kind] ?? "marcha");
   const speed = Math.hypot(e.vx, e.vy);
   const speedF = Math.min(1, speed / 140);
-  const flip = Math.cos(targetAngle) > 0.05;
-  const dirSign = flip ? 1 : -1;
   const attack = enemyAttack(e, t);
+  const anim = enemyAnim.get(e);
+  // Virada com histerese: alvo quase em cima/embaixo não fica
+  // espelhando o bicho a cada quadro.
+  if (anim) {
+    const cosT = Math.cos(targetAngle);
+    if (cosT > 0.22) anim.flip = true;
+    else if (cosT < -0.22) anim.flip = false;
+  }
+  const flip = anim?.flip ?? Math.cos(targetAngle) > 0;
+  const dirSign = flip ? 1 : -1;
   const attacking = attack.p < 1;
   const shooter = SHOOTERS.has(e.kind) || (boss && nome === "mafioso") || e.affix === "atirador";
   // Frequência do passo por locomoção: chefão marcha pesado e lento,
@@ -3039,7 +3151,18 @@ function drawEnemySprite(
   const moving = e.stunT > 0.05 ? 0
     : alwaysAlive ? Math.max(0.45, speedF)
     : speedF;
-  const phase = t * (freqBase + speedF * 3.4) + e.wob * 7;
+  // Fase acumulada: avança com o tempo decorrido e a velocidade
+  // atual, sem saltos quando a velocidade muda (era o piscar).
+  // Parado (moving baixo), o ciclo congela no quadro base.
+  let phase = e.wob * 7;
+  if (anim) {
+    const dt = Math.min(0.1, Math.max(0, t - anim.lastT));
+    anim.lastT = t;
+    if (moving >= 0.1) {
+      anim.phase += dt * (freqBase + speedF * 3.4);
+    }
+    phase = anim.phase;
+  }
   const stepSin = Math.sin(phase * Math.PI * 0.5);
   const hop = loco === "pulo" ? Math.abs(Math.sin(phase * Math.PI * 0.5)) : 0;
   const bob = loco === "flutua" || loco === "pulsa"
@@ -3066,7 +3189,10 @@ function drawEnemySprite(
   const key = attacking && attack.p < 0.78
     ? animSpriteKey(nome, "ataque")
     : walkFrameKey(nome, baseKey, phase, moving);
-  const drawH = height * (key.includes("animacao/") ? 1.06 : 1);
+  // Quadro de animação tem margem transparente no recorte: 1.10
+  // iguala o tamanho do desenho ao do sprite base (medido nas
+  // artes), senão o bicho encolhe ~4% a cada troca de quadro.
+  const drawH = height * (key.includes("animacao/") ? 1.1 : 1);
 
   ctx.save();
   if (e.kind === "espectro") {

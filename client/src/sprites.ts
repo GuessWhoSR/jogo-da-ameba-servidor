@@ -186,6 +186,12 @@ export interface DrawSpriteOpts {
   flashAlpha?: number;
   // Âncora vertical: 0.5 = centro, 1 = pés no ponto (padrão do jogo).
   anchorY?: number;
+  // Pivô da rotação em fração do tamanho, a partir do centro
+  // (-0.5..0.5): a peça gira pelo ponto de encaixe (punho da arma,
+  // soquete da cauda, topo da capa) em vez de girar pelo centro e
+  // descolar do corpo. Coordenada local do sprite: o flip espelha.
+  pivotX?: number;
+  pivotY?: number;
 }
 
 // Desenha o sprite centrado em (cx, cy) com a altura pedida, mantendo a
@@ -209,6 +215,9 @@ export function drawSprite(
   ctx.translate(cx, cy);
   if (opts.rotation) ctx.rotate(opts.rotation);
   ctx.scale((opts.flip ? -1 : 1) * (opts.scaleX ?? 1), opts.scaleY ?? 1);
+  if (opts.pivotX || opts.pivotY) {
+    ctx.translate(-(opts.pivotX ?? 0) * w, -(opts.pivotY ?? 0) * height);
+  }
   if (opts.alpha !== undefined) ctx.globalAlpha *= opts.alpha;
   ctx.drawImage(
     img, rect.x, rect.y, rect.w, rect.h,
