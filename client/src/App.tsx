@@ -12,9 +12,8 @@ import {
 } from "./api";
 import {
   ACCESSORIES,
-  ACCESSORY_SLOTS,
+  ACCESSORIES_RETIRED,
   equippedIds,
-  parseEquipped,
   withAccessorySlot,
   type AccessorySlot,
   ACTIVES,
@@ -1182,10 +1181,8 @@ export function App() {
   const [accessCopied, setAccessCopied] = useState(false);
   const saveCodeRef = useRef<HTMLDivElement>(null);
   const [showVictory, setShowVictory] = useState(false);
-  const [shopFilter, setShopFilter] = useState<Rarity | "todos">("todos");
-  const [shopSlot, setShopSlot] = useState<AccessorySlot>("cabeca");
-  // Acessório em pré-visualização na câmara da loja (null = o equipado).
-  const [previewAccessory, setPreviewAccessory] = useState<string | null>(null);
+  // Vitrine de acessórios em reforma (ACCESSORIES_RETIRED): sem estado
+  // de provador/filtro por enquanto; a posse segue guardada no banco.
   const [shopMsg, setShopMsg] = useState("");
   const [rankSort, setRankSort] = useState<"wave" | "seconds" | "kills" | "level" | "bosses">("wave");
   const [rankMode, setRankMode] = useState<"all" | "solo" | "coop" | "daily" | "weekly">("all");
@@ -1427,7 +1424,7 @@ export function App() {
   const myTalentPoints = totalTalentPoints(myTalents);
   const ownedAccessories = progress.data?.owned ?? [];
   const equippedAccessory = progress.data?.equipped ?? null;
-  const equippedNames = equippedIds(equippedAccessory)
+  const equippedNames = (ACCESSORIES_RETIRED ? [] : equippedIds(equippedAccessory))
     .map((id) => ACCESSORIES.find((a) => a.id === id)?.name)
     .filter((n): n is string => Boolean(n));
   const maxDifficulty = Math.min(DIFFICULTIES.length - 1, cleared);
@@ -1486,14 +1483,6 @@ export function App() {
     onError: () => setTalentMsg("Não consegui resetar agora. Tenta de novo."),
   });
 
-  const buyAccessory = useMutation({
-    mutationFn: (args: Parameters<typeof api.buyAccessory>[0]) => api.buyAccessory(args),
-    onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ["progress"] });
-      setShopMsg(res.ok ? "Comprado e equipado! 🎉" : (res.error ?? ""));
-    },
-    onError: () => setShopMsg("Não consegui comprar agora. Tenta de novo."),
-  });
 
   const buyFragmentItem = useMutation({
     mutationFn: (args: Parameters<typeof api.buyFragmentItem>[0]) => api.buyFragmentItem(args),
@@ -1504,14 +1493,6 @@ export function App() {
     onError: () => setShopMsg("Não consegui comprar agora. Tenta de novo."),
   });
 
-  const equipAccessory = useMutation({
-    mutationFn: (args: Parameters<typeof api.equipAccessory>[0]) => api.equipAccessory(args),
-    onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ["progress"] });
-      if (!res.ok) setShopMsg(res.error ?? "");
-    },
-    onError: () => setShopMsg("Não consegui equipar agora. Tenta de novo."),
-  });
 
   // Switching accounts (sign-in or sync): the session now points at the
   // account's fixed code, and its saved preferences hydrate the menu.
@@ -5067,7 +5048,7 @@ export function App() {
       >
         👤 {authUser ? authUser.username : tr("Entrar")}
       </button>
-      {menuTab !== null && equippedAccessory && (
+      {menuTab !== null && !ACCESSORIES_RETIRED && equippedAccessory && (
         <span className="rounded-full border border-white/20 bg-black/45 px-3 py-1.5 text-sm font-bold text-white/85 backdrop-blur-sm">
           {tr("Vestindo:")}{" "}{equippedNames.map((n) => tr(n)).join(" · ")}
         </span>
@@ -5903,10 +5884,10 @@ export function App() {
           <h2 className="text-xl font-black" style={{ color: "#ff8ad8" }}>{tr("🎩 Acessórios")}</h2>
           <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
         </div>
-        <p className="mt-1 text-sm font-bold text-white/60">{tr("Skin agora é só acessório: cabeça, rosto e costas equipados ao mesmo tempo. Seu personagem tem a cara própria dele — nada por cima apagando quem ele é.")}</p>
+        <p className="mt-1 text-sm font-bold text-white/60">{tr("Os acessórios de cabeça, rosto e costas estão sendo refeitos pra combinar com o visual novo dos poderes. Enquanto isso eles saíram do boneco — mas nada foi apagado: o que você já comprou continua guardado na sua conta.")}</p>
         {skinConversion.skins > 0 && (
           <p className="mt-2 rounded-2xl border-2 border-[#ffc24d]/60 bg-black/30 px-4 py-2.5 text-sm font-bold text-[#ffe9a8]" role="status">
-            {tf("Suas skins de corpo antigas viraram {0} 💰 moedas da loja{1} — ninguém perdeu nada, é só gastar nos acessórios.", skinConversion.coins, skinConversion.fragments > 0 ? tf(" e {0} 🔮 Fragmentos de volta", skinConversion.fragments) : "")}
+            {tf("Suas skins de corpo antigas viraram {0} 💰 moedas da loja{1} — ninguém perdeu nada, guardadas pra loja e pros acessórios novos.", skinConversion.coins, skinConversion.fragments > 0 ? tf(" e {0} 🔮 Fragmentos de volta", skinConversion.fragments) : "")}
           </p>
         )}
         <div className="lab-hero mt-3 rounded-[1.75rem] px-4 pt-7 pb-4 text-center" aria-label={tf("Seu personagem {0} com os acessórios equipados", tr((STRAINS[selStrain] ?? STRAINS[0]!).name))}>
@@ -5920,33 +5901,17 @@ export function App() {
             {tr((STRAINS[selStrain] ?? STRAINS[0]!).name)} · {tr((STRAINS[selStrain] ?? STRAINS[0]!).title)}
           </p>
           <p className="relative z-[2] mt-0.5 text-sm font-bold text-white/70">
-            {equippedNames.length
-              ? tf("Vestindo {0}", equippedNames.map((n) => tr(n)).join(" · "))
-              : tr("Nada equipado ainda — a loja tem cabeça, rosto e costas pra você.")}
+            {ownedAccessories.length > 0
+              ? tf("Você tem {0} acessório(s) guardado(s) pra quando os novos chegarem.", ownedAccessories.length)
+              : tr("Nenhum acessório guardado — os novos estão a caminho.")}
           </p>
         </div>
-        <div className="mt-3 grid grid-cols-3 gap-2">
-          {ACCESSORY_SLOTS.map((slotDef) => {
-            const wornId = parseEquipped(equippedAccessory)[slotDef.id];
-            const worn = wornId ? ACCESSORY_BY_ID.get(wornId) : undefined;
-            const rarity = worn ? (RARITIES.find((r) => r.id === worn.rarity) ?? RARITIES[0]!) : null;
-            return (
-              <div key={slotDef.id} className="flex flex-col items-center rounded-3xl border-2 bg-black/28 px-2 py-3 text-center" style={{ borderColor: rarity?.color ?? "rgba(255,255,255,0.16)" }}>
-                <span className="text-[11px] font-black tracking-widest text-white/60 uppercase">{slotDef.icon} {tr(slotDef.name)}</span>
-                {worn ? (
-                  <>
-                    <SpriteImg spriteKey={`acessorios/${worn.id}`} size={64} className="mt-1" />
-                    <span className="mt-1 text-[12px] leading-tight font-black text-white/95">{tr(worn.name)}</span>
-                    <span className="text-[10px] font-black tracking-widest uppercase" style={{ color: rarity?.color }}>
-                      {"★".repeat(RARITIES.findIndex((r) => r.id === worn.rarity) + 1)} {tr(rarity?.name ?? "")}
-                    </span>
-                  </>
-                ) : (
-                  <span className="mt-3 text-sm font-bold text-white/45">{tr("— vazio —")}</span>
-                )}
-              </div>
-            );
-          })}
+        <div className="mt-3 rounded-[1.6rem] border-2 border-[#ff8ad8]/50 bg-black/30 px-4 py-4 text-center" role="status">
+          <p className="text-3xl" aria-hidden="true">🧢🕶️🎒</p>
+          <p className="mt-1 font-black text-[#ffd7f2]">{tr("Acessórios em reforma")}</p>
+          <p className="mt-1 text-sm font-bold text-white/70">
+            {tr("Cabeça, rosto e costas vão voltar desenhados pro modelo novo de personagem, encaixando igual aos poderes. Suas moedas, Fragmentos e acessórios comprados estão guardados — ninguém perde nada e ninguém paga de novo.")}
+          </p>
         </div>
         <p className="mt-3 text-center text-sm font-bold text-white/60">
           {tf("Você tem {0} de {1} acessórios.", ownedAccessories.length, ACCESSORIES.length)}
@@ -5957,7 +5922,7 @@ export function App() {
           onClick={() => setMenuTab("loja")}
           className="menu-item mt-2 w-full rounded-2xl bg-[linear-gradient(92deg,#b87a14,#ffc24d)] px-5 py-3.5 text-lg font-black tracking-wide text-[#3a2703] uppercase italic"
         >
-          {tr("🛍️ Comprar e trocar acessórios")}
+          {tr("🛍️ Ir pra loja")}
         </button>
           </>
         )}
@@ -5977,212 +5942,17 @@ export function App() {
             <span className="rounded-full border border-[#c792ff]/50 bg-[#c792ff]/12 px-3 py-1 font-black text-[#e3ccff]">
               🔮 {fragments} {" "}{tr("fragmentos")}</span>
           </div>
-          <p className="mt-1 text-sm text-[#8fc7b8]">
-            {tr("Vença hordas pra ganhar")}{" "}<strong className="text-[#ffc24d]">{tr("💰 moedas da loja")}</strong> {" "}{tr("(dificuldade maior paga mais por horda) e vista sua ameba: do básico ao")}{" "}
-            <strong className="text-[#ff4dd8]">{tr("mítico ★★★★★")}</strong>{tr(". As 🪙 moedas da run são só pra passiva dentro da partida e não viram carteira.")}</p>
-          {(() => {
-            const previewItem = ACCESSORIES.find((a) => a.id === previewAccessory) ?? null;
-            const previewEquipped = previewItem
-              ? withAccessorySlot(equippedAccessory, previewItem.slot, previewItem.id)
-              : equippedAccessory;
-            const previewRarity = previewItem
-              ? (RARITIES.find((r) => r.id === previewItem.rarity) ?? RARITIES[0]!)
-              : null;
-            return (
-              <div id="loja-provador" className="lab-hero mt-3 scroll-mt-4 rounded-[1.75rem] px-4 pt-7 pb-4 text-center" aria-label={previewItem ? tf("Pré-visualização de {0} no seu boneco", tr(previewItem.name)) : tr("Pré-visualização do seu boneco")}>
-                <p className="relative z-[2] flex items-center justify-center gap-2 text-[11px] font-black tracking-[0.22em] text-[#ffb3b3] uppercase">
-                  <span className="lab-alert-dot inline-block h-2 w-2 rounded-full bg-[#ff2d2d]" aria-hidden="true" />
-                  {tr("☣ Câmara de contenção · provador")}</p>
-                <div className="relative z-[2] flex justify-center">
-                  <AmebaPreview muts={{}} colorIdx={selSkin} size={196} accessory={previewEquipped} character={selStrain} />
-                </div>
-                {previewItem && previewRarity ? (
-                  <>
-                    <p className="relative z-[2] text-2xl font-black tracking-wide uppercase italic" style={{ color: previewRarity.color }}>
-                      {tr(previewItem.name)}
-                    </p>
-                    <p className="relative z-[2] mt-0.5 text-sm font-bold text-white/70">
-                      {"★".repeat(RARITIES.findIndex((r) => r.id === previewItem.rarity) + 1)} {tr(previewRarity.name)}
-                      {" · "}
-                      {parseEquipped(equippedAccessory)[previewItem.slot] === previewItem.id
-                        ? tr("vestindo agora")
-                        : ownedAccessories.includes(previewItem.id)
-                          ? tr("já é seu, é só vestir na grade")
-                          : tf("💰 {0} moedas da loja", previewItem.price)}
-                      {" · "}{tr(previewItem.tagline)}
-                    </p>
-                  </>
-                ) : (
-                  <p className="relative z-[2] text-sm font-bold text-white/70">
-                    {tr("Cabeça, rosto e costas ao mesmo tempo: toque em “Pré-visualizar” pra ver a peça no seu personagem, já com o resto do visual, antes de comprar.")}</p>
-                )}
-              </div>
-            );
-          })()}
-          <div className="mt-3 grid grid-cols-3 gap-1.5" role="radiogroup" aria-label={tr("Encaixe do acessório")}>
-            {ACCESSORY_SLOTS.map((slotDef) => {
-              const selected = shopSlot === slotDef.id;
-              const wornId = parseEquipped(equippedAccessory)[slotDef.id];
-              const worn = ACCESSORIES.find((a) => a.id === wornId);
-              return (
-                <button
-                  key={slotDef.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  aria-label={worn ? tf("{0}: vestindo {1}", tr(slotDef.name), tr(worn.name)) : tf("{0}: nada equipado", tr(slotDef.name))}
-                  onClick={() => setShopSlot(slotDef.id)}
-                  className="rounded-2xl border-2 px-2 py-2 text-center transition active:scale-95"
-                  style={{
-                    borderColor: selected ? "#ffc24d" : "rgba(255,255,255,0.16)",
-                    background: selected ? "rgba(255,194,77,0.16)" : "rgba(0,0,0,0.28)",
-                  }}
-                >
-                  <span className="block text-[15px] font-black text-white/95">{slotDef.icon} {tr(slotDef.name)}</span>
-                  <span className="block truncate text-[11px] font-bold text-[#ffe9a8]">
-                    {worn ? tr(worn.name) : tr("— vazio —")}</span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label={tr("Filtrar por raridade")}>
-            {[{ id: "todos" as const, name: "Todos", color: "#e6fff5" }, ...RARITIES].map((r) => {
-              const selected = shopFilter === r.id;
-              return (
-                <button
-                  key={r.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => setShopFilter(r.id)}
-                  className="rounded-full border-2 px-3.5 py-1.5 text-sm font-black transition active:scale-95"
-                  style={{
-                    borderColor: selected ? r.color : "rgba(255,255,255,0.16)",
-                    color: r.color,
-                    background: selected ? `${r.color}22` : "rgba(0,0,0,0.28)",
-                  }}
-                >
-                  {tr(r.name)}
-                  {r.id !== "todos" && (
-                    <span className="opacity-70">
-                      {" "}({ACCESSORIES.filter((a) => a.rarity === r.id && a.slot === shopSlot).length})
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-          {shopMsg && (
-            <p role="status" className="mt-3 rounded-2xl bg-black/35 px-4 py-2.5 text-center font-bold text-[#ffe9a8]">
-              {tr(shopMsg)}
+          <div className="lab-hero mt-3 rounded-[1.75rem] px-4 pt-7 pb-5 text-center" role="status">
+            <p className="relative z-[2] text-4xl" aria-hidden="true">🧢🕶️🎒</p>
+            <p className="relative z-[2] mt-2 text-2xl font-black tracking-wide uppercase italic text-[#ffd7f2]">
+              {tr("Acessórios em reforma")}
             </p>
-          )}
-          <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-            {ACCESSORIES.filter((a) => a.slot === shopSlot && (shopFilter === "todos" || a.rarity === shopFilter)).map((a) => {
-              const rarity = RARITIES.find((r) => r.id === a.rarity) ?? RARITIES[0]!;
-              const owned = ownedAccessories.includes(a.id);
-              const equipped = parseEquipped(equippedAccessory)[a.slot] === a.id;
-              const afford = coins >= a.price;
-              const stars = RARITIES.findIndex((r) => r.id === a.rarity) + 1;
-              const fancy = a.rarity === "lendario" || a.rarity === "mitico";
-              return (
-                <div
-                  key={a.id}
-                  className={`flex flex-col items-center rounded-[1.6rem] border bg-black/28 px-2.5 py-3 text-center ${
-                    fancy ? "rarity-glow rarity-shine" : ""
-                  } ${equipped ? "ring-2 ring-white/70" : ""}`}
-                  style={
-                    {
-                      borderColor: rarity.color,
-                      borderWidth: stars >= 3 ? 3 : 2,
-                      background: `linear-gradient(165deg, ${rarity.color}26, rgba(4,20,28,0.96) 58%)`,
-                      "--rarity": rarity.color,
-                    } as CSSProperties
-                  }
-                >
-                  <span
-                    className={`rounded-full border px-2 py-0.5 text-[9px] font-black tracking-widest uppercase ${
-                      a.rarity === "mitico" ? "mythic-hue" : ""
-                    }`}
-                    style={{
-                      borderColor: rarity.color,
-                      color: rarity.color,
-                      background: `${rarity.color}22`,
-                    }}
-                  >
-                    {"★".repeat(stars)} {tr(rarity.name)}
-                  </span>
-                  <AmebaPreview
-                    muts={{}}
-                    colorIdx={selSkin}
-                    size={88}
-                    animate={fancy}
-                    accessory={withAccessorySlot(equippedAccessory, a.slot, a.id)}
-                    character={selStrain}
-                  />
-                  <div className="mt-0.5 text-sm leading-tight font-black text-white/95">{tr(a.name)}</div>
-                  <div className="mt-0.5 text-[11px] leading-tight font-bold text-white/55">
-                    {tr(a.tagline)}
-                  </div>
-                  {!owned && !afford && (
-                    <div className="mt-1 text-[11px] font-black text-[#ffb3b3]">
-                      {tr("faltam 💰")}{" "}{a.price - coins}
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    aria-label={tf("Pré-visualizar {0} no seu boneco", tr(a.name))}
-                    aria-pressed={previewAccessory === a.id}
-                    onClick={() => { setPreviewAccessory(a.id); document.getElementById("loja-provador")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
-                    className="mt-2 w-full rounded-full border border-white/35 px-2 py-1.5 text-[12px] font-black text-white/85 transition active:scale-95"
-                  >
-                    {tr("👁 Pré-visualizar")}</button>
-                  {equipped ? (
-                    <button
-                      type="button"
-                      aria-label={tf("Tirar {0}", tr(a.name))}
-                      disabled={equipAccessory.isPending}
-                      onClick={() => equipAccessory.mutate({ clientId, accessoryId: null, slot: a.slot })}
-                      className="mt-2.5 w-full rounded-full px-2 py-2 text-[13px] font-black text-[#03251b] transition active:scale-95 disabled:opacity-50"
-                      style={{ background: rarity.color }}
-                    >
-                      {tr("✓ Vestindo · tirar")}</button>
-                  ) : owned ? (
-                    <button
-                      type="button"
-                      aria-label={tf("Vestir {0}", tr(a.name))}
-                      disabled={equipAccessory.isPending}
-                      onClick={() => equipAccessory.mutate({ clientId, accessoryId: a.id })}
-                      className="mt-2.5 w-full rounded-full border-2 px-2 py-2 text-[13px] font-black transition active:scale-95 disabled:opacity-50"
-                      style={{ borderColor: rarity.color, color: rarity.color }}
-                    >
-                      {tr("Vestir")}</button>
-                  ) : (
-                    <button
-                      type="button"
-                      aria-label={tf("Comprar {0} por {1} moedas{2}", tr(a.name), a.price, afford ? "" : tf(", faltam {0}", a.price - coins))}
-                      disabled={buyAccessory.isPending}
-                      onClick={() => {
-                        if (!afford) {
-                          setShopMsg(
-                            `Faltam ${a.price - coins} 💰 moedas da loja pra ${a.name}. Vence mais umas hordas!`,
-                          );
-                          return;
-                        }
-                        buyAccessory.mutate({ clientId, accessoryId: a.id });
-                      }}
-                      className={`mt-2.5 w-full rounded-full px-2 py-2 text-[13px] font-black transition active:scale-95 disabled:opacity-50 ${
-                        afford
-                          ? "bg-[#ffc24d] text-[#3a2703]"
-                          : "bg-white/12 text-white/55"
-                      }`}
-                    >
-                      💰 {a.price}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+            <p className="relative z-[2] mx-auto mt-1 max-w-md text-sm font-bold text-white/75">
+              {tr("Os acessórios antigos de cabeça, rosto e costas saíram da vitrine pra serem refeitos combinando com o modelo novo. A loja continua aberta (lojinha de Fragmentos logo abaixo) e tudo que você já comprou continua guardado na sua conta, com moedas e Fragmentos intactos.")}
+            </p>
+            <p className="relative z-[2] mt-2 text-sm font-black text-[#ffe9a8]">
+              {tf("Você tem {0} acessório(s) guardado(s).", ownedAccessories.length)}
+            </p>
           </div>
         </section>
 
@@ -6206,7 +5976,7 @@ export function App() {
               ) : null}
             </p>
             <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {FRAGMENT_ITEMS.map((item) => {
+              {FRAGMENT_ITEMS.filter((item) => !ACCESSORIES_RETIRED || item.id !== "acessorio-semana").map((item) => {
                 const ownedPermanent =
                   (item.id === "cepa-primordial" && fragmentItems.includes("cepa-primordial")) ||
                   (item.id === "titulo-lenda" && fragmentItems.includes("titulo-lenda")) ||

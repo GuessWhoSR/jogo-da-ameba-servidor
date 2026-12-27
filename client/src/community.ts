@@ -21,6 +21,12 @@ export interface NewsEntry {
 
 export const NEWS: NewsEntry[] = [
   {
+    icon: "🧩",
+    date: "2026-12-27",
+    title: "Poder encaixado em cada personagem!",
+    body: "Cada habilidade e passiva foi calibrada personagem por personagem: olho laser cai no olho, presa vampírica nasce na boca, braço-garra sai do ombro e perna de mola pisa no chão — parado, andando nas quatro direções e virando de lado. E cada parte se mexe junto: garra balança e avança no golpe, capa voa, frasco balança no cinto, olho de caramujo ondula. Os acessórios antigos de cabeça, rosto e costas saíram da loja pra serem refeitos combinando com o visual novo — o que você já comprou continua guardado, sem perder nada.",
+  },
+  {
     icon: "🚶",
     date: "2026-12-26",
     title: "Todo mundo andando de verdade!",

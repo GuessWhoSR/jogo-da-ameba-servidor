@@ -1202,6 +1202,15 @@ export const RARITIES: { id: Rarity; name: string; color: string }[] = [
 // nada naquele encaixe) pra caber nos campos que já existiam no banco,
 // nas salas coop e nos snapshots — acessório antigo (um id só) é lido
 // no encaixe certo, sem ninguém perder o que comprou.
+// Acessórios cosméticos em reforma (2026-12-27, pedido do Julio): os
+// visuais antigos de cabeça/rosto/costas saíram da vitrine e do boneco
+// pra serem refeitos combinando com o modelo novo de partes do corpo.
+// A loja continua existindo e NADA foi apagado: posse (ownedAccessories),
+// equipado, moedas e Fragmentos ficam guardados do jeito que estavam,
+// pra converter/devolver quando os novos entrarem — ninguém paga de
+// novo. O catálogo abaixo fica como registro do que cada um tinha.
+export const ACCESSORIES_RETIRED = true;
+
 export type AccessorySlot = "cabeca" | "rosto" | "costas";
 export const ACCESSORY_SLOTS: { id: AccessorySlot; name: string; icon: string }[] = [
   { id: "cabeca", name: "Cabeça", icon: "🎩" },
@@ -4764,10 +4773,12 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
           src: "laser",
           pierceArmor: has("olhomorte"),
         });
+        // Altura dos olhos de cada personagem (parado/andando, medida
+        // nas âncoras de modelo.ts): o feixe sai dos olhinhos vermelhos.
+        const eyeH = [0.9, 1.0, 0.85, 0.55, 0.52, 0.4][p.strain] ?? 0.62;
         state.beams.push({
-          // O feixe sai dos olhinhos vermelhos (modelo oficial).
           x1: p.x + Math.cos(p.facing) * stats.radius * 0.38,
-          y1: p.y - stats.radius * 0.62,
+          y1: p.y - stats.radius * eyeH,
           x2: target.x, y2: target.y,
           color: "#ff4d6d", life: 0.06,
         });

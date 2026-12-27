@@ -280,3 +280,177 @@ export function bodyPartLabel(id: string): string | null {
   const def = BODY_PARTS[id];
   return def ? `${SLOT_LABEL[def.slot]} · ${def.part}` : null;
 }
+
+// =====================================================================
+// CALIBRAÇÃO PERSONAGEM × SKILL (2026-12-27, pedido do Julio depois de
+// testar: olho fora do olho, presa fora da boca, parte desenquadrada).
+//
+// O problema era estrutural: uma âncora genérica (centro da cabeça,
+// fração do sprite base) servia pra todo mundo — e andando o corpo
+// muda de altura/proporção (quadros desenhados mais altos, perna
+// longa), então a parte descolava do rosto no meio da marcha.
+//
+// Agora cada personagem tem as âncoras MEDIDAS na arte dele, pose a
+// pose: centro do par de olhos e centro da boca no sprite base e em
+// cada um dos 4 quadros de andar (frações do sprite daquela pose,
+// conferidas com marcadores sobre a arte). O render interpola
+// parado -> andando e quadro -> quadro, então a parte fica pregada
+// no olho/boca dele em qualquer direção e na virada. As outras
+// âncoras (topo, ombro, peito, cinto) são medidas por personagem em
+// frações do sprite base e o render as transporta pra pose atual
+// esticando em volta do olho até a linha dos pés — o mesmo
+// esticamento que o desenho de andar faz com o corpo.
+//
+// Personagem novo: medir olho/boca nas 5 poses + as medidas abaixo,
+// acrescentar uma linha em cada tabela e conferir na grade
+// personagem × skill (artes/MODELO.md explica o processo).
+// =====================================================================
+
+export interface PoseAnchors {
+  // Centro do par de olhos e centro da boca, fração do sprite da pose.
+  eye: [number, number];
+  mouth: [number, number];
+}
+export interface CharacterAnchors {
+  base: PoseAnchors;
+  // Quadros de andar 1..4 (animacao/<nome>-andar-1..4).
+  walk: PoseAnchors[];
+}
+// Ordem: Gronk, Brutus, Vex, Murk, Noctis, Astra (STRAINS).
+export const CHARACTER_ANCHORS: CharacterAnchors[] = [
+  { // Gronk
+    base: { eye: [0.384, 0.377], mouth: [0.416, 0.524] },
+    walk: [
+      { eye: [0.567, 0.386], mouth: [0.555, 0.477] },
+      { eye: [0.412, 0.256], mouth: [0.430, 0.329] },
+      { eye: [0.412, 0.397], mouth: [0.430, 0.487] },
+      { eye: [0.412, 0.256], mouth: [0.436, 0.329] },
+    ],
+  },
+  { // Brutus
+    base: { eye: [0.347, 0.338], mouth: [0.342, 0.465] },
+    walk: [
+      { eye: [0.596, 0.372], mouth: [0.608, 0.454] },
+      { eye: [0.428, 0.224], mouth: [0.440, 0.316] },
+      { eye: [0.404, 0.393], mouth: [0.410, 0.474] },
+      { eye: [0.422, 0.241], mouth: [0.428, 0.329] },
+    ],
+  },
+  { // Vex
+    base: { eye: [0.282, 0.326], mouth: [0.303, 0.463] },
+    walk: [
+      { eye: [0.329, 0.316], mouth: [0.351, 0.426] },
+      { eye: [0.312, 0.268], mouth: [0.323, 0.363] },
+      { eye: [0.301, 0.305], mouth: [0.312, 0.416] },
+      { eye: [0.312, 0.268], mouth: [0.323, 0.358] },
+    ],
+  },
+  { // Murk (os filhotinhos fazem parte do sprite; o rosto é o do pai)
+    base: { eye: [0.395, 0.391], mouth: [0.384, 0.534] },
+    walk: [
+      { eye: [0.395, 0.390], mouth: [0.384, 0.534] },
+      { eye: [0.395, 0.390], mouth: [0.384, 0.534] },
+      { eye: [0.395, 0.390], mouth: [0.384, 0.534] },
+      { eye: [0.395, 0.390], mouth: [0.384, 0.534] },
+    ],
+  },
+  { // Noctis
+    base: { eye: [0.384, 0.456], mouth: [0.368, 0.623] },
+    walk: [
+      { eye: [0.426, 0.438], mouth: [0.395, 0.596] },
+      { eye: [0.426, 0.403], mouth: [0.395, 0.529] },
+      { eye: [0.411, 0.460], mouth: [0.384, 0.609] },
+      { eye: [0.411, 0.403], mouth: [0.395, 0.531] },
+    ],
+  },
+  { // Astra (o cristal flutuante entra na caixa do sprite)
+    base: { eye: [0.568, 0.489], mouth: [0.547, 0.601] },
+    walk: [
+      { eye: [0.405, 0.478], mouth: [0.395, 0.590] },
+      { eye: [0.411, 0.449], mouth: [0.400, 0.556] },
+      { eye: [0.400, 0.483], mouth: [0.384, 0.596] },
+      { eye: [0.500, 0.466], mouth: [0.547, 0.579] },
+    ],
+  },
+];
+
+// Medidas do corpo de cada personagem (frações do sprite base, salvo
+// onde diz × r): é o que faz a MESMA skill ter tamanho/posição
+// próprios em cada um — olho laser nasce da distância entre os olhos
+// DELE, presa da largura da boca DELE, braço do ombro DELE.
+export interface CharacterMeasures {
+  eyeSpan: number;   // distância entre os centros dos olhos (fração da largura)
+  mouthW: number;    // largura da boca (fração da largura)
+  top: [number, number];    // topo do crânio (onde a parte de cabeça senta)
+  shoulderX: number; // ombro a partir do centro do rosto (× r)
+  shoulderY: number; // altura do ombro (fração da altura)
+  chest: [number, number];  // centro do peito (medalhão/núcleo)
+  beltY: number;     // altura do cinto (fração da altura)
+  headW: number;     // largura da parte de cabeça (× r)
+  armW: number;      // comprimento do braço substituído (× r)
+}
+export const CHARACTER_MEASURES: CharacterMeasures[] = [
+  { eyeSpan: 0.20, mouthW: 0.30, top: [0.50, 0.09], shoulderX: 0.92, shoulderY: 0.44, chest: [0.44, 0.66], beltY: 0.80, headW: 1.15, armW: 1.38 }, // Gronk
+  { eyeSpan: 0.19, mouthW: 0.26, top: [0.42, 0.07], shoulderX: 1.02, shoulderY: 0.40, chest: [0.40, 0.62], beltY: 0.78, headW: 1.28, armW: 1.52 }, // Brutus
+  { eyeSpan: 0.17, mouthW: 0.30, top: [0.30, 0.05], shoulderX: 0.80, shoulderY: 0.38, chest: [0.38, 0.58], beltY: 0.72, headW: 0.88, armW: 1.30 }, // Vex
+  { eyeSpan: 0.18, mouthW: 0.16, top: [0.42, 0.08], shoulderX: 0.88, shoulderY: 0.52, chest: [0.40, 0.68], beltY: 0.82, headW: 1.08, armW: 1.24 }, // Murk
+  { eyeSpan: 0.20, mouthW: 0.28, top: [0.47, 0.08], shoulderX: 0.95, shoulderY: 0.58, chest: [0.42, 0.72], beltY: 0.84, headW: 1.12, armW: 1.30 }, // Noctis
+  { eyeSpan: 0.18, mouthW: 0.30, top: [0.40, 0.05], shoulderX: 0.82, shoulderY: 0.62, chest: [0.42, 0.72], beltY: 0.85, headW: 1.02, armW: 1.18 }, // Astra
+];
+
+// Ajuste fino por personagem × lugar do corpo, por cima das medidas:
+// dx/dy em × r (dx positivo = pra frente, pra onde ele olha), scale
+// multiplica o tamanho da parte, rot gira (rad). Só entra aqui o que
+// a grade personagem × skill mostrou torto naquele personagem.
+export interface SlotCalib { dx?: number; dy?: number; scale?: number; rot?: number }
+export const CHAR_SLOT_FIT: Partial<Record<BodySlot, SlotCalib>>[] = [
+  { pernas: { scale: 0.96 } },                                   // Gronk
+  { braco: { dy: 0.05 }, cabeca: { scale: 0.94 } },              // Brutus
+  { boca: { scale: 0.9, dy: 0.03 }, olhos: { scale: 0.94 }, pernas: { scale: 0.9 } }, // Vex
+  { boca: { scale: 1.35 }, pernas: { scale: 0.88 }, costas: { scale: 0.92 } }, // Murk: boca pequena, parte cresce pra ler
+  { braco: { dy: 0.06 }, cabeca: { dy: 0.03 } },                 // Noctis
+  { braco: { dy: 0.08, scale: 0.94 }, cabeca: { dx: -0.06 } },   // Astra: bracinho curto e baixo
+];
+
+// Onde cada sprite de parte "gruda" (ponto de âncora dentro da arte,
+// fração da largura/altura) e como ele escala. Braço gruda pelo
+// socket verde da borda, olho de caramujo pela base das hastes, capa
+// pelo fecho, perna pela sola — é isso que mantém a parte pregada no
+// corpo quando ela balança/gira na animação, em vez de orbitar o
+// centro do desenho. Sprite sem linha usa o centro (0.5, 0.5).
+export interface PartSpriteFit {
+  ax: number; ay: number;
+  scaleY?: number; // achata a arte (perna: largura da passada sem altura de gigante)
+}
+export const PART_SPRITE_FIT: Record<string, PartSpriteFit> = {
+  "partes/olhos-laser": { ax: 0.5, ay: 0.55 },
+  "partes/olhos-caramujo": { ax: 0.5, ay: 0.96 },
+  "partes/lente-critico": { ax: 0.46, ay: 0.42 },
+  "partes/passiva-lente": { ax: 0.46, ay: 0.42 },
+  "partes/boca-presas": { ax: 0.5, ay: 0.5 },
+  "partes/boca-voraz": { ax: 0.5, ay: 0.5 },
+  "partes/boca-lingua": { ax: 0.06, ay: 0.16 },
+  "partes/passiva-capa": { ax: 0.16, ay: 0.14 },
+  "partes/cauda-escorpiao": { ax: 0.12, ay: 0.88 },
+  "partes/cauda-flagelo": { ax: 0.08, ay: 0.3 },
+  "partes/pernas-mola": { ax: 0.5, ay: 0.98, scaleY: 0.72 },
+  "partes/pernas-tardigrado": { ax: 0.5, ay: 0.96, scaleY: 0.8 },
+  "partes/passiva-botas": { ax: 0.5, ay: 0.98, scaleY: 0.82 },
+  "partes/passiva-frasco": { ax: 0.5, ay: 0.08 },
+  "partes/passiva-sangue": { ax: 0.5, ay: 0.08 },
+  "partes/passiva-bolsa": { ax: 0.5, ay: 0.1 },
+  "partes/cinto-frascos": { ax: 0.5, ay: 0.42 },
+  "partes/passiva-ombreiras": { ax: 0.5, ay: 0.3 },
+};
+// Padrão por lugar quando o sprite não tem linha própria.
+export const SLOT_SPRITE_FIT: Partial<Record<BodySlot, PartSpriteFit>> = {
+  braco: { ax: 0.05, ay: 0.5 },   // socket na borda esquerda da arte
+  cabeca: { ax: 0.5, ay: 0.94 },  // base da parte senta no crânio
+  pernas: { ax: 0.5, ay: 0.98, scaleY: 0.78 },
+  cinto: { ax: 0.5, ay: 0.1 },    // pendura do cinto pra baixo
+};
+export function partSpriteFit(p: BodyPlacement): PartSpriteFit {
+  return PART_SPRITE_FIT[p.sprite]
+    ?? SLOT_SPRITE_FIT[p.slot]
+    ?? { ax: 0.5, ay: 0.5 };
+}
