@@ -193,6 +193,15 @@ function parseOwned(json: string | null | undefined): string[] {
   }
 }
 
+// Acessórios cosméticos em reforma (espelha ACCESSORIES_RETIRED em
+// game.ts): compra/equipe recusados com aviso, sem tocar em posse,
+// equipado, moedas ou Fragmentos de ninguém. Os registros ficam
+// guardados pra converter/devolver quando os novos acessórios
+// entrarem — ninguém perde o que comprou nem paga de novo.
+const ACCESSORIES_RETIRED = true;
+const ACCESSORIES_RETIRED_MSG =
+  "Os acessórios estão em reforma pra combinar com o visual novo. O que você já comprou continua guardado na sua conta.";
+
 // 🔮 Lojinha de Fragmentos: preços espelham FRAGMENT_ITEMS em game.ts.
 // O servidor é a autoridade em preço, saldo e rotação semanal da skin.
 const FRAGMENT_PRICES: Record<string, number> = {
@@ -2627,6 +2636,9 @@ export const Actions = {
       const fail = (error: string) => ({ ok: false, error, fragment: view });
       const price = FRAGMENT_PRICES[args.itemId];
       if (price === undefined) return fail("Esse item não existe na lojinha de Fragmentos.");
+      if (ACCESSORIES_RETIRED && args.itemId === "acessorio-semana") {
+        return fail(ACCESSORIES_RETIRED_MSG);
+      }
       if (view.fragments < price) {
         return fail(`Faltam ${price - view.fragments} 🔮 Fragmentos. Faz as missões do dia!`);
       }
@@ -2734,6 +2746,9 @@ export const Actions = {
         owned: parseOwned(existing?.ownedAccessories),
         equipped: existing?.equippedAccessory ?? null,
       };
+      if (ACCESSORIES_RETIRED) {
+        return { ok: false, error: ACCESSORIES_RETIRED_MSG, wallet };
+      }
       const price = ACCESSORY_PRICES[args.accessoryId];
       if (price === undefined) {
         return { ok: false, error: "Esse acessório não existe na lojinha.", wallet };
@@ -2797,6 +2812,9 @@ export const Actions = {
         owned: parseOwned(existing?.ownedAccessories),
         equipped: existing?.equippedAccessory ?? null,
       };
+      if (ACCESSORIES_RETIRED) {
+        return { ok: false, error: ACCESSORIES_RETIRED_MSG, wallet };
+      }
       if (args.accessoryId !== null && !wallet.owned.includes(args.accessoryId)) {
         return { ok: false, error: "Você ainda não comprou esse acessório.", wallet };
       }
