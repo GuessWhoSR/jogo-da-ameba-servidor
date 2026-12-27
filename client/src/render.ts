@@ -2613,21 +2613,69 @@ function drawMutationsFront(
   void color;
 }
 
-// Fase do ciclo de andar por jogador: acumula com a distância
-// percorrida (passada de tamanho fixo), então o pé acompanha o
-// deslocamento em qualquer velocidade, sem deslizar nem pular de
-// quadro ao acelerar/frear. flip guarda o último lado pra andar pra
-// cima/baixo não ficar espelhando o boneco a cada quadro.
-interface WalkState { phase: number; lastT: number; flip: boolean }
+// Estado da marcha por jogador. A fase acumula com a DISTÂNCIA
+// percorrida dividida pelo comprimento da passada de cada personagem
+// (medido na abertura dos pés nos quadros de contato), então o pé
+// plantado acompanha o chão sem deslizar em qualquer velocidade.
+// gait (0..1) é a intensidade suavizada do andar: sobe rápido ao
+// arrancar e desce devagar ao parar, misturando idle<->marcha sem
+// corte. flip vira com animação (espreme e abre do outro lado) em
+// vez de espelhar seco; lean guarda a inclinação suavizada do corpo
+// (avanço, aceleração e curva).
+interface WalkState {
+  phase: number; lastT: number;
+  gait: number;
+  flipFrom: boolean; flipTarget: boolean; flipP: number;
+  prevVx: number; prevVy: number; prevSpeed: number;
+  turnLean: number; accelLean: number;
+  attackPulse: number; wasAttacking: boolean;
+}
 const walkStates = new WeakMap<object, WalkState>();
 const portraitWalkKeys = CHARACTER_NAMES.map(() => ({}));
 function walkStateFor(key: object, t: number): WalkState {
   let ws = walkStates.get(key);
   if (!ws) {
-    ws = { phase: 0, lastT: t, flip: false };
+    ws = {
+      phase: 0, lastT: t, gait: 0,
+      flipFrom: false, flipTarget: false, flipP: 1,
+      prevVx: 0, prevVy: 0, prevSpeed: 0,
+      turnLean: 0, accelLean: 0,
+      attackPulse: 0, wasAttacking: false,
+    };
     walkStates.set(key, ws);
   }
   return ws;
+}
+// Amortecimento exponencial independente da taxa de quadros.
+function damp(cur: number, target: number, rate: number, dt: number): number {
+  return cur + (target - cur) * (1 - Math.exp(-rate * dt));
+}
+function smoothstep(v: number): number {
+  const c = Math.min(1, Math.max(0, v));
+  return c * c * (3 - 2 * c);
+}
+// Comprimento do ciclo completo (2 passos) em múltiplos de r, medido
+// na abertura dos pés de cada personagem: Vex tem perna longa e
+// passada larga; Murk/Astra são redondinhos, passo curto e rapidinho
+// (é o que deixa o andar legível neles sem deformar o corpo).
+const WALK_STRIDE = [2.75, 2.95, 3.55, 2.05, 2.75, 2.75];
+// Ritmo interno do ciclo: contato (pé plantado, peso em cima) segura
+// mais tempo que a passagem (joelho levantado), como andar de verdade.
+// Retorna o quadro atual e quanto já misturou pro próximo (0..1) —
+// a mistura curta no fim de cada trecho tira o corte seco entre
+// poses sem virar fantasma.
+function walkSegment(phase: number): { frame: number; blend: number; segFrac: number } {
+  const u = ((phase % 1) + 1) % 1;
+  const bounds = [0, 0.3, 0.5, 0.8, 1];
+  let frame = 3;
+  for (let i = 0; i < 4; i++) {
+    if (u < (bounds[i + 1] ?? 1)) { frame = i; break; }
+  }
+  const start = bounds[frame] ?? 0;
+  const end = bounds[frame + 1] ?? 1;
+  const segFrac = (u - start) / Math.max(0.001, end - start);
+  const blend = smoothstep((segFrac - 0.6) / 0.4);
+  return { frame, blend, segFrac };
 }
 
 // Olhos no sprite base (fração da largura/altura), medidos na arte:
@@ -2671,76 +2719,148 @@ function drawAmebaSprite(
   const ws = walkStateFor(opts.entity ?? portraitWalkKeys[charIdx]!, t);
   const dt = Math.min(0.1, Math.max(0, t - ws.lastT));
   ws.lastT = t;
+  const speedPx = marching ? 168 : (opts.speed ?? moving * 230);
+  const speedF = speedPx / 230;
+  const vx = opts.vx ?? Math.cos(facing) * speedPx;
+  const vy = opts.vy ?? Math.sin(facing) * speedPx;
   // Sprites nascem virados pra esquerda: espelha quando anda pra
-  // direita (era o contrário — boneco invertido, relato do Julio).
-  // Andando pra cima/baixo mantém o último lado (histerese), então
-  // a marcha continua legível sem inverter errado.
+  // direita. Andando pra cima/baixo mantém o último lado (histerese).
+  // A virada é animada: o corpo espreme de perfil e abre do outro
+  // lado em ~0,15s, em vez de espelhar seco no meio do passo.
   if (!opts.portrait && Math.abs(Math.cos(facing)) > 0.22) {
-    ws.flip = Math.cos(facing) > 0;
+    const desired = Math.cos(facing) > 0;
+    if (desired !== ws.flipTarget) {
+      ws.flipFrom = ws.flipP < 0.5 ? ws.flipFrom : ws.flipTarget;
+      ws.flipTarget = desired;
+      ws.flipP = 0;
+    }
   }
-  const flip = !opts.portrait && ws.flip;
+  if (ws.flipP < 1) ws.flipP = Math.min(1, ws.flipP + dt / 0.15);
+  const flip = !opts.portrait && (ws.flipP < 0.5 ? ws.flipFrom : ws.flipTarget);
+  const flipMag = opts.portrait || ws.flipP >= 1
+    ? 1
+    : Math.max(0.16, Math.abs(Math.cos(Math.PI * ws.flipP)));
   const dirSign = flip ? 1 : -1;
-  // Ritmo do passo = velocidade real / tamanho da passada. Parado,
-  // o ciclo congela onde está e o boneco volta pra pose idle.
-  const speedPx = opts.speed ?? moving * 230;
-  if (marching) ws.phase += dt * 1.55;
-  else if (moving > 0.06 && !opts.down) {
-    ws.phase += (dt * speedPx) / Math.max(26, r * 3.15);
+  // Intensidade da marcha suavizada: arrancar acende rápido, parar
+  // apaga devagar — idle -> andar -> idle sem corte de pose.
+  const gaitTarget = opts.down ? 0
+    : marching ? 0.8
+    : Math.min(1, Math.max(0, (speedPx - 14) / 130));
+  ws.gait = damp(ws.gait, gaitTarget, gaitTarget > ws.gait ? 8.5 : 4.2, dt);
+  if (Math.abs(ws.gait - gaitTarget) < 0.004) ws.gait = gaitTarget;
+  const gait = ws.gait;
+  const gaitEase = smoothstep(gait);
+  // Fase = distância / passada. Passada alonga um pouco com a
+  // velocidade (correndo o passo é mais longo e a cadência sobe
+  // menos que proporcional), então o pé plantado não desliza nem
+  // em disparada nem andando devagarinho.
+  if (!opts.down && gait > 0.02) {
+    const stride = Math.max(24, r * (WALK_STRIDE[charIdx] ?? 2.75)
+      * (0.8 + 0.24 * Math.pow(Math.min(speedF, 1.9), 0.75)));
+    ws.phase += (dt * speedPx * Math.min(1, gait * 1.6)) / stride;
   }
   const phase = ws.phase;
-  const walking = (marching || moving > 0.08) && !opts.down;
-  const frame = Math.floor(phase * WALK_FRAME_COUNT) % WALK_FRAME_COUNT;
+  const seg = walkSegment(phase);
+  const frame = seg.frame;
+  const nextFrame = (frame + 1) % WALK_FRAME_COUNT;
   const walkKey = walkSpriteKey(nome, frame);
+  const nextWalkKey = walkSpriteKey(nome, nextFrame);
   // Pose de apanhar só no comecinho do flash; pose de ataque quem
-  // chama já limita a ~0,24s do golpe de verdade. Fora isso, andando
-  // é quadro de andar — nada de pose estática cobrindo a marcha.
+  // chama já limita a ~0,24s do golpe de verdade.
   const hurtPose = Boolean(opts.hurt) && (opts.hurtT === undefined || opts.hurtT > 0.16);
   // Andando, o ciclo de pernas/braços manda: nem ataque (garra pode
-  // bater a cada ~0,21s com sinergia) nem dano trocam o quadro —
-  // o golpe aparece no arco/efeito e no tranco do corpo, o dano no
-  // flash vermelho. Pose de ataque/dano só com o boneco parado.
-  const key = walking && hasSprite(walkKey) ? walkKey
-    : hurtPose ? set.dano
-    : opts.attacking ? set.ataque
-    : set.base;
+  // bater a cada ~0,21s com sinergia) nem dano trocam o quadro — o
+  // golpe aparece no arco/efeito e no avanço do corpo, o dano no
+  // flash vermelho. Pose de ataque/dano só com o boneco parado; na
+  // transição ela mistura com a marcha pela intensidade do gait.
+  const poseKey = hurtPose ? set.dano : opts.attacking ? set.ataque : set.base;
+  const key = gait > 0.5 && hasSprite(walkKey) ? walkKey : poseKey;
   const amp = WALK_AMP[charIdx] ?? 1;
   if (!hasSprite(key)) return false;
-  const inWalk = key === walkKey;
+  const inWalk = gait > 0.03 && hasSprite(walkKey);
   const wd = WALK_DRAW[nome];
-  const headFit = inWalk ? WALK_HEAD[nome]?.[frame] : undefined;
   const height = spriteHeightFor(set.base, r, 2.58);
   const spriteW = height * spriteAspect(set.base);
-  // Quadro de andar tem quadro próprio (mais alto, perna desenhada):
-  // escala por wd.k e alinha pela linha dos pés, pra não encolher
-  // nem flutuar ao sair do idle.
-  const drawH = inWalk && wd ? height * wd.k : height;
+  // Amplitude do corpo: cresce com o gait e com a velocidade, sem
+  // tranco ao arrancar/frear. Impulso capricha um pouco mais.
+  const bodyAmp = gaitEase * (0.4 + 0.6 * Math.min(1, speedF)) * (opts.dashing ? 1.25 : 1);
   const stepSin = Math.sin(phase * Math.PI * 2);
-  const breathe = Math.sin(t * 2.2) * (1 - moving);
-  const bob = inWalk
-    ? Math.abs(Math.sin(phase * Math.PI * 4)) * r * 0.022 * amp * moving
-    : breathe * r * 0.02;
+  const breathe = Math.sin(t * 2.2) * (1 - gaitEase);
+  // Peso do passo: corpo desce e absorve no contato (quadros 1 e 3),
+  // sobe na passagem (2 e 4) — sobe-e-desce com ritmo de andar, não
+  // quique genérico. bobNorm 0 = contato, 1 = passagem.
+  const bobNorm = 0.5 - 0.5 * Math.cos(phase * Math.PI * 4 - 0.6);
+  const contactPulse = Math.pow(0.5 + 0.5 * Math.cos(phase * Math.PI * 4), 2);
+  const bob = bobNorm * r * 0.085 * amp * bodyAmp + breathe * r * 0.02;
   const squashY = 1
-    + (inWalk ? Math.sin(phase * Math.PI * 4) * 0.018 * amp * moving : breathe * 0.02)
-    + (opts.hurt ? -0.07 : 0) + (opts.attacking ? 0.04 : 0);
+    - contactPulse * 0.04 * amp * bodyAmp
+    + bobNorm * 0.02 * amp * bodyAmp
+    + breathe * 0.02
+    + (opts.hurt ? -0.07 : 0) + (opts.attacking && gait <= 0.5 ? 0.04 : 0)
+    + (opts.dashing ? -0.05 : 0);
   const squashX = 1
-    - (inWalk ? Math.sin(phase * Math.PI * 4) * 0.014 * amp * moving : breathe * 0.014)
-    + (opts.dashing ? 0.16 : 0) + (opts.hurt ? 0.09 : 0);
+    + contactPulse * 0.026 * amp * bodyAmp
+    - bobNorm * 0.014 * amp * bodyAmp
+    // Redondinhos (Murk/Astra) gingam de um lado pro outro a cada
+    // passo: é o balanço que vende a perninha curta deles.
+    + (amp > 1.3 ? stepSin * 0.03 * bodyAmp : 0)
+    - breathe * 0.014
+    + (opts.dashing ? 0.13 : 0) + (opts.hurt ? 0.09 : 0);
   const cy = y - r * 0.3 - bob;
-  const spriteCy = inWalk && wd
-    ? cy + height / 2 - drawH * (wd.foot - 0.5)
-    : cy;
-  const sway = stepSin * r * 0.05 * amp * moving;
+  // Gingado lateral sobre o pé plantado (um balanço por ciclo).
+  const sway = stepSin * r * 0.055 * amp * bodyAmp;
+  // Inclinações vivas: rola com o passo, deita pra frente conforme a
+  // velocidade, sente a aceleração ao arrancar/frear e deita pra
+  // dentro da curva ao trocar de direção — sem giro seco.
+  if (dt > 0 && !opts.portrait) {
+    const prevSpeed = ws.prevSpeed;
+    if (speedPx > 60 && prevSpeed > 60) {
+      const cross = ws.prevVx * vy - ws.prevVy * vx;
+      const dot = ws.prevVx * vx + ws.prevVy * vy;
+      const angVel = Math.max(-4, Math.min(4, Math.atan2(cross, dot) / dt));
+      ws.turnLean = damp(ws.turnLean, angVel * 0.022 * Math.min(1, speedF), 9, dt);
+    } else {
+      ws.turnLean = damp(ws.turnLean, 0, 6, dt);
+    }
+    const accel = Math.max(-1, Math.min(1, (speedPx - prevSpeed) / dt / 1500));
+    const horizFrac = speedPx > 1 ? vx / speedPx : 0;
+    ws.accelLean = damp(ws.accelLean, accel * 0.035 * horizFrac, 10, dt);
+  }
+  ws.prevVx = vx;
+  ws.prevVy = vy;
+  ws.prevSpeed = speedPx;
+  // Golpe andando: avanço rápido na direção do facing que relaxa —
+  // o ataque aparece no corpo sem roubar o quadro das pernas.
+  if (opts.attacking && !ws.wasAttacking) ws.attackPulse = 1;
+  ws.wasAttacking = Boolean(opts.attacking);
+  ws.attackPulse = damp(ws.attackPulse, 0, 11, dt);
+  const attackOff = ws.attackPulse * r * 0.11 * gaitEase;
+  const attackOffX = Math.cos(facing) * attackOff;
+  const attackOffY = Math.sin(facing) * attackOff * 0.6;
   const tilt = opts.down
     ? (flip ? 1 : -1) * 1.25
-    : stepSin * 0.045 * amp * moving
+    : stepSin * 0.042 * amp * bodyAmp
       + (opts.portrait ? Math.sin(t * 1.3) * 0.02
-        : Math.sin(facing) * 0.07 * moving + Math.sin(t * 1.6) * 0.016 * (1 - moving))
-      + (opts.dashing ? (flip ? -0.16 : 0.16) : 0)
+        : Math.max(-1, Math.min(1, vx / 260)) * 0.055 * gaitEase
+          + Math.sin(facing) * 0.045 * gaitEase
+          + ws.turnLean + ws.accelLean
+          + Math.sin(t * 1.6) * 0.016 * (1 - gaitEase))
+      + (opts.dashing ? Math.max(-1, Math.min(1, vx / 300)) * 0.12 : 0)
       + (opts.hurt ? (flip ? 0.14 : -0.14) : 0);
-  // Deslocamento da cabeça neste quadro (acessório/mutação seguem).
-  const headDx = dirSign * (headFit?.dx ?? 0) * spriteW;
-  const headDy = (headFit?.dy ?? 0) * height;
-  const accBoost = inWalk && wd ? wd.boost : 1;
+  // Cabeça interpolada entre o quadro atual e o próximo (acessório e
+  // mutação acompanham sem tremer na troca de pose) e estabilizada:
+  // a cabeça quica menos que o corpo, como olhar de quem anda.
+  const headA = WALK_HEAD[nome]?.[frame];
+  const headB = WALK_HEAD[nome]?.[nextFrame];
+  const headDxRaw = ((headA?.dx ?? 0) + ((headB?.dx ?? 0) - (headA?.dx ?? 0)) * seg.blend) * gaitEase;
+  const headDyRaw = ((headA?.dy ?? 0) + ((headB?.dy ?? 0) - (headA?.dy ?? 0)) * seg.blend) * gaitEase;
+  const headDx = dirSign * headDxRaw * spriteW - sway * 0.35;
+  const headDy = headDyRaw * height - bob * 0.3;
+  const accBoost = wd ? 1 + (wd.boost - 1) * gaitEase : 1;
+  // Direção do deslocamento pra mistura de poses e poeira.
+  const moveLen = Math.hypot(vx, vy);
+  const moveDirX = moveLen > 1 ? vx / moveLen : Math.cos(facing);
+  const moveDirY = moveLen > 1 ? vy / moveLen : Math.sin(facing);
 
   ctx.save();
   if (opts.down) ctx.globalAlpha = 0.6;
@@ -2753,27 +2873,34 @@ function drawAmebaSprite(
   ctx.beginPath();
   ctx.arc(x, cy, r * 2.3, 0, Math.PI * 2);
   ctx.fill();
-  const plant = inWalk ? Math.abs(Math.sin(phase * Math.PI * 4)) : 0;
-  ctx.fillStyle = "rgba(4,12,16,0.38)";
+  // Sombra acompanha o pé plantado e a altura do corpo: no contato
+  // ela firma e alarga sob o passo; na passagem, encolhe e clareia.
+  const shadowX = x + sway * 0.35 + stepSin * r * 0.16 * bodyAmp;
+  ctx.fillStyle = `rgba(4,12,16,${0.38 - bobNorm * 0.09 * bodyAmp})`;
   ctx.beginPath();
-  ctx.ellipse(x, y + r * 0.96, r * (0.98 - plant * 0.07 * moving), r * 0.27, 0, 0, Math.PI * 2);
+  ctx.ellipse(
+    shadowX, y + r * 0.96,
+    r * (0.98 - bobNorm * 0.09 * bodyAmp + contactPulse * 0.05 * bodyAmp),
+    r * 0.27, 0, 0, Math.PI * 2,
+  );
   ctx.fill();
-  // Poeirinha quando o pé planta (quadros 1 e 3 do ciclo),
-  // alternando o lado do passo.
-  if (inWalk && moving > 0.3 && !opts.portrait && frame % 2 === 0) {
-    const frac = (phase * WALK_FRAME_COUNT) % 1;
-    if (frac < 0.6) {
-      const side = (frame === 0 ? -1 : 1) * (flip ? -1 : 1);
-      ctx.fillStyle = `rgba(210,240,225,${0.42 * (1 - frac / 0.6)})`;
-      for (let i = 0; i < 3; i++) {
-        ctx.beginPath();
-        ctx.ellipse(
-          x + side * r * 0.5 - dirSign * frac * r * 0.7 + (i - 1) * r * 0.22,
-          y + r * 0.94 - frac * r * 0.22,
-          r * (0.14 + frac * 0.22), r * (0.07 + frac * 0.1), 0, 0, Math.PI * 2,
-        );
-        ctx.fill();
-      }
+  // Poeirinha só no contato do pé (começo dos quadros 1 e 3),
+  // saindo pra trás em relação ao deslocamento, alternando o lado.
+  if (inWalk && gait > 0.4 && speedF > 0.32 && !opts.portrait
+    && frame % 2 === 0 && seg.segFrac < 0.55) {
+    const p = seg.segFrac / 0.55;
+    const side = frame === 0 ? -1 : 1;
+    const footX = x + side * r * 0.42 - moveDirX * p * r * 0.85;
+    const footY = y + r * 0.95 - moveDirY * p * r * 0.35;
+    ctx.fillStyle = `rgba(210,240,225,${0.4 * (1 - p) * gaitEase})`;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.ellipse(
+        footX + (i - 1) * r * 0.2 - moveDirY * (i - 1) * r * 0.08,
+        footY - p * r * 0.2 + Math.abs(i - 1) * r * 0.04,
+        r * (0.13 + p * 0.24), r * (0.06 + p * 0.1), 0, 0, Math.PI * 2,
+      );
+      ctx.fill();
     }
   }
 
@@ -2782,10 +2909,12 @@ function drawAmebaSprite(
     equipped.find((id) => ACCESSORY_BY_ID.get(id)?.slot === slot);
 
   // Tudo que veste o boneco gira/balança junto com ele: um único
-  // referencial (centro do corpo + inclinação + gingado).
+  // referencial (centro do corpo + inclinação + gingado). flipMag
+  // espreme o conjunto de perfil durante a virada de lado.
   ctx.save();
-  ctx.translate(x + sway, cy);
+  ctx.translate(x + sway + attackOffX, cy + attackOffY);
   ctx.rotate(tilt);
+  ctx.scale(flipMag, 1);
   const headCx = dirSign * (fit.cx - 0.5) * spriteW;
   const yAt = (frac: number) => (frac - 0.5) * height * squashY;
   const drawFit = (id: string) => {
@@ -2841,13 +2970,39 @@ function drawAmebaSprite(
   drawMutationsBehind(ctx, r, t, muts, dirSign < 0, ch.color, fit);
   ctx.restore();
 
-  const ok = drawSprite(ctx, key, 0, spriteCy - cy, drawH, {
-    flip,
-    scaleX: squashX,
-    scaleY: squashY,
-    flashColor: opts.hurt ? "#ff5c5c" : undefined,
-    flashAlpha: opts.hurt && !renderOpts.reduceFlash ? 0.42 : 0,
-  });
+  // Corpo com mistura de poses: a pose parada (idle/ataque/dano)
+  // some conforme o gait sobe, e cada quadro de andar mistura pro
+  // próximo no fim do trecho — deslocando um tiquinho na direção do
+  // passo, como o pé viajando — em vez de cortar seco de desenho.
+  // Quadro de andar tem quadro próprio (mais alto, perna desenhada):
+  // escala por wd.k e alinha pela linha dos pés, pra não encolher
+  // nem flutuar ao sair do idle.
+  const walkDrawH = wd ? height * wd.k : height;
+  const walkCyOff = wd ? height / 2 - walkDrawH * (wd.foot - 0.5) : 0;
+  const drawBody = (bodyKey: string, alpha: number, offX: number, offY: number): boolean => {
+    if (alpha <= 0.01) return true;
+    const isWalkFrame = bodyKey === walkKey || bodyKey === nextWalkKey;
+    return drawSprite(ctx, bodyKey, offX, (isWalkFrame ? walkCyOff : 0) + offY,
+      isWalkFrame ? walkDrawH : height, {
+        flip,
+        scaleX: squashX,
+        scaleY: squashY,
+        alpha: alpha >= 0.99 ? undefined : alpha,
+        flashColor: opts.hurt ? "#ff5c5c" : undefined,
+        flashAlpha: opts.hurt && !renderOpts.reduceFlash ? 0.42 : 0,
+      });
+  };
+  let ok = true;
+  if (gaitEase < 0.98) ok = drawBody(poseKey, 1 - gaitEase, 0, 0) && ok;
+  if (inWalk) {
+    const shift = r * 0.055 * bodyAmp;
+    ok = drawBody(walkKey, gaitEase,
+      -moveDirX * seg.blend * shift, -moveDirY * seg.blend * shift * 0.5) && ok;
+    if (seg.blend > 0.01 && hasSprite(nextWalkKey)) {
+      ok = drawBody(nextWalkKey, gaitEase * seg.blend,
+        moveDirX * (1 - seg.blend) * shift, moveDirY * (1 - seg.blend) * shift * 0.5) && ok;
+    }
+  }
   if (!ok) {
     ctx.restore();
     ctx.restore();
@@ -2859,10 +3014,12 @@ function drawAmebaSprite(
   drawMutationsFront(ctx, r, t, muts, dirSign < 0, ch.color, fit, height);
   ctx.restore();
 
-  // Piscar: parado (ou no retrato) o olho fecha rapidinho a cada
-  // poucos segundos. Andando, quem dá vida é o ciclo desenhado.
+  // Piscar: o olho fecha rapidinho a cada poucos segundos, parado
+  // ou andando (seguindo a cabeça do quadro) — rosto vivo também
+  // no meio da marcha.
   const rosto0 = bySlot("rosto");
-  if (key === set.base && !rosto0 && !opts.down && !opts.hurt && !opts.attacking) {
+  if ((key === set.base || inWalk) && !rosto0 && !opts.down && !opts.hurt
+    && !(opts.attacking && gait <= 0.5)) {
     const eyes = CHAR_EYES[charIdx];
     const period = 3.4 + charIdx * 0.37;
     const bt = (t + charIdx * 1.7) % period;
@@ -2872,10 +3029,10 @@ function drawAmebaSprite(
       ctx.strokeStyle = `rgba(8,18,22,${0.88 * closed})`;
       ctx.lineWidth = Math.max(1.8, height * 0.024);
       ctx.lineCap = "round";
-      const ey = (eyes.y - 0.5) * height * squashY;
+      const ey = (eyes.y - 0.5) * height * squashY + headDy;
       const len = spriteW * 0.085;
       for (const frac of [eyes.lx, eyes.rx]) {
-        const ex = (flip ? 0.5 - frac : frac - 0.5) * spriteW;
+        const ex = (flip ? 0.5 - frac : frac - 0.5) * spriteW + headDx;
         ctx.beginPath();
         ctx.moveTo(ex - len / 2, ey - len * 0.08);
         ctx.quadraticCurveTo(ex, ey + len * 0.16, ex + len / 2, ey - len * 0.08);
@@ -7804,6 +7961,8 @@ export function drawScene(
       attacking: t - p.lastAttackT >= 0 && t - p.lastAttackT < 0.24,
       moving: Math.min(1, Math.hypot(p.vx, p.vy) / 230),
       speed: Math.hypot(p.vx, p.vy),
+      vx: p.vx,
+      vy: p.vy,
       entity: p,
     });
     // Name + level

@@ -1234,6 +1234,8 @@ export function drawArena(
       character: p.skin % 6,
       moving: Math.min(1, Math.hypot(p.vx, p.vy) / 230),
       speed: Math.hypot(p.vx, p.vy),
+      vx: p.vx,
+      vy: p.vy,
       entity: p,
     });
     // name + score; crown for the leader, ring for me
