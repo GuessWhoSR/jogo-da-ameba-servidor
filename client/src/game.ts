@@ -1522,14 +1522,122 @@ export interface RunMods {
   dashMul: number;
   dodgeAdd: number;
   rewardMul: number;
+  familyMul: Record<string, number>;
 }
 export function freshMods(): RunMods {
   return {
     dmgMul: 1, hpMul: 1, hpAdd: 0, speedMul: 1, armorAdd: 0, critAdd: 0,
     regenAdd: 0, lifestealAdd: 0, magnetMul: 1, xpMul: 1, rangeMul: 1,
-    dashMul: 1, dodgeAdd: 0, rewardMul: 1,
+    dashMul: 1, dodgeAdd: 0, rewardMul: 1, familyMul: {},
   };
 }
+
+// ---- Absorver e virar: famílias de DNA por tipo de dano ----
+// Bicho morto solta DNA da família dele (cor própria). Encher a
+// barrinha de uma família abre a evolução com carta daquela família.
+// Até 4 poderes absorvidos por run (fora o poder/ativa do personagem
+// e o poder lendário de chefão); fusão de dois no máximo libera espaço.
+export type FamilyId = "perto" | "longe" | "explosao" | "elemental" | "continuo";
+export interface FamilyDef {
+  id: FamilyId;
+  name: string;
+  icon: string;
+  color: string;
+  desc: string;
+}
+export const FAMILIES: FamilyDef[] = [
+  { id: "perto", name: "Físico de perto", icon: "🐾", color: "#ff8a5c", desc: "Mordida, garra e bote dos caçadores. Dano alto, alcance curto." },
+  { id: "longe", name: "Físico de longe", icon: "🎯", color: "#38c8ff", desc: "Tiro e ferrão dos atiradores. Dano médio, alcance grande." },
+  { id: "explosao", name: "Explosão", icon: "💥", color: "#ffb84d", desc: "Área pesada e lenta dos pavios e bombardeiros." },
+  { id: "elemental", name: "Elemental", icon: "🔮", color: "#c792ff", desc: "Fogo, gelo, raio e ácido: dano com efeito." },
+  { id: "continuo", name: "Contínuo", icon: "☠️", color: "#7ee83c", desc: "Veneno, aura e enxame: derrete quem fica perto." },
+];
+export const FAMILY_BY_ID = new Map(FAMILIES.map((f) => [f.id, f]));
+export const MAX_ABSORBED_POWERS = 4;
+
+// Família de cada espécie: o DNA que ela solta e o tempero do poder.
+export const ENEMY_FAMILY: Record<string, FamilyId> = {
+  bacteria: "perto", virus: "perto", paramecio: "perto", sanguessuga: "continuo",
+  fantasma: "perto", nk: "longe", fujao: "longe", medusa: "longe",
+  artilheiro: "explosao", pavio: "explosao", esporo: "explosao", fungo: "explosao",
+  aguaviva: "elemental", salamandra: "elemental", serafim: "elemental",
+  bacteriofago: "elemental", espectro: "elemental", lampreia: "longe",
+  caracol: "perto", escaravelho: "perto", ourico: "perto", protetor: "perto",
+  hidra: "continuo", incubadora: "continuo", rotifero: "continuo", kraken: "continuo",
+  boss: "elemental",
+};
+// Espécies "tanque" (apetite do Brutus rende mais nelas).
+export const TANK_SPECIES = ["caracol", "escaravelho", "ourico", "protetor", "rotifero", "incubadora", "kraken"];
+
+// Família de cada poder absorvível (mutações antigas viraram poderes
+// absorvidos que orbitam o personagem; nada grudado no corpo).
+export const POWER_FAMILY: Record<string, FamilyId> = {
+  garra: "perto", braco: "perto", boca: "perto", chifre: "perto", lingua: "perto",
+  espinhos: "perto", carapaca: "perto", membrana: "perto", gigante: "perto",
+  patas: "perto", flagelo: "perto", asas: "longe", olho: "longe", acido: "longe",
+  bumerangue: "longe", bolha: "longe", laser: "longe", cauda: "longe",
+  mina: "explosao", chuva: "explosao", casca: "explosao", explosao: "explosao",
+  eletrico: "elemental", fogo: "elemental", gelo: "elemental", vento: "elemental",
+  nuvem: "elemental", zero: "elemental", vortice: "elemental", onda: "elemental",
+  veneno: "continuo", tentaculos: "continuo", divisao: "continuo", orbita: "continuo",
+  presas: "continuo", gosma: "continuo", enxame: "continuo", camaleao: "continuo",
+  nucleo: "elemental", foto: "continuo", flor: "continuo", espelho: "elemental",
+  adrenalina: "perto", sorte: "elemental", cura: "continuo", escudo: "perto",
+  salto: "longe", furia: "perto",
+};
+export function powerFamily(id: string): FamilyId {
+  return POWER_FAMILY[id] ?? "perto";
+}
+
+// Aura de resistência ALEATÓRIA (nunca fixa por espécie): elite, alguns
+// bichos e chefão podem vir com aura; ela corta 45% daquele tipo.
+// Dano contínuo fura qualquer aura — sempre existe resposta na build.
+export type AuraId = "fisico" | "elemental" | "explosao";
+export const AURAS: { id: AuraId; name: string; icon: string; color: string }[] = [
+  { id: "fisico", name: "Aura física", icon: "🛡️", color: "#ff8a5c" },
+  { id: "elemental", name: "Aura elemental", icon: "🔮", color: "#c792ff" },
+  { id: "explosao", name: "Aura explosiva", icon: "💥", color: "#ffb84d" },
+];
+export function auraResists(aura: string | null | undefined, family: FamilyId): boolean {
+  if (!aura) return false;
+  if (aura === "fisico") return family === "perto" || family === "longe";
+  if (aura === "elemental") return family === "elemental";
+  if (aura === "explosao") return family === "explosao";
+  return false;
+}
+
+// Fusão: dois poderes no nível máximo viram um poder novo com nome
+// próprio, +30% de dano nos dois e um espaço liberado.
+export interface FusionDef {
+  id: string;
+  a: string;
+  b: string;
+  name: string;
+  icon: string;
+  color: string;
+  desc: string;
+}
+export const FUSIONS: FusionDef[] = [
+  { id: "bomba-teleguiada", a: "mina", b: "acido", name: "Bomba Teleguiada", icon: "🎯", color: "#ffb84d", desc: "Pavio + NK: as bombas perseguem o alvo. Os dois poderes causam +30% e liberam um espaço." },
+  { id: "tempestade-viva", a: "chuva", b: "nuvem", name: "Tempestade Viva", icon: "⛈️", color: "#ffe14d", desc: "Meteoro e nuvem viram uma tempestade só: +30% nos dois e um espaço liberado." },
+  { id: "predador-absoluto", a: "garra", b: "braco", name: "Predador Absoluto", icon: "🦾", color: "#ff8a5c", desc: "Garra e braço fundidos num arsenal de perto: +30% nos dois e um espaço liberado." },
+  { id: "sol-negro", a: "fogo", b: "gelo", name: "Sol Negro", icon: "🌑", color: "#c792ff", desc: "Fogo e gelo no mesmo corpo: +30% nos dois e um espaço liberado." },
+  { id: "colonia-real", a: "divisao", b: "orbita", name: "Colônia Real", icon: "👑", color: "#2ee6a8", desc: "Mini-amebas e orbitais viram uma colônia: +30% nos dois e um espaço liberado." },
+  { id: "olho-do-caos", a: "laser", b: "olho", name: "Olho do Caos", icon: "👁️", color: "#ff4d6d", desc: "O laser enxerga o ponto fraco de tudo: +30% nos dois e um espaço liberado." },
+  { id: "pantano-vivo", a: "veneno", b: "gosma", name: "Pântano Vivo", icon: "🐸", color: "#7ee83c", desc: "Veneno e gosma derretem a placa: +30% nos dois e um espaço liberado." },
+  { id: "fortaleza-errante", a: "carapaca", b: "escudo", name: "Fortaleza Errante", icon: "🏰", color: "#d8b48a", desc: "Carapaça e bolha viram fortaleza: +30% nos dois e um espaço liberado." },
+  { id: "ferrao-real", a: "cauda", b: "veneno", name: "Ferrão Real", icon: "🦂", color: "#ff9a3c", desc: "Ferrão envenenado de rei: +30% nos dois e um espaço liberado." },
+  { id: "furia-primordial-fusao", a: "furia", b: "gigante", name: "Colosso Furioso", icon: "🔥", color: "#ff5c5c", desc: "Fúria em corpo de colosso: +30% nos dois e um espaço liberado." },
+];
+export const FUSION_BY_ID = new Map(FUSIONS.map((f) => [f.id, f]));
+
+// Poder lendário de cada chefão absorvido (fora dos 4 espaços).
+export const BOSS_POWERS: { powerId: string; name: string; desc: string }[] = [
+  { powerId: "chuva", name: "Rajada do Mafioso", desc: "Absorveu o Macrófago: chuva de meteoros lendária, fora dos 4 espaços." },
+  { powerId: "lingua", name: "Gancho do Pirata", desc: "Absorveu o Leviatã: gancho que puxa a presa, fora dos 4 espaços." },
+  { powerId: "divisao", name: "Enxame da Rainha", desc: "Absorveu a Matriarca: enxame de filhotinhas, fora dos 4 espaços." },
+  { powerId: "fogo", name: "Fúria do Rei do Caos", desc: "Absorveu o Devorador: aura de fogo do caos, fora dos 4 espaços." },
+];
 
 // Personagens jogáveis (as antigas cepas): cada um com nome, cara,
 // corpo e passiva própria — a run nasce diferente desde a horda 1.
@@ -1546,6 +1654,20 @@ export interface StrainDef {
   color: string;
   desc: string;
   startPower: string | null;
+  // Personagem (não classe): ataque básico, passivinha, ativa própria,
+  // apetite (família de DNA que rende mais), ponto fraco (família que
+  // digere mal) e fome (teto de DNA de família absorvido por horda).
+  basicName: string;
+  basicDesc: string;
+  passiveName: string;
+  passiveDesc: string;
+  activeId: string;
+  appetiteFamily: FamilyId | null;
+  appetiteMul: number;
+  weakFamily: FamilyId | null;
+  weakMul: number;
+  hunger: number;
+  debuffDesc: string;
   // Silhueta reserva desenhada por código em render.ts (antes do atlas
   // carregar): largura do corpo,
   // tamanho do braço, sobrancelha, presas, orelhas, espinhos, filhotes.
@@ -1562,14 +1684,14 @@ export interface StrainDef {
   };
 }
 export const STRAINS: StrainDef[] = [
-  { id: "classica", name: "Gronk", title: "O Equilibrado", personality: "O clássico da placa. Faz de tudo bem, sem frescura.", icon: "🫧", color: "#63e62e", desc: "Sem regra extra: o personagem de sempre, bom pra aprender a placa.", startPower: null, shape: { bulk: 1, arm: 1, brow: 1, fangs: 1, ears: false, spikes: false, minis: 0, shard: false, tuft: true } },
-  { id: "tanque", name: "Brutus", title: "O Tanque", personality: "Paredão de músculo. Segura a linha e nem pisca.", icon: "🧱", color: "#38c8ff", desc: "Nasce com Carapaça: +30% de vida, +2 de armadura extra e +5% de dano, mas nada 3% mais devagar.", startPower: "carapaca", shape: { bulk: 1.22, arm: 1.45, brow: 1.3, fangs: 0, ears: false, spikes: false, minis: 0, shard: false, tuft: false } },
-  { id: "predadora", name: "Vex", title: "O Predador", personality: "Magro, rápido e sem piedade. Sorri antes de morder.", icon: "🐾", color: "#ff5c3c", desc: "Nasce com Garra: +12% de dano e +6% de velocidade, mas -8% de vida.", startPower: "garra", shape: { bulk: 0.86, arm: 0.9, brow: 1.15, fangs: 2, ears: false, spikes: true, minis: 0, shard: false, tuft: false } },
-  { id: "enxame", name: "Murk", title: "O Enxame", personality: "Pequeno sozinho. Perigoso em grupo — e ele traz o grupo.", icon: "🐜", color: "#c792ff", desc: "Nasce com Divisão Celular: mini-amebas desde o começo e +20% de ímã de DNA, mas -8% de vida.", startPower: "divisao", shape: { bulk: 1.05, arm: 0.95, brow: 1, fangs: 1, ears: false, spikes: false, minis: 3, shard: false, tuft: true } },
-  { id: "vampira", name: "Noctis", title: "O Vampiro", personality: "Frio, preciso e sempre com fome. Se alimenta de quem encosta.", icon: "🩸", color: "#e8e4f4", desc: "Nasce com Presas: rouba vida ao bater e ao absorver, mas -6% de vida.", startPower: "presas", shape: { bulk: 0.98, arm: 1, brow: 0.9, fangs: 2, ears: true, spikes: false, minis: 0, shard: false, tuft: true } },
+  { id: "classica", name: "Gronk", title: "O Equilibrado", personality: "O clássico da placa. Faz de tudo bem, sem frescura.", icon: "🫧", color: "#63e62e", desc: "Sem regra extra: o personagem de sempre, bom pra aprender a placa.", startPower: null, basicName: "Mordida Clássica", basicDesc: "Absorve encostando, equilibrado em tudo.", passiveName: "Digestão Equilibrada", passiveDesc: "+10% de DNA de todas as famílias.", activeId: "onda", appetiteFamily: null, appetiteMul: 1.1, weakFamily: null, weakMul: 1, hunger: 120, debuffDesc: "Sem ponto fraco — e sem especialidade.", shape: { bulk: 1, arm: 1, brow: 1, fangs: 1, ears: false, spikes: false, minis: 0, shard: false, tuft: true } },
+  { id: "tanque", name: "Brutus", title: "O Tanque", personality: "Paredão de músculo. Segura a linha e nem pisca.", icon: "🧱", color: "#38c8ff", desc: "Nasce com Carapaça: +30% de vida, +2 de armadura extra e +5% de dano, mas nada 3% mais devagar.", startPower: "carapaca", basicName: "Cabeçada de Carapaça", basicDesc: "Encosta pesado: dano de perto +10%.", passiveName: "Paredão", passiveDesc: "DNA de bicho tanque rende +60%; carapaça alta.", activeId: "escudo", appetiteFamily: "perto", appetiteMul: 1.5, weakFamily: "longe", weakMul: 0.55, hunger: 95, debuffDesc: "Digere mal DNA de atirador e é lento.", shape: { bulk: 1.22, arm: 1.45, brow: 1.3, fangs: 0, ears: false, spikes: false, minis: 0, shard: false, tuft: false } },
+  { id: "predadora", name: "Vex", title: "O Predador", personality: "Magro, rápido e sem piedade. Sorri antes de morder.", icon: "🐾", color: "#ff5c3c", desc: "Nasce com Garra: +12% de dano e +6% de velocidade, mas -8% de vida.", startPower: "garra", basicName: "Mordida Predadora", basicDesc: "Dano de perto +18%, crítico afiado.", passiveName: "Instinto de Caça", passiveDesc: "DNA físico de perto rende +65%.", activeId: "furia", appetiteFamily: "perto", appetiteMul: 1.65, weakFamily: "elemental", weakMul: 0.5, hunger: 135, debuffDesc: "Digere mal DNA elemental (mágico): rende metade; vida baixa.", shape: { bulk: 0.86, arm: 0.9, brow: 1.15, fangs: 2, ears: false, spikes: true, minis: 0, shard: false, tuft: false } },
+  { id: "enxame", name: "Murk", title: "O Enxame", personality: "Pequeno sozinho. Perigoso em grupo — e ele traz o grupo.", icon: "🐜", color: "#c792ff", desc: "Nasce com Divisão Celular: mini-amebas desde o começo e +20% de ímã de DNA, mas -8% de vida.", startPower: "divisao", basicName: "Mordidinhas em Grupo", basicDesc: "Filhotinhos mordem junto e herdam parte dos atributos.", passiveName: "Colônia Faminta", passiveDesc: "DNA contínuo/enxame rende +60%; ímã maior.", activeId: "enxame", appetiteFamily: "continuo", appetiteMul: 1.6, weakFamily: "explosao", weakMul: 0.55, hunger: 140, debuffDesc: "Digere mal DNA explosivo; vida baixa.", shape: { bulk: 1.05, arm: 0.95, brow: 1, fangs: 1, ears: false, spikes: false, minis: 3, shard: false, tuft: true } },
+  { id: "vampira", name: "Noctis", title: "O Vampiro", personality: "Frio, preciso e sempre com fome. Se alimenta de quem encosta.", icon: "🩸", color: "#e8e4f4", desc: "Nasce com Presas: rouba vida ao bater e ao absorver, mas -6% de vida.", startPower: "presas", basicName: "Mordida Drenadora", basicDesc: "Dano contínuo +12% e rouba vida (com teto).", passiveName: "Sede Noturna", passiveDesc: "DNA de veneno/contínuo rende +55%.", activeId: "gosma", appetiteFamily: "continuo", appetiteMul: 1.55, weakFamily: "perto", weakMul: 0.6, hunger: 115, debuffDesc: "Digere mal DNA físico de perto; vida menor.", shape: { bulk: 0.98, arm: 1, brow: 0.9, fangs: 2, ears: true, spikes: false, minis: 0, shard: false, tuft: true } },
   // Personagem raro da lojinha de Fragmentos 🔮 (desbloqueio permanente;
   // quem já tinha a cepa mantém a Astra desbloqueada).
-  { id: "primordial", name: "Astra", title: "A Primordial", personality: "Nasceu antes da placa ter nome. Carrega um fragmento do começo.", icon: "🔮", color: "#c792ff", desc: "Personagem rara dos Fragmentos: nasce com Núcleo, +8% de dano, +8% de vida e +10% de essência no fim, mas nada 5% mais devagar.", startPower: "nucleo", shape: { bulk: 1, arm: 1.05, brow: 1, fangs: 1, ears: false, spikes: false, minis: 0, shard: true, tuft: false } },
+  { id: "primordial", name: "Astra", title: "A Primordial", personality: "Nasceu antes da placa ter nome. Carrega um fragmento do começo.", icon: "🔮", color: "#c792ff", desc: "Personagem rara dos Fragmentos: nasce com Núcleo, +8% de dano, +8% de vida e +10% de essência no fim, mas nada 5% mais devagar.", startPower: "nucleo", basicName: "Toque Primordial", basicDesc: "Dano elemental +18%.", passiveName: "Memória do Começo", passiveDesc: "DNA elemental rende +65% e +10% de essência.", activeId: "zero", appetiteFamily: "elemental", appetiteMul: 1.65, weakFamily: "perto", weakMul: 0.55, hunger: 110, debuffDesc: "Digere mal DNA físico de perto; nada mais devagar.", shape: { bulk: 1, arm: 1.05, brow: 1, fangs: 1, ears: false, spikes: false, minis: 0, shard: true, tuft: false } },
 ];
 // Nome novo da mesma lista: cepa virou personagem.
 export const CHARACTERS = STRAINS;
@@ -1758,6 +1880,16 @@ export interface Player {
   // Sinais do coop: último seq aplicado (dedupe) e cooldown anti-spam.
   signalSeq: number;
   signalCdT: number;
+  // Absorver e virar: barrinhas de DNA por família, fome da horda,
+  // fusões feitas, poderes de chefão e espécie mais absorvida.
+  familyDna: Record<string, number>;
+  familyChoices: Record<string, number>;
+  absorbedWave: number;
+  fusions: string[];
+  bossPowers: string[];
+  pendingFamily: string | null;
+  speciesAbsorbed: Record<string, number>;
+  huntSeq: number;
 }
 
 export type EnemyKind =
@@ -1939,6 +2071,7 @@ export interface Enemy {
   // visible affix (veloz, blindado, explosivo…) that changes the fight.
   elite: boolean;
   affix: string | null;
+  aura: string | null;
   // Boss phase counter (threshold summons / enrage), 0 for regulars.
   phase: number;
   slowT: number;
@@ -1954,7 +2087,7 @@ export interface Enemy {
   flashT: number;
 }
 
-export interface Gem { x: number; y: number; v: number; vx: number; vy: number }
+export interface Gem { x: number; y: number; v: number; vx: number; vy: number; fam?: string }
 // A healing droplet on the agar: walk over it hurt to recover a slice of
 // max HP. Full-HP players don't consume it, so it waits for when it matters.
 export interface HealDrop { x: number; y: number; vx: number; vy: number; life: number }
@@ -2030,6 +2163,12 @@ export interface GameState {
   // Eventos de Petri / escolhas de rumo esperando cada jogador (na
   // lojinha, sem travar o grupo: quem não quiser, pula).
   pendingEvents: PendingEvent[];
+  // Caça marcada da horda atual + opções da próxima, fome e banimento
+  // de espécie (lojinha). Compartilhado pelo grupo.
+  huntMark: string | null;
+  huntOptions: string[];
+  hungerSpecies: string | null;
+  bannedSpecies: string[];
   // Run curta = 10 hordas; normal = 20. Desafios opt-in e seed do dia.
   totalWaves: number;
   modifiers: string[];
@@ -2061,6 +2200,7 @@ export interface Input {
   // Sinal do coop (emote/ping) com seq crescente por jogador: o mesmo
   // input pode ser reenviado pelo transporte sem repetir o sinal.
   signal?: { kind: SignalKind; seq: number };
+  huntAction?: { seq: number; kind: string; mode: "marcar" | "fome" | "banir" };
 }
 
 // Velocidades pensadas contra os 218 do jogador sem mutação: fugir
@@ -2172,6 +2312,14 @@ function makePlayer(
     colonyT: 0,
     signalSeq: 0,
     signalCdT: 0,
+    familyDna: {},
+    familyChoices: {},
+    absorbedWave: 0,
+    fusions: [],
+    bossPowers: [],
+    pendingFamily: null,
+    speciesAbsorbed: {},
+    huntSeq: 0,
   };
 }
 
@@ -2236,6 +2384,10 @@ export function createGame(names: string[], opts: CreateOpts = {}): GameState {
     awaitingChoice: false,
     pending: [],
     pendingEvents: [],
+    huntMark: null,
+    huntOptions: [],
+    hungerSpecies: null,
+    bannedSpecies: [],
     totalWaves: opts.totalWaves === 10 ? 10 : TOTAL_WAVES,
     modifiers: (opts.modifiers ?? []).filter((id) => MODIFIER_BY_ID.has(id)),
     seed: opts.seed ?? null,
@@ -2293,7 +2445,18 @@ export function createGame(names: string[], opts: CreateOpts = {}): GameState {
     if (strain.startPower) {
       p.muts[strain.startPower] = (p.muts[strain.startPower] ?? 0) + 1;
     }
-    if (strain.id === "tanque") { p.mods.hpMul *= 1.3; p.mods.armorAdd += 2; p.mods.dmgMul *= 1.05; p.mods.speedMul *= 0.97; }
+    // Ativa própria do personagem (fora dos 4 espaços absorvidos).
+    p.actives[strain.activeId] = Math.max(1, p.actives[strain.activeId] ?? 0);
+    p.activeCds[strain.activeId] = 0;
+    // Temperos de dano por família (balanceado: +10~18% no forte,
+    // -10~18% no oposto; nada de multiplicador quebrado).
+    if (strain.id === "classica") { p.mods.xpMul *= 1.1; p.mods.dmgMul *= 1.05; }
+    if (strain.id === "tanque") { p.mods.familyMul.perto = 1.1; p.mods.familyMul.continuo = 0.9; }
+    if (strain.id === "predadora") { p.mods.familyMul.perto = 1.18; p.mods.familyMul.elemental = 0.82; p.mods.critAdd += 0.04; }
+    if (strain.id === "enxame") { p.mods.familyMul.continuo = 1.1; p.mods.familyMul.explosao = 0.9; }
+    if (strain.id === "vampira") { p.mods.familyMul.continuo = 1.12; p.mods.familyMul.perto = 0.9; }
+    if (strain.id === "primordial") { p.mods.familyMul.elemental = 1.18; p.mods.familyMul.perto = 0.85; }
+    if (strain.id === "tanque") { p.mods.hpMul *= 1.22; p.mods.armorAdd += 2; p.mods.dmgMul *= 1.05; p.mods.speedMul *= 0.97; }
     if (strain.id === "predadora") { p.mods.dmgMul *= 1.12; p.mods.speedMul *= 1.06; p.mods.hpMul *= 0.92; }
     if (strain.id === "enxame") { p.mods.magnetMul *= 1.2; p.mods.hpMul *= 0.92; }
     if (strain.id === "vampira") { p.mods.lifestealAdd += 0.004; p.mods.hpMul *= 0.94; }
@@ -2335,6 +2498,7 @@ export function createGame(names: string[], opts: CreateOpts = {}): GameState {
     statsFor(p);
     p.hp = p.maxHp;
   });
+  state.huntOptions = rollHuntOptions(state);
   state.map = opts.map ?? pickMap(state.difficulty);
   const mapDef = MAPS[state.map] ?? MAPS[0]!;
   state.events.push({ type: "map", text: `${mapDef.name} — ${mapDef.tagline}` });
@@ -2363,6 +2527,100 @@ export interface Stats {
 
 export function combinedBuild(p: Player): Record<string, number> {
   return { ...p.muts, ...p.actives };
+}
+
+// Quantos espaços de poder absorvido estão ocupados: poder/ativa do
+// personagem e poder de chefão não contam; par fundido conta 1.
+export function absorbedSlotsUsed(p: Player): number {
+  const ch = STRAINS[p.strain] ?? STRAINS[0]!;
+  const ids = new Set([...Object.keys(p.muts), ...Object.keys(p.actives)]);
+  ids.delete(ch.startPower ?? "");
+  ids.delete(ch.activeId);
+  for (const id of p.bossPowers) ids.delete(id);
+  let used = ids.size;
+  for (const fid of p.fusions) {
+    const f = FUSION_BY_ID.get(fid);
+    if (f && ids.has(f.a) && ids.has(f.b)) used -= 1;
+  }
+  return Math.max(0, used);
+}
+export function familyNeedFor(p: Player, family: string): number {
+  const done = p.familyChoices[family] ?? 0;
+  return Math.round(24 + done * 13 + p.level * 1.2);
+}
+export function appetiteMulFor(p: Player, kind: string): number {
+  const ch = STRAINS[p.strain] ?? STRAINS[0]!;
+  const fam = ENEMY_FAMILY[kind] ?? "perto";
+  let mul = 1;
+  if (ch.appetiteFamily === null) mul = ch.appetiteMul;
+  else if (ch.appetiteFamily === fam) mul = ch.appetiteMul;
+  else if (ch.weakFamily === fam) mul = ch.weakMul;
+  if (ch.id === "tanque" && TANK_SPECIES.includes(kind)) mul = Math.max(mul, 1.6);
+  return mul;
+}
+// Atributos estilo Brotato (número real, pro pause): derivados dos
+// mods/passivas/personagem que a simulação já usa.
+export function attributesFor(p: Player) {
+  const st = statsFor(p);
+  const fam = (f: FamilyId) => Math.round((p.mods.familyMul[f] ?? 1) * 100);
+  return [
+    { label: "Vida", value: `${Math.round(p.hp)}/${p.maxHp}` },
+    { label: "Velocidade", value: String(Math.round(st.speed)) },
+    { label: "Vel. de ataque", value: `${Math.round(100 / Math.max(0.4, st.dashCdMax / 2.3))}%` },
+    { label: "Dano de perto", value: `${fam("perto")}%` },
+    { label: "Dano de longe", value: `${fam("longe")}%` },
+    { label: "Dano elemental", value: `${fam("elemental")}%` },
+    { label: "Dano explosivo", value: `${fam("explosao")}%` },
+    { label: "Dano contínuo", value: `${fam("continuo")}%` },
+    { label: "Área/alcance", value: `${Math.round(st.rangeMul * 100)}%` },
+    { label: "Crítico", value: `${Math.round(st.crit * 100)}% ×${st.critMul.toFixed(1)}` },
+    { label: "Armadura", value: String(Math.round(st.armor)) },
+    { label: "Esquiva", value: `${Math.round(st.dodge * 100)}%` },
+    { label: "Regeneração", value: `${st.regen.toFixed(1)}/s` },
+    { label: "Ímã de DNA", value: String(Math.round(st.magnet)) },
+    { label: "Sorte (DNA)", value: `${Math.round(st.xpMul * 100)}%` },
+    { label: "Apetite/fome", value: `${Math.round(p.absorbedWave)}/${(STRAINS[p.strain] ?? STRAINS[0]!).hunger}` },
+  ];
+}
+export function rollHuntOptions(state: GameState): string[] {
+  const nextWave = state.wave + 1;
+  const pool = ENEMY_KINDS.filter(
+    (k) => k !== "boss" && state.difficulty >= ENEMY_MIN_DIFFICULTY[k] &&
+      ENEMY_UNLOCK_WAVE[k] <= nextWave + 1 && !state.bannedSpecies.includes(k),
+  );
+  const picks: string[] = [];
+  const copy = [...pool];
+  while (picks.length < 3 && copy.length > 0) {
+    const i = Math.floor(rand() * copy.length);
+    const [k] = copy.splice(i, 1);
+    if (k && !picks.some((x) => ENEMY_FAMILY[x] === ENEMY_FAMILY[k])) picks.push(k);
+    else if (k && picks.length >= 2) picks.push(k);
+  }
+  return picks;
+}
+export const HUNT_FOME_PRICE = 60;
+export const HUNT_BAN_PRICE = 40;
+export function applyHuntAction(state: GameState, playerIdx: number, kind: string, mode: "marcar" | "fome" | "banir"): boolean {
+  const p = state.players[playerIdx];
+  if (!p || state.over || kind === "boss" || !ENEMY_KINDS.includes(kind as EnemyKind)) return false;
+  if (mode === "marcar") {
+    state.huntMark = kind;
+    state.events.push({ type: "choice", player: p.idx, text: `🎯 Caça marcada: ${ENEMY_NAMES[kind as EnemyKind]} — aparece mais e o DNA rende o dobro!` });
+    return true;
+  }
+  if (mode === "fome") {
+    if (p.coinsRun < HUNT_FOME_PRICE) return false;
+    p.coinsRun -= HUNT_FOME_PRICE;
+    state.hungerSpecies = kind;
+    state.events.push({ type: "choice", player: p.idx, text: `🍽️ Fome de ${ENEMY_NAMES[kind as EnemyKind]}: vem em bando na próxima horda!` });
+    return true;
+  }
+  if (p.coinsRun < HUNT_BAN_PRICE || state.bannedSpecies.includes(kind)) return false;
+  p.coinsRun -= HUNT_BAN_PRICE;
+  state.bannedSpecies.push(kind);
+  if (state.huntMark === kind) state.huntMark = null;
+  state.events.push({ type: "choice", player: p.idx, text: `🚫 ${ENEMY_NAMES[kind as EnemyKind]} banido pelo resto da run.` });
+  return true;
 }
 
 // Cache de sinergias por jogador: statsFor é chamado a cada dano (DoT
@@ -2542,6 +2800,18 @@ function damageEnemy(
 ) {
   const stats = statsFor(owner);
   let dmg = raw * stats.dmgMul;
+  // Tipo de dano pela família do poder: tempero do personagem, fusão
+  // (+30%) e aura de resistência aleatória (-45% naquele tipo).
+  const family = opts.src ? powerFamily(opts.src) : "perto";
+  dmg *= owner.mods.familyMul[family] ?? 1;
+  // Arsenal concentrado: cada espaço absorvido ocupado rende +5%
+  // (4 espaços = +20%), compensando sair de ~10 poderes espalhados.
+  dmg *= 1 + absorbedSlotsUsed(owner) * 0.05;
+  if (opts.src && owner.fusions.some((fid) => {
+    const f = FUSION_BY_ID.get(fid);
+    return f && (f.a === opts.src || f.b === opts.src);
+  })) dmg *= 1.3;
+  if (auraResists(e.aura, family)) dmg *= 0.55;
   // Anti-travamento: horda longa demais, o jogador bate bem mais
   // forte (até +120%) pra placa sempre resolver — arrasto não é desafio.
   if (state.waveT > 90) dmg *= 1 + Math.min(1.2, (state.waveT - 90) * 0.006);
@@ -2656,6 +2926,32 @@ function killEnemy(state: GameState, e: Enemy, owner: Player) {
   if (huntPower && !filhote) {
     owner.hunt[huntPower] = Math.min(60, (owner.hunt[huntPower] ?? 0) + (e.elite ? 6 : 1));
   }
+  // DNA de família: enche a barrinha da família do bicho (apetite do
+  // personagem e caça marcada multiplicam; fome da horda limita).
+  // Barrinha cheia = evolução com carta daquela família.
+  if (!filhote && e.kind !== "boss") {
+    const fam = ENEMY_FAMILY[e.kind] ?? "perto";
+    owner.speciesAbsorbed[e.kind] = (owner.speciesAbsorbed[e.kind] ?? 0) + 1;
+    const hungerCap = (STRAINS[owner.strain] ?? STRAINS[0]!).hunger;
+    const room = Math.max(0, hungerCap - owner.absorbedWave);
+    const gain = Math.min(room,
+      (e.elite ? 6 : Math.max(1, e.xp * 0.55)) *
+      appetiteMulFor(owner, e.kind) *
+      (state.huntMark === e.kind ? 2 : 1));
+    if (gain > 0) {
+      owner.absorbedWave += gain;
+      owner.familyDna[fam] = (owner.familyDna[fam] ?? 0) + gain;
+      const need = familyNeedFor(owner, fam);
+      if ((owner.familyDna[fam] ?? 0) >= need) {
+        owner.familyDna[fam] = (owner.familyDna[fam] ?? 0) - need;
+        owner.familyChoices[fam] = (owner.familyChoices[fam] ?? 0) + 1;
+        owner.pendingFamily = fam;
+        owner.queuedChoices += 1;
+        floatText(state, owner.x, owner.y - 84, `${FAMILY_BY_ID.get(fam)?.icon ?? "🧬"} DNA ${FAMILY_BY_ID.get(fam)?.name.toUpperCase()} CHEIO!`, FAMILY_BY_ID.get(fam)?.color ?? "#ffc24d", true);
+        materializeChoices(state);
+      }
+    }
+  }
   const sorte = owner.muts["sorte"] ?? 0;
   const coinMul =
     (1 + sorte * 0.05) *
@@ -2728,6 +3024,7 @@ function killEnemy(state: GameState, e: Enemy, owner: Player) {
       x: e.x, y: e.y,
       v: e.kind === "boss" ? 4 : 1,
       vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+      fam: ENEMY_FAMILY[e.kind] ?? "perto",
     });
   }
   if (e.kind === "fungo") {
@@ -2788,6 +3085,22 @@ function killEnemy(state: GameState, e: Enemy, owner: Player) {
     state.events.push({ type: "bosskill", text: `${bossName} absorvido!` });
     floatText(state, e.x, e.y - 90, "CHEFÃO ABSORVIDO!", "#ffc24d", true);
     for (const p of state.players) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.07);
+    // Chefão absorvido: poder lendário dele pra todo mundo, fora dos
+    // 4 espaços. Já no máximo? Vira moeda e cura.
+    const bossPower = BOSS_POWERS[e.gen % BOSS_POWERS.length] ?? BOSS_POWERS[0]!;
+    for (const p of state.players) {
+      const def = MUTATION_BY_ID.get(bossPower.powerId);
+      const cur = p.muts[bossPower.powerId] ?? 0;
+      if (def && cur < def.max) {
+        p.muts[bossPower.powerId] = cur + 1;
+        if (!p.bossPowers.includes(bossPower.powerId)) p.bossPowers.push(bossPower.powerId);
+        state.events.push({ type: "unlock", player: p.idx, text: `👑 ${bossPower.name}! ${bossPower.desc}` });
+        floatText(state, p.x, p.y - 96, `👑 ${bossPower.name.toUpperCase()}!`, "#ffc24d", true);
+      } else {
+        p.coinsRun += 120;
+        p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.15);
+      }
+    }
   }
 }
 
@@ -2953,6 +3266,11 @@ function spawnEnemy(
     gen: bossGen,
     elite,
     affix,
+    aura: (() => {
+      const chance = kind === "boss" ? 0.45 : elite ? 0.6 : state.wave >= 6 ? 0.035 : 0;
+      if (rand() >= chance) return null;
+      return AURAS[Math.floor(rand() * AURAS.length)]?.id ?? null;
+    })(),
     phase: 0,
     slowT: 0,
     slowMul: 0.45,
@@ -3007,6 +3325,9 @@ function pickSpawnKind(state: GameState): EnemyKind {
     // horda 16 de serafins que se curavam em cadeia e a horda nunca
     // acabava (teste árduo 2026-12-26).
     w *= Math.min(3.2, mul);
+    if (state.bannedSpecies.includes(kind)) w = 0;
+    if (state.huntMark === kind) w *= 2.6;
+    if (state.hungerSpecies === kind) w *= 3;
     weights.push({ kind, w });
     total += w;
   }
@@ -3049,6 +3370,7 @@ function startWave(state: GameState, wave: number) {
   state.spawnT = 0.7;
   for (const p of state.players) {
     p.ready = false;
+    p.absorbedWave = 0;
     // Ninguém começa a horda caído (ex.: entrou no meio da lojinha ou
     // caiu bem no fim da horda anterior): levanta com 35% de vida.
     if (p.down && !state.over) {
@@ -3204,6 +3526,8 @@ function waveCleared(state: GameState) {
     return;
   }
 
+  state.huntMark = null;
+  state.hungerSpecies = null;
   openShop(state);
   state.events.push({
     type: "waveclear",
@@ -3271,6 +3595,7 @@ export function setReady(state: GameState, playerIdx: number, ready: boolean) {
 // 30, pesando a raridade) e a 1ª roleta grátis pra quem não curtiu.
 function openShop(state: GameState) {
   state.wavePhase = "shop";
+  state.huntOptions = rollHuntOptions(state);
   const semLoja = state.modifiers.includes("sem-loja");
   for (const p of state.players) {
     p.shopRerolls = 0;
@@ -3853,19 +4178,21 @@ function fireActive(state: GameState, p: Player, id: string) {
 // build picks four actives and levels those; the rest wait for another run.
 export const MAX_ACTIVES = 4;
 
-function rollOptions(p: Player, exclude: string[] = [], semLoja = false): string[] {
+function rollOptions(p: Player, exclude: string[] = [], semLoja = false, state?: GameState): string[] {
   const owned = combinedBuild(p);
   const ownedActiveCount = ACTIVES.filter((a) => (p.actives[a.id] ?? 0) > 0).length;
+  const slotsFull = absorbedSlotsUsed(p) >= MAX_ABSORBED_POWERS;
   const pool = [
     ...MUTATIONS.filter(
-      (m) => (p.muts[m.id] ?? 0) < m.max && p.unlocked.includes(m.id) && !p.banned.includes(m.id),
+      (m) => (p.muts[m.id] ?? 0) < m.max && p.unlocked.includes(m.id) && !p.banned.includes(m.id) &&
+        (!slotsFull || (p.muts[m.id] ?? 0) > 0),
     ),
     ...ACTIVES.filter(
       (a) =>
         (p.actives[a.id] ?? 0) < a.max &&
         p.unlocked.includes(a.id) &&
         !p.banned.includes(a.id) &&
-        ((p.actives[a.id] ?? 0) > 0 || ownedActiveCount < MAX_ACTIVES),
+        ((p.actives[a.id] ?? 0) > 0 || (ownedActiveCount < MAX_ACTIVES && !slotsFull)),
     ),
   ].filter((d) => !exclude.includes(d.id));
   const weightOf = (id: string): number => {
@@ -3973,6 +4300,22 @@ function rollOptions(p: Player, exclude: string[] = [], semLoja = false): string
     const pick = drawWeighted(epicPool);
     if (pick) options[options.length - 1] = pick;
   }
+  // Fusão pronta (dois poderes no máximo): carta especial na frente.
+  const fusionReady = FUSIONS.find((f) =>
+    !p.fusions.includes(f.id) && !exclude.includes(`fusao:${f.id}`) &&
+    (owned[f.a] ?? 0) >= (MUTATION_BY_ID.get(f.a)?.max ?? ACTIVE_BY_ID.get(f.a)?.max ?? 5) &&
+    (owned[f.b] ?? 0) >= (MUTATION_BY_ID.get(f.b)?.max ?? ACTIVE_BY_ID.get(f.b)?.max ?? 5));
+  if (fusionReady) options.unshift(`fusao:${fusionReady.id}`);
+  // Carta garantida da família cheia / da caça marcada.
+  const wantFamily = p.pendingFamily ??
+    (state?.huntMark ? ENEMY_FAMILY[state.huntMark] : null);
+  if (wantFamily && !options.some((id) => !id.startsWith("fusao:") && powerFamily(id) === wantFamily)) {
+    const famPool = pool.filter((d) => powerFamily(d.id) === wantFamily && !options.includes(d.id));
+    const pick = famPool[Math.floor(rand() * famPool.length)];
+    if (pick && options.length > 0) options[options.length - 1] = pick.id;
+  }
+  // Recusar por moeda sempre é uma saída (build fechada não trava).
+  if (!exclude.includes("recusar-moedas")) options.push("recusar-moedas");
   return options;
 }
 
@@ -3986,8 +4329,8 @@ export function rerollChoice(state: GameState, playerIdx: number): boolean {
   if (p.coinsRun < price) return false;
   p.coinsRun -= price;
   p.choiceRerollsUsed += 1;
-  const fresh = rollOptions(p, pending.options, state.modifiers.includes("sem-loja"));
-  pending.options = fresh.length > 0 ? fresh : rollOptions(p, [], state.modifiers.includes("sem-loja"));
+  const fresh = rollOptions(p, pending.options, state.modifiers.includes("sem-loja"), state);
+  pending.options = fresh.length > 0 ? fresh : rollOptions(p, [], state.modifiers.includes("sem-loja"), state);
   if (pending.options.some((id) => ["epico", "lendario", "mitico"].includes(powerRarity(id)))) {
     p.pity = 0;
   }
@@ -4009,7 +4352,7 @@ export function banPower(state: GameState, playerIdx: number, powerId: string): 
   p.bansUsed += 1;
   if (pending && inChoice) {
     const others = pending.options.filter((id) => id !== powerId);
-    const [fresh] = rollOptions(p, others, state.modifiers.includes("sem-loja"));
+    const [fresh] = rollOptions(p, others, state.modifiers.includes("sem-loja"), state);
     pending.options = fresh ? [...others, fresh] : others;
     if (pending.options.some((id) => ["epico", "lendario", "mitico"].includes(powerRarity(id)))) {
       p.pity = 0;
@@ -4037,6 +4380,28 @@ export function applyChoice(state: GameState, playerIdx: number, mutationId: str
   for (const id of pending.options) {
     if (id !== mutationId && (combinedBuild(p)[id] ?? 0) === 0) p.seenCd[id] = 2;
   }
+  if (mutationId === "recusar-moedas") {
+    const coins = 40 + state.wave * 4;
+    p.coinsRun += coins;
+    p.pendingFamily = null;
+    floatText(state, p.x, p.y - 70, `+${coins} 🪙`, "#ffc24d", true);
+    state.events.push({ type: "choice", player: playerIdx, text: `Recusou a evolução por ${coins} moedas.` });
+    materializeChoices(state);
+    return true;
+  }
+  if (mutationId.startsWith("fusao:")) {
+    const fusion = FUSION_BY_ID.get(mutationId.slice(6));
+    if (fusion && !p.fusions.includes(fusion.id)) {
+      p.fusions.push(fusion.id);
+      p.pendingFamily = null;
+      burst(state, p.x, p.y, fusion.color, 60, 260);
+      floatText(state, p.x, p.y - 96, `✨ FUSÃO: ${fusion.name.toUpperCase()}!`, fusion.color, true);
+      state.events.push({ type: "combo", player: playerIdx, text: `${fusion.name} — ${fusion.desc}`, powerId: `fusao:${fusion.id}` });
+    }
+    materializeChoices(state);
+    return true;
+  }
+  p.pendingFamily = null;
   const beforeHp = p.maxHp;
   const activeDef = ACTIVE_BY_ID.get(mutationId);
   const isNewActive = Boolean(activeDef) && (p.actives[mutationId] ?? 0) === 0;
@@ -4104,7 +4469,7 @@ export function materializeChoices(state: GameState) {
     // aparecem uma por vez.
     if (p.away || p.queuedChoices <= 0) continue;
     if (state.pending.some((c) => c.player === p.idx)) continue;
-    const options = rollOptions(p, [], state.modifiers.includes("sem-loja"));
+    const options = rollOptions(p, [], state.modifiers.includes("sem-loja"), state);
     if (options.length === 0) {
       p.queuedChoices = 0; // build no máximo: nada mais pra escolher
       continue;
@@ -4159,8 +4524,8 @@ function gainXp(state: GameState, p: Player, amount: number) {
     // steepens hard: a 20-wave run should end around level 24-28, not
     // with every power in the game maxed.
     const xpNext = Math.round(
-      4 + ref.level * 3.6 + Math.pow(ref.level, 1.6) +
-        Math.pow(Math.max(0, ref.level - 11), 2) * 3.6,
+      (4 + ref.level * 3.6 + Math.pow(ref.level, 1.6) +
+        Math.pow(Math.max(0, ref.level - 11), 2) * 3.6) * 1.15,
     );
     for (const q of state.players) {
       q.xpNext = xpNext;
@@ -4264,6 +4629,10 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
     // Sinal do coop (emote/ping): vale mesmo caído (pedir socorro com
     // ping é o uso mais importante), com dedupe por seq e anti-spam.
     p.signalCdT = Math.max(0, p.signalCdT - dt);
+    if (input.huntAction && input.huntAction.seq > p.huntSeq) {
+      p.huntSeq = input.huntAction.seq;
+      applyHuntAction(state, p.idx, input.huntAction.kind, input.huntAction.mode);
+    }
     if (
       input.signal &&
       input.signal.seq > p.signalSeq &&
@@ -6230,6 +6599,10 @@ export function serialize(state: GameState): string {
     totalWaves: state.totalWaves,
     modifiers: state.modifiers,
     pendingEvents: state.pendingEvents,
+    huntMark: state.huntMark,
+    huntOptions: state.huntOptions,
+    hungerSpecies: state.hungerSpecies,
+    bannedSpecies: state.bannedSpecies,
     boss: boss ? [r0(boss.hp), r0(boss.maxHp), boss.gen] : null,
     players: state.players.map((p) => [
       r0(p.x), r0(p.y), r0(p.hp), r0(p.maxHp), p.level, r1(p.xp), p.xpNext,
@@ -6262,13 +6635,19 @@ export function serialize(state: GameState): string {
         shopCoins: p.shopCoinsRun,
         bonusBans: p.bonusBans,
         bonusRerolls: p.bonusChoiceRerolls,
+        familyDna: p.familyDna,
+        familyChoices: p.familyChoices,
+        absorbedWave: Math.round(p.absorbedWave),
+        fusions: p.fusions,
+        bossPowers: p.bossPowers,
+        speciesAbsorbed: p.speciesAbsorbed,
       },
     ]),
     puddles: state.puddles.map((pud) => [r0(pud.x), r0(pud.y), r0(pud.r), r1(pud.life / pud.maxLife), pud.kind === "fogo" ? 1 : 0]),
     enemies: state.enemies
       .filter((e) => e.hp > 0)
-      .map((e) => [ENEMY_KINDS.indexOf(e.kind), r0(e.x), r0(e.y), r0(e.hp), r0(e.maxHp), r0(e.r), e.poisonT > 0 ? 1 : 0, e.flashT > 0 ? 1 : 0, e.telegraphT > 0 ? 1 : 0, e.shieldT > 0 ? 1 : 0, e.gen, e.burnT > 0 ? 1 : 0, e.stunT > 0.05 ? 1 : 0, e.elite ? 1 : 0, r0(e.vx), r0(e.vy), e.id ?? 0, e.affix ? ELITE_AFFIXES.findIndex((a) => a.id === e.affix) : -1]),
-    gems: state.gems.map((g) => [r0(g.x), r0(g.y), g.v]),
+      .map((e) => [ENEMY_KINDS.indexOf(e.kind), r0(e.x), r0(e.y), r0(e.hp), r0(e.maxHp), r0(e.r), e.poisonT > 0 ? 1 : 0, e.flashT > 0 ? 1 : 0, e.telegraphT > 0 ? 1 : 0, e.shieldT > 0 ? 1 : 0, e.gen, e.burnT > 0 ? 1 : 0, e.stunT > 0.05 ? 1 : 0, e.elite ? 1 : 0, r0(e.vx), r0(e.vy), e.id ?? 0, e.affix ? ELITE_AFFIXES.findIndex((a) => a.id === e.affix) : -1, e.aura ? AURAS.findIndex((a) => a.id === e.aura) : -1]),
+    gems: state.gems.map((g) => [r0(g.x), r0(g.y), g.v, g.fam ? FAMILIES.findIndex((f) => f.id === g.fam) : -1]),
     heals: state.heals.map((hd) => [r0(hd.x), r0(hd.y), r0(hd.life)]),
     projs: state.projs.map((pr) => [
       r0(pr.x), r0(pr.y),
@@ -6303,6 +6682,12 @@ interface PlayerExtra {
   shopCoins?: number;
   bonusBans?: number;
   bonusRerolls?: number;
+  familyDna?: Record<string, number>;
+  familyChoices?: Record<string, number>;
+  absorbedWave?: number;
+  fusions?: string[];
+  bossPowers?: string[];
+  speciesAbsorbed?: Record<string, number>;
 }
 
 export function deserialize(json: string, into: GameState): GameEvent[] {
@@ -6312,11 +6697,12 @@ export function deserialize(json: string, into: GameState): GameEvent[] {
     wave?: number; wavePhase?: GameState["wavePhase"];
     waveLeft?: number; waveBudget?: number; awaitingChoice?: boolean;
     totalWaves?: number; modifiers?: string[]; pendingEvents?: PendingEvent[];
+    huntMark?: string | null; huntOptions?: string[]; hungerSpecies?: string | null; bannedSpecies?: string[];
     boss: [number, number, number?] | null;
     players: [number, number, number, number, number, number, number, number, number, number, Record<string, number>, string, number, Record<string, number>, Record<string, number>, number, number, number, number, string | null, number?, Record<string, number>?, number?, (Record<string, number> | null)?, string[]?, number?, number?, number?, PlayerExtra?][];
     puddles: [number, number, number, number, number?][];
-    enemies: [number, number, number, number, number, number, number, number, number, number?, number?, number?, number?, number?, number?, number?, number?, number?][];
-    gems: [number, number, number][];
+    enemies: [number, number, number, number, number, number, number, number, number, number?, number?, number?, number?, number?, number?, number?, number?, number?, number?][];
+    gems: [number, number, number, number?][];
     heals: [number, number, number][];
     projs: [number, number, number, number?, number?][];
     mines?: [number, number][];
@@ -6348,6 +6734,10 @@ export function deserialize(json: string, into: GameState): GameEvent[] {
   into.totalWaves = data.totalWaves === 10 ? 10 : TOTAL_WAVES;
   into.modifiers = (data.modifiers ?? []).filter((id) => MODIFIER_BY_ID.has(id));
   into.pendingEvents = data.pendingEvents ?? [];
+  into.huntMark = data.huntMark ?? null;
+  into.huntOptions = data.huntOptions ?? [];
+  into.hungerSpecies = data.hungerSpecies ?? null;
+  into.bannedSpecies = data.bannedSpecies ?? [];
   into.bossActive = data.boss !== null;
   into.pending = data.pending ?? [];
   into.players = data.players.map((arr, i) => {
@@ -6388,6 +6778,12 @@ export function deserialize(json: string, into: GameState): GameEvent[] {
       p.shopCoinsRun = extra.shopCoins ?? p.shopCoinsRun;
       p.bonusBans = extra.bonusBans ?? p.bonusBans;
       p.bonusChoiceRerolls = extra.bonusRerolls ?? p.bonusChoiceRerolls;
+      p.familyDna = extra.familyDna ?? p.familyDna;
+      p.familyChoices = extra.familyChoices ?? p.familyChoices;
+      p.absorbedWave = extra.absorbedWave ?? p.absorbedWave;
+      p.fusions = extra.fusions ?? p.fusions;
+      p.bossPowers = extra.bossPowers ?? p.bossPowers;
+      p.speciesAbsorbed = extra.speciesAbsorbed ?? p.speciesAbsorbed;
     }
     return p;
   });
@@ -6402,6 +6798,7 @@ export function deserialize(json: string, into: GameState): GameEvent[] {
       shieldT: arr[9] ? 0.3 : 0, gen: arr[10] ?? 0,
       elite: arr[13] === 1,
       affix: arr[17] !== undefined && arr[17] >= 0 ? (ELITE_AFFIXES[arr[17]]?.id ?? null) : null,
+      aura: arr[18] !== undefined && arr[18] >= 0 ? (AURAS[arr[18]]?.id ?? null) : null,
       phase: 0,
       slowT: 0, slowMul: 0.45, stunT: arr[12] ? 0.4 : 0,
       shootT: 0, chargeT: 0, abilityT: 0, telegraphT: arr[8] ? 0.3 : 0, wob: arr[1] * 0.01, flashT: arr[7] ? 0.09 : 0,
@@ -6411,7 +6808,7 @@ export function deserialize(json: string, into: GameState): GameEvent[] {
     x: arr[0], y: arr[1], r: arr[2], life: arr[3], maxLife: 1, dps: 0,
     owner: arr[4] ? -1 : 0, kind: arr[4] ? "fogo" as const : "gosma" as const,
   }));
-  into.gems = data.gems.map((arr) => ({ x: arr[0], y: arr[1], v: arr[2], vx: 0, vy: 0 }));
+  into.gems = data.gems.map((arr) => ({ x: arr[0], y: arr[1], v: arr[2], vx: 0, vy: 0, fam: arr[3] !== undefined && arr[3] >= 0 ? FAMILIES[arr[3]]?.id : undefined }));
   into.heals = (data.heals ?? []).map((arr) => ({ x: arr[0], y: arr[1], vx: 0, vy: 0, life: arr[2] }));
   into.projs = data.projs.map((arr) => ({
     x: arr[0], y: arr[1], vx: arr[3] ?? 0, vy: arr[4] ?? 0, dmg: 0,

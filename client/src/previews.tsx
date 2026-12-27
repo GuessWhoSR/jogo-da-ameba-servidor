@@ -78,7 +78,7 @@ function fakeEnemy(kind: EnemyKind, gen = 0, elite = false, size = 104): Enemy {
     shieldT: 0,
     gen,
     elite,
-    affix: null,
+    affix: null, aura: null,
     phase: 0,
     slowT: 0,
     slowMul: 0.45,

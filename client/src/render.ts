@@ -2,8 +2,9 @@
 // drawn procedurally — membranes wobble, mutations show on the body.
 
 import {
-  ACCESSORY_BY_ID, ACTIVES, ARENA_R, ELITE_AFFIX_BY_ID, MAPS, MUTATIONS,
-  SIGNAL_BY_ID, SKINS, STRAINS, equippedIds, statsFor,
+  ACCESSORY_BY_ID, ACTIVES, ARENA_R, AURAS, ELITE_AFFIX_BY_ID, ENEMY_FAMILY,
+  FAMILY_BY_ID, HUNT_POWER, MAPS, MUTATIONS,
+  SIGNAL_BY_ID, SKINS, STRAINS, equippedIds, powerFamily, statsFor,
   type Enemy, type GameState, type Player,
 } from "./game";
 import {
@@ -2009,599 +2010,8 @@ function outlineStroke(ctx: CanvasRenderingContext2D, r: number) {
   ctx.lineJoin = "round";
 }
 
-// Mutações atrás do corpo do personagem (sprite): cauda, asas,
-// tentáculos, espinhos, braços de garra… tudo animado e com contorno.
-function drawMutationsBehind(
-  ctx: CanvasRenderingContext2D, r: number, t: number,
-  muts: Record<string, number>, flip: boolean, color: string,
-  fit: CharFit = CHAR_FIT[0]!,
-) {
-  const m = (id: string) => muts[id] ?? 0;
-  const dir = flip ? -1 : 1;
-  ctx.save();
-  // Corpo de cada personagem tem largura/altura próprias: a mutação
-  // escala junto em vez de flutuar no tamanho genérico de antes.
-  ctx.scale(dir * fit.sx, fit.sy);
-  if (m("flagelo") > 0) {
-    const len = r * (1.5 + m("flagelo") * 0.32);
-    for (const [wdt, col] of [[r * 0.3, "#0a1410"], [r * 0.2, color]] as const) {
-      ctx.strokeStyle = col;
-      ctx.lineWidth = wdt;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.72, r * 0.35);
-      for (let i = 1; i <= 10; i++) {
-        ctx.lineTo(-r * 0.72 - (len * i) / 10, r * 0.35 + Math.sin(t * 11 - i * 0.85) * (3 + i * 1.6));
-      }
-      ctx.stroke();
-    }
-  }
-  if (m("asas") > 0) {
-    const flap = Math.sin(t * 26) * 0.4;
-    for (const side of [-1, 1]) {
-      for (let i = 0; i < 2; i++) {
-        ctx.save();
-        ctx.translate(-r * 0.3, -r * 0.35 + side * r * 0.18);
-        ctx.rotate(side * (0.55 + i * 0.4) + flap * side + Math.PI);
-        const len = r * (1.65 + m("asas") * 0.13 - i * 0.32);
-        ctx.fillStyle = "rgba(190,235,255,0.45)";
-        ctx.strokeStyle = "rgba(230,250,255,0.9)";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.ellipse(len / 2, 0, len / 2, r * 0.26, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
-  }
-  if (m("tentaculos") > 0) {
-    const n = 4 + Math.min(4, m("tentaculos"));
-    for (let i = 0; i < n; i++) {
-      const baseY = -r * 0.5 + (i / Math.max(1, n - 1)) * r * 1.25;
-      const len = r * (1.1 + m("tentaculos") * 0.13);
-      for (const [wdt, col] of [[r * 0.3, "#0a1410"], [r * 0.2, m("eletrico") > 0 ? "#e8a8ff" : "#ff7ac2"]] as const) {
-        ctx.strokeStyle = col;
-        ctx.lineWidth = wdt;
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.moveTo(-r * 0.75, baseY);
-        for (let seg = 1; seg <= 5; seg++) {
-          const f = seg / 5;
-          ctx.lineTo(-r * 0.75 - len * f, baseY + Math.sin(t * 5.5 + i * 1.8 + seg * 0.9) * r * 0.22 * f + f * r * 0.25);
-        }
-        ctx.stroke();
-      }
-    }
-  }
-  if (m("cauda") > 0) {
-    const sway = Math.sin(t * 3.2) * 0.14;
-    const pts: { x: number; y: number }[] = [];
-    for (let i = 0; i <= 6; i++) {
-      const f = i / 6;
-      pts.push({
-        x: -r * 0.8 - Math.sin(f * 2.1 + sway) * r * 0.75,
-        y: r * 0.55 - f * r * (1.5 + m("cauda") * 0.12),
-      });
-    }
-    for (let i = 1; i < pts.length; i++) {
-      ctx.strokeStyle = i % 2 ? "#c96a1e" : "#e88a3c";
-      ctx.lineWidth = r * (0.36 - i * 0.038);
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(pts[i - 1]!.x, pts[i - 1]!.y);
-      ctx.lineTo(pts[i]!.x, pts[i]!.y);
-      ctx.stroke();
-    }
-    const tip = pts[pts.length - 1]!;
-    ctx.fillStyle = m("veneno") > 0 ? "#7ee83c" : "#3a2410";
-    outlineStroke(ctx, r);
-    ctx.beginPath();
-    ctx.moveTo(tip.x, tip.y);
-    ctx.lineTo(tip.x + r * 0.42, tip.y - r * 0.34);
-    ctx.lineTo(tip.x + r * 0.1, tip.y + r * 0.12);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-  if (m("espinhos") > 0) {
-    const n = 9 + m("espinhos") * 3;
-    const len = r * (0.36 + m("espinhos") * 0.09);
-    ctx.fillStyle = m("veneno") > 0 ? "#b8f28a" : "#eaf6ff";
-    outlineStroke(ctx, r);
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + Math.sin(t * 2 + i) * 0.05;
-      if (Math.sin(a) > 0.72) continue; // não fura o chão
-      const bx = Math.cos(a) * r * 0.94;
-      const by = Math.sin(a) * r * 1.02 - r * 0.1;
-      const px = -Math.sin(a) * r * 0.13;
-      const py = Math.cos(a) * r * 0.13;
-      ctx.beginPath();
-      ctx.moveTo(bx + px, by + py);
-      ctx.lineTo(Math.cos(a) * (r + len), Math.sin(a) * (r + len) - r * 0.1);
-      ctx.lineTo(bx - px, by - py);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
-  if (m("patas") > 0) {
-    ctx.lineCap = "round";
-    for (const side of [-1, 1]) {
-      for (let i = 0; i < 4; i++) {
-        const bx = side * r * 0.92;
-        const by = -r * 0.45 + i * r * 0.42;
-        const paddle = Math.sin(t * 13 + i * 1.6 + (side > 0 ? Math.PI : 0)) * r * 0.2;
-        ctx.strokeStyle = "#0a1410";
-        ctx.lineWidth = r * 0.24;
-        ctx.beginPath();
-        ctx.moveTo(bx, by);
-        ctx.quadraticCurveTo(bx + side * r * 0.4, by + paddle, bx + side * r * 0.58, by + paddle * 1.4 + r * 0.18);
-        ctx.stroke();
-        ctx.strokeStyle = color;
-        ctx.lineWidth = r * 0.16;
-        ctx.stroke();
-      }
-    }
-  }
-  if (m("garra") > 0 || m("braco") > 0) {
-    const lvl = Math.max(m("garra"), m("braco"));
-    for (const side of [-1, 1]) {
-      const swing = Math.sin(t * 5.2 + (side > 0 ? Math.PI : 0)) * r * 0.22;
-      const ex = side * r * (1.28 + lvl * 0.1);
-      const ey = r * 0.28 + swing;
-      for (const [wdt, col] of [[r * 0.52, "#0a1410"], [r * 0.4, color]] as const) {
-        ctx.strokeStyle = col;
-        ctx.lineWidth = wdt;
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.moveTo(side * r * 0.72, -r * 0.12);
-        ctx.quadraticCurveTo(side * r * 1.18, -r * 0.28, ex, ey);
-        ctx.stroke();
-      }
-      if (m("garra") > 0) {
-        ctx.fillStyle = "#fff3d6";
-        outlineStroke(ctx, r);
-        for (const off of [-0.5, 0, 0.5]) {
-          ctx.beginPath();
-          ctx.moveTo(ex, ey);
-          ctx.lineTo(ex + side * r * 0.52, ey + off * r * 0.62);
-          ctx.lineTo(ex + side * r * 0.14, ey + off * r * 0.3);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-        }
-      } else {
-        const fistR = r * (0.34 + lvl * 0.05);
-        ctx.fillStyle = color;
-        outlineStroke(ctx, r);
-        ctx.beginPath();
-        ctx.arc(ex, ey, fistR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-      if (lvl >= 5) drawLightning(ctx, ex, ey, r * 0.85, side * 0.5 + Math.sin(t * 7 + side) * 0.5, t, side * 3);
-    }
-  }
-  if (m("fogo") > 0) {
-    const lvl = m("fogo");
-    for (let i = 0; i < 5 + lvl * 2; i++) {
-      const a = (i / (5 + lvl * 2)) * Math.PI * 2 + Math.sin(t * 2.2 + i) * 0.12;
-      if (Math.sin(a) > 0.65) continue;
-      drawFlame(ctx, Math.cos(a) * r * 1.02, Math.sin(a) * r * 1.05, r * (0.22 + lvl * 0.04), t, i * 1.7);
-    }
-  }
-  if (m("gelo") > 0) {
-    const lvl = m("gelo");
-    const n = 3 + lvl;
-    for (let i = 0; i < n; i++) {
-      const bx = -r * 0.85 + (i / Math.max(1, n - 1)) * r * 0.7;
-      const len = r * (0.5 + lvl * 0.11) * (1 - Math.abs(i - (n - 1) / 2) * 0.14);
-      ctx.fillStyle = "rgba(200,242,255,0.92)";
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(bx - r * 0.14, -r * 0.55);
-      ctx.lineTo(bx - r * 0.2, -r * 0.55 - len);
-      ctx.lineTo(bx + r * 0.16, -r * 0.55);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
-  if (m("vento") > 0) {
-    const lvl = m("vento");
-    ctx.strokeStyle = "rgba(220,250,240,0.8)";
-    ctx.lineCap = "round";
-    for (let i = 0; i < 2 + Math.min(3, lvl); i++) {
-      const rr = r * (1.3 + i * 0.18);
-      const start = t * (2.6 + lvl * 0.35) + i * 2.1;
-      ctx.lineWidth = 3.6 - i * 0.6;
-      ctx.beginPath();
-      ctx.arc(0, -r * 0.1, rr, start, start + 1.5);
-      ctx.stroke();
-    }
-  }
-  if (m("casca") > 0) {
-    const lvl = m("casca");
-    for (let i = 0; i < 3 + Math.min(3, lvl); i++) {
-      const a = Math.PI * 0.72 + i * 0.34;
-      const px = Math.cos(a) * r * 0.95;
-      const py = Math.sin(a) * r * 1.0 - r * 0.15;
-      ctx.fillStyle = i % 2 ? "#e8c88a" : "#d8ae62";
-      ctx.strokeStyle = "rgba(120,85,35,0.9)";
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.ellipse(px, py, r * (0.36 + lvl * 0.03), r * 0.27, a, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
-  ctx.restore();
-}
-
-// Mutações na frente do corpo: órgãos, boca, chifre, olhos em haste…
-function drawMutationsFront(
-  ctx: CanvasRenderingContext2D, r: number, t: number,
-  muts: Record<string, number>, flip: boolean, color: string,
-  fit: CharFit = CHAR_FIT[0]!, spriteH = r * 2.58,
-) {
-  const m = (id: string) => muts[id] ?? 0;
-  const dir = flip ? -1 : 1;
-  // Alturas reais do rosto deste personagem (olho/boca/topo), em px
-  // relativos ao centro do sprite: boca da mutação na boca do boneco.
-  const yEye = (fit.eye - 0.5) * spriteH / fit.sy;
-  const yMouth = (fit.mouth - 0.5) * spriteH / fit.sy;
-  const yTop = (fit.top - 0.5) * spriteH / fit.sy;
-  ctx.save();
-  ctx.scale(dir * fit.sx, fit.sy);
-  if (m("carapaca") > 0) {
-    const lvl = m("carapaca");
-    for (const side of [-1, 1]) {
-      for (let i = 0; i < 2 + Math.min(3, lvl); i++) {
-        const px = side * r * (0.62 + i * 0.1);
-        const py = -r * 0.52 + i * r * 0.34;
-        ctx.fillStyle = i % 2 ? "#d8b48a" : "#c49a62";
-        outlineStroke(ctx, r);
-        ctx.beginPath();
-        ctx.ellipse(px, py, r * 0.34, r * 0.24, side * 0.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-    }
-  }
-  if (m("foto") > 0) {
-    for (let i = 0; i < 2 + m("foto") * 2; i++) {
-      const a = i * 2.4 + Math.sin(t * 2 + i) * 0.2;
-      const px = Math.cos(a) * r * 0.72;
-      const py = -r * 0.95 + Math.sin(a) * r * 0.22;
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate(a + Math.PI / 2);
-      ctx.fillStyle = "#3ce88a";
-      outlineStroke(ctx, r);
-      ctx.beginPath();
-      ctx.ellipse(0, -r * 0.2, r * 0.13, r * 0.26, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
-  if (m("veneno") > 0 || m("gosma") > 0) {
-    const lvl = Math.max(m("veneno"), m("gosma"));
-    for (let i = 0; i < 1 + lvl; i++) {
-      const px = -r * 0.55 + i * r * 0.34;
-      const py = r * 0.62 + Math.sin(t * 3.4 + i * 2) * r * 0.05;
-      const grad = ctx.createRadialGradient(px - 3, py - 4, 2, px, py, r * 0.3);
-      grad.addColorStop(0, "#eaffb3");
-      grad.addColorStop(1, "#5ca81e");
-      ctx.fillStyle = grad;
-      outlineStroke(ctx, r);
-      ctx.beginPath();
-      ctx.arc(px, py, r * (0.2 + lvl * 0.025), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
-  if (m("acido") > 0) {
-    const pulse = 1 + Math.sin(t * 4.2) * 0.12;
-    const grad = ctx.createRadialGradient(r * 0.42, r * 0.3, 2, r * 0.5, r * 0.42, r * 0.42);
-    grad.addColorStop(0, "rgba(234,255,179,0.95)");
-    grad.addColorStop(1, "rgba(140,220,40,0.55)");
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(r * 0.5, r * 0.42, r * (0.24 + m("acido") * 0.035) * pulse, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  if (m("nucleo") > 0) {
-    const pulse = 1 + Math.sin(t * 5) * 0.14;
-    ctx.strokeStyle = "rgba(255,138,216,0.85)";
-    ctx.lineWidth = 2.6;
-    for (let i = 0; i < 2; i++) {
-      ctx.beginPath();
-      ctx.ellipse(0, r * 0.18, r * (0.42 + i * 0.16) * pulse, r * (0.2 + i * 0.08) * pulse, t * (1.4 + i * 0.5), 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    const grad = ctx.createRadialGradient(-3, r * 0.1, 2, 0, r * 0.18, r * 0.3);
-    grad.addColorStop(0, "#ffd3f2");
-    grad.addColorStop(1, "#c94da0");
-    ctx.fillStyle = grad;
-    outlineStroke(ctx, r);
-    ctx.beginPath();
-    ctx.arc(0, r * 0.18, r * 0.24 * pulse, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
-  if (m("boca") > 0) {
-    const open = 0.4 + Math.abs(Math.sin(t * 4.6)) * (0.34 + m("boca") * 0.07);
-    ctx.fillStyle = "#5c0f1e";
-    outlineStroke(ctx, r);
-    ctx.beginPath();
-    ctx.ellipse(r * 0.1, yMouth, r * (0.44 + m("boca") * 0.045), r * 0.44 * open + r * 0.1, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#ffffff";
-    const teeth = 3 + m("boca");
-    for (let i = 0; i < teeth; i++) {
-      const fx = r * 0.1 - r * 0.36 + (i / Math.max(1, teeth - 1)) * r * 0.72;
-      ctx.beginPath();
-      ctx.moveTo(fx - r * 0.07, yMouth - r * 0.34 * open);
-      ctx.lineTo(fx, yMouth - r * 0.06);
-      ctx.lineTo(fx + r * 0.07, yMouth - r * 0.34 * open);
-      ctx.closePath();
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(fx - r * 0.07, yMouth + r * 0.36 * open);
-      ctx.lineTo(fx, yMouth + r * 0.1);
-      ctx.lineTo(fx + r * 0.07, yMouth + r * 0.36 * open);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-  if (m("chifre") > 0) {
-    const lvl = m("chifre");
-    ctx.fillStyle = "#f7ecd2";
-    outlineStroke(ctx, r);
-    ctx.beginPath();
-    ctx.moveTo(-r * 0.16, yTop + r * 0.1);
-    ctx.quadraticCurveTo(r * 0.12, yTop - r * (0.42 + lvl * 0.1), r * 0.52, yTop - r * (0.5 + lvl * 0.1));
-    ctx.quadraticCurveTo(r * 0.2, yTop - r * 0.18, r * 0.24, yTop + r * 0.12);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    if (lvl >= 5) drawFlame(ctx, r * 0.52, yTop - r * 0.56, r * 0.3, t, 3);
-  }
-  if (m("presas") > 0 && m("boca") === 0) {
-    ctx.fillStyle = "#ffffff";
-    outlineStroke(ctx, r);
-    for (const side of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(side * r * 0.3 - r * 0.09, yMouth - r * 0.04);
-      ctx.lineTo(side * r * 0.3, yMouth + r * (0.3 + m("presas") * 0.06));
-      ctx.lineTo(side * r * 0.3 + r * 0.09, yMouth - r * 0.04);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
-  if (m("cura") > 0) {
-    for (let i = 0; i < 3; i++) {
-      const a = t * 1.8 + (i / 3) * Math.PI * 2;
-      const px = Math.cos(a) * r * 1.05;
-      const py = -r * 0.4 + Math.sin(a) * r * 0.5;
-      ctx.fillStyle = "#3ce88a";
-      const cs = r * 0.13;
-      ctx.fillRect(px - cs * 0.36, py - cs, cs * 0.72, cs * 2);
-      ctx.fillRect(px - cs, py - cs * 0.36, cs * 2, cs * 0.72);
-    }
-  }
-  if (m("onda") > 0) {
-    ctx.strokeStyle = "rgba(140,220,255,0.8)";
-    ctx.lineWidth = 3;
-    for (let i = 0; i < 3; i++) {
-      const rr = r * (0.55 + ((t * 1.6 + i / 3) % 1) * 0.85);
-      ctx.globalAlpha = 1 - ((t * 1.6 + i / 3) % 1);
-      ctx.beginPath();
-      ctx.arc(r * 0.3, yMouth, rr, -0.9, 0.9);
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-  }
-  if (m("flor") > 0) {
-    const lvl = m("flor");
-    const open = 0.65 + Math.sin(t * 2.6) * 0.2 + lvl * 0.05;
-    ctx.save();
-    ctx.translate(-r * 0.42, yTop - r * 0.04);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + t * 0.4;
-      ctx.fillStyle = i % 2 ? "#ff8ad8" : "#ffb3d9";
-      outlineStroke(ctx, r);
-      ctx.beginPath();
-      ctx.ellipse(Math.cos(a) * r * 0.24 * open, Math.sin(a) * r * 0.24 * open, r * 0.2, r * 0.13, a, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.fillStyle = "#ffe14d";
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.16, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  }
-  if (m("laser") > 0) {
-    const px = r * 0.55;
-    const py = yEye - r * 0.42;
-    ctx.fillStyle = "#ff2d55";
-    outlineStroke(ctx, r);
-    ctx.beginPath();
-    ctx.moveTo(px, py - r * 0.3);
-    ctx.lineTo(px + r * 0.24, py);
-    ctx.lineTo(px, py + r * 0.3);
-    ctx.lineTo(px - r * 0.24, py);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    if (Math.sin(t * 3.1) > 0.55) {
-      ctx.strokeStyle = "rgba(255,45,85,0.85)";
-      ctx.lineWidth = 3.4;
-      ctx.beginPath();
-      ctx.moveTo(px + r * 0.2, py);
-      ctx.lineTo(px + r * 1.7, py + Math.sin(t * 9) * r * 0.1);
-      ctx.stroke();
-    }
-  }
-  if (m("espelho") > 0) {
-    const sweep = ((t * 0.55) % 1.6) - 0.3;
-    ctx.save();
-    ctx.beginPath();
-    ctx.ellipse(0, -r * 0.1, r * 0.98, r * 1.12, 0, 0, Math.PI * 2);
-    ctx.clip();
-    ctx.fillStyle = "rgba(255,255,255,0.34)";
-    ctx.translate((sweep - 0.5) * r * 2.4, 0);
-    ctx.rotate(0.5);
-    ctx.fillRect(-r * 0.22, -r * 1.6, r * 0.44, r * 3.2);
-    ctx.restore();
-  }
-  if (m("sorte") > 0) {
-    for (let i = 0; i < 3 + m("sorte"); i++) {
-      const a = t * 1.5 + (i / (3 + m("sorte"))) * Math.PI * 2;
-      sparkle(ctx, Math.cos(a) * r * 1.3, -r * 0.2 + Math.sin(a) * r * 0.95, 6 + Math.sin(t * 6 + i) * 2, "#ffe14d");
-    }
-  }
-  if (m("adrenalina") > 0) {
-    ctx.strokeStyle = `rgba(255,60,80,${0.55 + Math.sin(t * 7) * 0.3})`;
-    ctx.lineWidth = 2.6;
-    ctx.lineCap = "round";
-    for (const side of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(side * r * 0.2, r * 0.55);
-      ctx.quadraticCurveTo(side * r * 0.55, r * 0.1, side * r * 0.42, -r * 0.45);
-      ctx.quadraticCurveTo(side * r * 0.7, -r * 0.2, side * r * 0.78, -r * 0.6);
-      ctx.stroke();
-    }
-  }
-  if (m("bolha") > 0) {
-    for (let i = 0; i < 3 + m("bolha"); i++) {
-      const f = ((t * 0.4 + i / (3 + m("bolha"))) % 1 + 1) % 1;
-      const px = Math.sin(i * 2.7 + t) * r * 0.95;
-      const py = r * 0.7 - f * r * 2.1;
-      ctx.strokeStyle = "rgba(190,240,255,0.9)";
-      ctx.fillStyle = "rgba(190,240,255,0.22)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(px, py, r * (0.12 + f * 0.1), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
-  if (m("mina") > 0) {
-    const pulse = 1 + Math.sin(t * 6) * 0.1;
-    ctx.save();
-    ctx.translate(-r * 0.85, r * 0.72);
-    ctx.scale(pulse, pulse);
-    ctx.fillStyle = "#ffe3f0";
-    outlineStroke(ctx, r);
-    ctx.beginPath();
-    ctx.ellipse(0, 0, r * 0.3, r * 0.38, 0.3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#ff2d55";
-    ctx.beginPath();
-    ctx.arc(-r * 0.08, -r * 0.1, r * 0.07, 0, Math.PI * 2);
-    ctx.arc(r * 0.1, r * 0.08, r * 0.07, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-  if (m("bumerangue") > 0) {
-    ctx.save();
-    ctx.translate(-r * 0.6, -r * 0.85);
-    ctx.rotate(Math.sin(t * 3.4) * 0.5 - 0.6);
-    ctx.fillStyle = "#e8f4ff";
-    outlineStroke(ctx, r);
-    ctx.beginPath();
-    ctx.moveTo(0, -r * 0.55);
-    ctx.quadraticCurveTo(r * 0.5, 0, 0, r * 0.55);
-    ctx.quadraticCurveTo(r * 0.18, 0, 0, -r * 0.55);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  }
-  if (m("lingua") > 0) {
-    const flick = Math.max(0, Math.sin(t * 1.7)) ** 6;
-    if (flick > 0.05) {
-      const len = r * (0.7 + flick * (1.5 + m("lingua") * 0.22));
-      ctx.strokeStyle = "#ff5c8a";
-      ctx.lineWidth = r * 0.16;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(r * 0.3, yMouth);
-      ctx.quadraticCurveTo(r * 0.3 + len * 0.6, yMouth - r * 0.26, r * 0.3 + len, yMouth - r * 0.08);
-      ctx.stroke();
-      ctx.fillStyle = "#ff8ab8";
-      ctx.beginPath();
-      ctx.arc(r * 0.3 + len, yMouth - r * 0.08, r * 0.15, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  if (m("eletrico") > 0) {
-    const n = 6 + m("eletrico") * 2;
-    for (let i = 0; i < n; i++) {
-      if (Math.sin(t * 17 + i * 2.9) < 0.25) continue;
-      const a = (i / n) * Math.PI * 2;
-      drawLightning(ctx, Math.cos(a) * r * 0.95, Math.sin(a) * r * 1.05 - r * 0.1, r * 0.5, a, t, i * 1.7);
-    }
-  }
-  if (m("olho") > 0) {
-    const eyes = m("olho") >= 5 ? 5 : m("olho") >= 4 ? 4 : Math.min(3, m("olho"));
-    for (let i = 0; i < eyes; i++) {
-      const a = -Math.PI / 2 + (i - (eyes - 1) / 2) * 0.52;
-      const ex = Math.cos(a) * r * 1.02;
-      const ey = yTop + r * 0.28 + Math.sin(a) * r * 0.8;
-      ctx.strokeStyle = color;
-      ctx.lineWidth = r * 0.13;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * r * 0.5, yTop + r * 0.3 + Math.sin(a) * r * 0.36);
-      ctx.quadraticCurveTo(ex * 0.8, ey + r * 0.2, ex, ey);
-      ctx.stroke();
-      ctx.fillStyle = "#ffffff";
-      outlineStroke(ctx, r);
-      ctx.beginPath();
-      ctx.arc(ex, ey, r * 0.21, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "#12262e";
-      ctx.beginPath();
-      ctx.arc(ex + Math.cos(t * 1.3 + i) * r * 0.07, ey + Math.sin(t * 1.7 + i) * r * 0.05, r * 0.09, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  if (m("camaleao") > 0) {
-    const hue = (t * 60) % 360;
-    for (let i = 0; i < 6; i++) {
-      const a = i * 1.9 + Math.sin(t * 1.4 + i);
-      ctx.fillStyle = `hsla(${(hue + i * 55) % 360} 85% 62% / 0.5)`;
-      ctx.beginPath();
-      ctx.arc(Math.cos(a) * r * 0.62, -r * 0.1 + Math.sin(a) * r * 0.72, r * 0.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  if (m("membrana") > 0) {
-    ctx.strokeStyle = `rgba(200,245,255,${0.5 + Math.sin(t * 4) * 0.2})`;
-    ctx.lineWidth = 3;
-    ctx.setLineDash([9, 7]);
-    ctx.beginPath();
-    ctx.ellipse(0, -r * 0.1, r * 1.18, r * 1.3, 0, t * 0.8, t * 0.8 + Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-  ctx.restore();
-  void color;
-}
-
 // Personagem com sprite de verdade + acessórios nos três encaixes +
-// mutações por cima. Andar de verdade: ciclo passo-a/base/passo-b com
+// poderes absorvidos orbitando. Andar de verdade: ciclo passo-a/base/passo-b com
 // gingado, balanço e poeira nos pés; parado respira; pose de ataque
 // ao usar poder, pose de dano ao apanhar. Acessório e mutação seguem
 // o mesmo balanço/inclinação do corpo, ancorados nas medidas de cada
@@ -2618,8 +2028,10 @@ function drawAmebaSprite(
   const ch = STRAINS[charIdx] ?? STRAINS[0]!;
   const marching = Boolean(opts.portrait && opts.marching);
   const moving = marching ? 0.55 : opts.portrait ? 0 : Math.min(1, opts.moving ?? 0.55);
-  const flip = !opts.portrait && Math.cos(facing) < -0.08;
-  const dirSign = flip ? -1 : 1;
+  // Sprites nascem virados pra esquerda: espelha quando anda pra
+  // direita (era o contrário — boneco invertido, relato do Julio).
+  const flip = !opts.portrait && Math.cos(facing) > 0.08;
+  const dirSign = flip ? 1 : -1;
   // Fase do passo: avança com a velocidade, então pé e deslocamento
   // combinam (sem deslizar congelado). Parado, o ciclo congela e só
   // a respiração mexe.
@@ -2741,7 +2153,6 @@ function drawAmebaSprite(
     }
   }
 
-  drawMutationsBehind(ctx, r, t, muts, flip, ch.color, fit);
 
   const ok = drawSprite(ctx, key, 0, 0, drawH, {
     flip,
@@ -2756,10 +2167,6 @@ function drawAmebaSprite(
     return false;
   }
 
-  ctx.save();
-  ctx.translate(headCx, 0);
-  drawMutationsFront(ctx, r, t, muts, flip, ch.color, fit, height);
-  ctx.restore();
 
   // Rosto e cabeça por cima, encaixados nas medidas do personagem.
   const rosto = bySlot("rosto");
@@ -2782,6 +2189,36 @@ function drawAmebaSprite(
     sparkle(ctx, x - r * 0.8, cy - r * 0.9, 6, "#dff6ff");
   }
 
+  // Poderes absorvidos orbitando o personagem (nada grudado no corpo):
+  // ícone desenhado do poder, maior a cada nível, brilho no máximo.
+  if (!opts.down) {
+    const absorbed = Object.entries(muts).filter(([id, lvl]) =>
+      lvl > 0 && !["divisao", "orbita", "nuvem", "chuva", "escudo"].includes(id));
+    absorbed.forEach(([id, lvl], i) => {
+      const a = t * 1.35 + (i / Math.max(1, absorbed.length)) * Math.PI * 2;
+      const ox = x + Math.cos(a) * r * 1.95;
+      const oy = y + Math.sin(a) * r * 1.28 + Math.sin(t * 4 + i * 1.7) * r * 0.07;
+      const fam = FAMILY_BY_ID.get(powerFamily(id));
+      const size = r * (0.52 + lvl * 0.09);
+      if (lvl >= 5) {
+        ctx.strokeStyle = fam?.color ?? "#ffc24d";
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(ox, oy, size * 0.72 + Math.sin(t * 6 + i) * 2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "rgba(4,12,16,0.55)";
+      ctx.beginPath();
+      ctx.arc(ox, oy, size * 0.62, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = fam?.color ?? "rgba(255,255,255,0.5)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      drawSprite(ctx, powerSpriteKey(id), ox, oy, size, {
+        rotation: Math.sin(t * 3 + i * 2) * 0.14,
+      });
+    });
+  }
   // Clones da Fissão, orbitais, nuvem e chuva em volta do personagem.
   if ((muts["divisao"] ?? 0) > 0 && !opts.down) {
     const clones = Math.min(5, muts["divisao"] ?? 0);
@@ -2948,8 +2385,8 @@ function drawEnemySprite(
   const loco = boss ? "marcha" : (ENEMY_LOCO[e.kind] ?? "marcha");
   const speed = Math.hypot(e.vx, e.vy);
   const speedF = Math.min(1, speed / 140);
-  const flip = Math.cos(targetAngle) < -0.05;
-  const dirSign = flip ? -1 : 1;
+  const flip = Math.cos(targetAngle) > 0.05;
+  const dirSign = flip ? 1 : -1;
   const attack = enemyAttack(e, t);
   const attacking = attack.p < 1;
   const shooter = SHOOTERS.has(e.kind) || (boss && nome === "mafioso") || e.affix === "atirador";
@@ -3260,7 +2697,7 @@ function updateDeathGhosts(state: GameState, wallT: number) {
     if (!key) continue;
     prevEnemies.set(e, {
       key, x: e.x, y: e.y, r: e.r, hp: e.hp, maxHp: e.maxHp,
-      flip: e.vx < -4, boss: e.kind === "boss", elite: e.elite,
+      flip: e.vx > 4, boss: e.kind === "boss", elite: e.elite,
     });
   }
   for (let i = deathGhosts.length - 1; i >= 0; i--) {
@@ -6667,6 +6104,44 @@ export function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, t: number, ta
 // escudo do protetor, congelado e chamas de queimadura.
 // (ctx já transladado pra posição do bicho.)
 function drawEnemyOverlays(ctx: CanvasRenderingContext2D, e: Enemy, t: number) {
+  // Aura de resistência aleatória: anel duplo brilhando na cor dela.
+  if (e.aura) {
+    const aura = AURAS.find((a) => a.id === e.aura);
+    if (aura) {
+      ctx.strokeStyle = aura.color;
+      ctx.globalAlpha = 0.65 + Math.sin(t * 7 + e.wob) * 0.3;
+      ctx.lineWidth = 3.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, e.r * 1.42, t * 2.4, t * 2.4 + Math.PI * 1.55);
+      ctx.stroke();
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, e.r * 1.58, -t * 1.8, -t * 1.8 + Math.PI * 1.2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.font = `${Math.max(13, e.r * 0.62)}px sans-serif`;
+      ctx.textAlign = "center";
+      ctx.fillText(aura.icon, e.r * 1.05, -e.r * 1.25);
+    }
+  }
+  // Arma/poder da espécie visível: o mesmo desenho que o jogador
+  // ganha ao absorver, com anel na cor da família do DNA dela.
+  if (e.kind !== "boss") {
+    const weaponId = HUNT_POWER[e.kind];
+    const fam = FAMILY_BY_ID.get(ENEMY_FAMILY[e.kind] ?? "perto");
+    if (weaponId && fam) {
+      const wx = -e.r * 1.12;
+      const wy = -e.r * 0.92 + Math.sin(t * 4 + e.wob) * 2;
+      ctx.fillStyle = "rgba(4,12,16,0.55)";
+      ctx.beginPath();
+      ctx.arc(wx, wy, e.r * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = fam.color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      drawSprite(ctx, powerSpriteKey(weaponId), wx, wy, e.r * 0.78, {});
+    }
+  }
   // Elite: golden ring + crown, worth a fortune in coins and DNA.
   if (e.elite) {
     ctx.strokeStyle = `rgba(255,194,77,${0.75 + Math.sin(t * 6) * 0.25})`;
@@ -7240,6 +6715,18 @@ export function drawScene(
     ctx.beginPath();
     ctx.ellipse(g.x, g.y + size * 0.42, size * 0.34, size * 0.12, 0, 0, Math.PI * 2);
     ctx.fill();
+    if (g.fam) {
+      const fam = FAMILY_BY_ID.get(g.fam as never);
+      if (fam) {
+        ctx.strokeStyle = fam.color;
+        ctx.globalAlpha = 0.85;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(g.x, g.y + bobY, size * 0.52, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+    }
     if (!drawSprite(ctx, DNA_KEY, g.x, g.y + bobY, size, {
       rotation: Math.sin(wallT * 2.6 + g.x * 0.05) * 0.22,
     })) {
@@ -7477,7 +6964,7 @@ export function drawScene(
     ctx.stroke();
     const bobA = Math.abs(Math.sin(wallT * 11 + ally.wob * 4)) * 4;
     if (!drawSprite(ctx, MINI_AMEBA_KEY, ally.x, ally.y - 6 - bobA, 44, {
-      flip: ally.vx < -4,
+      flip: ally.vx > 4,
       scaleY: 1 + Math.sin(wallT * 11 + ally.wob * 4) * 0.07,
       rotation: Math.sin(wallT * 7 + ally.wob) * 0.06,
     })) {

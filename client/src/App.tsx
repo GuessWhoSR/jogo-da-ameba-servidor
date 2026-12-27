@@ -35,6 +35,21 @@ import {
   STRAINS,
   SIGNAL_DEFS,
   SYNERGIES,
+  FAMILIES,
+  FAMILY_BY_ID,
+  FUSION_BY_ID,
+  ENEMY_FAMILY,
+  ENEMY_NAMES,
+  HUNT_POWER,
+  HUNT_FOME_PRICE,
+  HUNT_BAN_PRICE,
+  MAX_ABSORBED_POWERS,
+  absorbedSlotsUsed,
+  applyHuntAction,
+  attributesFor,
+  familyNeedFor,
+  powerFamily,
+  TALENT_BY_ID,
   TOTAL_WAVES,
   FREE_CHOICE_REROLLS, MAX_BANS, PITY_LIMIT, SHOP_PITY_LIMIT,
   banPower, choiceRerollPrice, chooseEvent, deserialize as deserializeGame,
@@ -81,7 +96,7 @@ import {
   type RelayHandlers,
   type RelayRoomInfo,
 } from "./relay";
-import { AmebaPreview } from "./previews";
+import { AmebaPreview, EnemyPreview } from "./previews";
 import { PowerIcon, PowerSprite, SpriteImg } from "./sprite-dom";
 import "./fonts";
 import menuBgTall from "./assets/menu-bg-tall.webp";
@@ -577,6 +592,9 @@ interface GuestWireInput {
   eventSeq?: number;
   signalId?: string;
   signalSeq?: number;
+  huntKind?: string;
+  huntMode?: string;
+  huntSeq?: number;
 }
 
 // Session identity only: nothing is stored in the browser, so the public
@@ -749,6 +767,36 @@ interface Hud {
   pity: number;
   shopPity: number;
   dmgByPower: Record<string, number>;
+  familyDna: Record<string, number>;
+  familyChoices: Record<string, number>;
+  absorbedWave: number;
+  fusions: string[];
+  huntMark: string | null;
+  huntOptions: string[];
+  hungerSpecies: string | null;
+  bannedSpecies: string[];
+  attributes: { label: string; value: string }[];
+  slotsUsed: number;
+}
+
+
+// Carta sintética de fusão/recusa na evolução (mesmo formato das outras).
+function specialChoiceDef(id: string, wave: number) {
+  if (id === "recusar-moedas") {
+    return {
+      id, name: "Recusar por moedas", icon: "🪙", color: "#ffc24d",
+      rarity: "comum" as const, max: 1,
+      desc: () => `Não absorve nada agora e ganha ${40 + wave * 4} moedas da run pra lojinha.`,
+    };
+  }
+  if (id.startsWith("fusao:")) {
+    const f = FUSION_BY_ID.get(id.slice(6));
+    if (f) return {
+      id, name: `Fusão: ${f.name}`, icon: f.icon, color: f.color,
+      rarity: "mitico" as const, max: 1, desc: () => f.desc,
+    };
+  }
+  return undefined;
 }
 
 const EMPTY_HUD: Hud = {
@@ -761,6 +809,9 @@ const EMPTY_HUD: Hud = {
   partners: [], pendingMine: null, pendingPartner: false, over: false,
   totalWaves: TOTAL_WAVES, modifiers: [], pendingEvent: null,
   choiceRerollsUsed: 0, bansUsed: 0, pity: 0, shopPity: 0, dmgByPower: {},
+  familyDna: {}, familyChoices: {}, absorbedWave: 0, fusions: [],
+  huntMark: null, huntOptions: [], hungerSpecies: null, bannedSpecies: [],
+  attributes: [], slotsUsed: 0,
   stats: {
     dmgMul: 1, speed: 218, armor: 0, crit: 0.04, critMul: 2, regen: 0, lifesteal: 0,
     magnet: 118, xpMul: 1, rangeMul: 1, dodge: 0, dashCdMax: 2.3,
@@ -968,9 +1019,9 @@ function BuildPanel({
           {guest ? tr("Voltar pro jogo") : tr("Continuar nadando")}
         </button>
 
-        <h3 className="mt-4 text-base font-black text-[#2ee6a8]">{tr("📊 Seus status")}</h3>
-        <ul className="mt-1.5 grid grid-cols-2 gap-x-4 rounded-2xl bg-black/35 px-3 py-1.5" aria-label={tr("Seus status")}>
-          {tiles.map((t) => (
+        <h3 className="mt-4 text-base font-black text-[#2ee6a8]">{tr("📊 Atributos do personagem")}</h3>
+        <ul className="mt-1.5 grid grid-cols-2 gap-x-4 rounded-2xl bg-black/35 px-3 py-1.5" aria-label={tr("Atributos do personagem")}>
+          {(hud.attributes.length > 0 ? hud.attributes.map((a) => ({ icon: "•", label: a.label, value: a.value })) : tiles).map((t) => (
             <li key={t.label} className="flex items-center gap-1.5 border-b border-white/5 py-1 text-[13px] last:border-b-0">
               <span className="text-[13px] leading-none" aria-hidden="true">{t.icon}</span>
               <span className="min-w-0 flex-1 truncate font-bold text-white/60">{tr(t.label)}</span>
@@ -983,6 +1034,10 @@ function BuildPanel({
           {tr("🧬 Poderes (")}{powers.length})
         </h3>
         {iconGrid(powers, tr("Nenhum poder ainda — absorve DNA dourado e sobe de nível!"))}
+        <p className="mt-1.5 text-[12px] font-bold text-white/65">
+          {tf("Espaços absorvidos: {0}/{1} (poder e ativa do personagem e poder de chefão não contam)", hud.slotsUsed, MAX_ABSORBED_POWERS)}
+          {hud.fusions.length > 0 ? ` · ✨ ${hud.fusions.map((id) => tr(FUSION_BY_ID.get(id)?.name ?? id)).join(", ")}` : ""}
+        </p>
 
         <h3 className="mt-4 text-base font-black text-[#38c8ff]">
           {tr("🛍️ Passivas (")}{passives.length})
@@ -1225,6 +1280,7 @@ export function App() {
   const appliedBuySeq = useRef([0, 0, 0]);
   const appliedSellSeq = useRef([0, 0, 0]);
   const rerollSeqRef = useRef(0);
+  const huntSeqRef = useRef<{ kind: string; mode: string; seq: number }>({ kind: "", mode: "", seq: 0 });
   const appliedRerollSeq = useRef([0, 0, 0]);
   const choiceRerollSeqRef = useRef(0);
   const appliedChoiceRerollSeq = useRef([0, 0, 0]);
@@ -1236,6 +1292,7 @@ export function App() {
   const signalWaitRef = useRef(false);
   const appliedEventSeq = useRef([0, 0, 0]);
   const appliedSignalSeq = useRef([0, 0, 0]);
+  const appliedHuntSeq = useRef<number[]>([]);
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const gameSpeedRef = useRef(1);
@@ -1899,9 +1956,13 @@ export function App() {
           rememberPick(ev.powerId);
         }
         if (ev.type === "combo" && ev.text && ev.player === myIdx) {
-          const comboName = ev.text.split(" — ")[0];
-          const combo = SYNERGIES.find((x) => x.name === comboName);
-          if (combo) persistPreferences({ discoveredCombo: combo.id });
+          if (ev.powerId?.startsWith("fusao:")) {
+            persistPreferences({ discoveredCombo: ev.powerId });
+          } else {
+            const comboName = ev.text.split(" — ")[0];
+            const combo = SYNERGIES.find((x) => x.name === comboName);
+            if (combo) persistPreferences({ discoveredCombo: combo.id });
+          }
         }
       }
     },
@@ -2043,6 +2104,9 @@ export function App() {
         eventSeq: eventSeqRef.current.seq || undefined,
         signalId: signalSeqRef.current.id || undefined,
         signalSeq: signalSeqRef.current.seq || undefined,
+        huntKind: huntSeqRef.current.kind || undefined,
+        huntMode: huntSeqRef.current.mode || undefined,
+        huntSeq: huntSeqRef.current.seq || undefined,
       };
     },
     [],
@@ -3074,6 +3138,16 @@ export function App() {
             pity: me.pity,
             shopPity: me.shopPity,
             dmgByPower: { ...me.dmgByPower },
+            familyDna: { ...me.familyDna },
+            familyChoices: { ...me.familyChoices },
+            absorbedWave: me.absorbedWave,
+            fusions: [...me.fusions],
+            huntMark: state.huntMark,
+            huntOptions: [...state.huntOptions],
+            hungerSpecies: state.hungerSpecies,
+            bannedSpecies: [...state.bannedSpecies],
+            attributes: attributesFor(me),
+            slotsUsed: absorbedSlotsUsed(me),
             stats: {
               dmgMul: stats.dmgMul, speed: stats.speed, armor: stats.armor,
               crit: stats.crit, critMul: stats.critMul, regen: stats.regen,
@@ -3518,6 +3592,17 @@ export function App() {
     }
   };
 
+  const huntUi = (kind: string, huntMode: "marcar" | "fome" | "banir") => {
+    soundRef.current.ensure();
+    if (mode === "guest") {
+      huntSeqRef.current = { kind, mode: huntMode, seq: huntSeqRef.current.seq + 1 };
+      setShopFeedback("");
+    } else if (stateRef.current) {
+      const ok = applyHuntAction(stateRef.current, 0, kind, huntMode);
+      setShopFeedback(ok ? "" : "🪙 Moedas insuficientes pra isso agora.");
+    }
+  };
+
   const rerollChoiceUi = () => {
     soundRef.current.ensure();
     if (mode !== "solo") {
@@ -3629,9 +3714,9 @@ export function App() {
 
   const menuLabels = [
     tr("Você começa assim: uma bolinha indefesa."),
-    tr("Um bracinho musculoso… já dá pra socar."),
-    tr("Dois braços, garra e amebinhas orbitando. Agora sim."),
-    tr("Fogo, gelo, vento e flor com borboletas: 38 mutações pra combinar."),
+    tr("Absorveu o caçador? A garra dele orbita você."),
+    tr("Você é o que você come: poderes absorvidos orbitando."),
+    tr("Cinco famílias de DNA, fusões e caça marcada pra montar a build."),
     tr("20 hordas, 4 chefões, lojinha de passivas e modo infinito. Chama os amigos e evolui junto!"),
   ];
 
@@ -3828,7 +3913,7 @@ export function App() {
       ? ACTIVE_BY_ID.get(selectedChoiceId)
       : undefined;
     const selectedDef = selectedChoiceId
-      ? (selectedActiveDef ?? MUTATION_BY_ID.get(selectedChoiceId))
+      ? (selectedActiveDef ?? MUTATION_BY_ID.get(selectedChoiceId) ?? specialChoiceDef(selectedChoiceId, hud.wave))
       : undefined;
     const selectedLvl = selectedChoiceId ? (build[selectedChoiceId] ?? 0) + 1 : 1;
     const selectedCombo = selectedChoiceId
@@ -3992,6 +4077,20 @@ export function App() {
                       {tr("XP")}{" "}{Math.floor(hud.xp)}/{hud.xpNext}
                     </span>
                   </div>
+                </div>
+                <div className="mt-1.5 space-y-0.5" aria-label={tr("DNA por família")}>
+                  {FAMILIES.map((fam) => {
+                    const need = familyNeedFor({ familyChoices: hud.familyChoices, level: hud.level } as never, fam.id);
+                    const val = hud.familyDna[fam.id] ?? 0;
+                    return (
+                      <div key={fam.id} className="flex items-center gap-1" title={`${tr(fam.name)}: ${Math.floor(val)}/${need}`}>
+                        <span className="w-4 text-[10px] leading-none" aria-hidden="true">{fam.icon}</span>
+                        <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-black/70">
+                          <div className="h-full rounded-full transition-[width] duration-200" style={{ width: `${Math.min(100, (val / need) * 100)}%`, background: fam.color }} />
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
               {mode !== "solo" && netStatusBadge("mt-1.5 backdrop-blur", true)}
@@ -4282,6 +4381,55 @@ export function App() {
                     {tr("Pular (sem risco, sem recompensa)")}</button>
                 </div>
               )}
+              {hud.huntOptions.length > 0 && (
+                <div className="mt-3 rounded-3xl border border-[#ffc24d]/50 bg-[#1c1503]/95 px-3 py-2.5">
+                  <p className="text-center font-black text-[#ffc24d]">
+                    {tr("🎯 CAÇA MARCADA da próxima horda — marque 1: aparece mais e o DNA dela rende o dobro")}
+                  </p>
+                  <div className="mt-2 grid grid-cols-3 gap-2">
+                    {hud.huntOptions.map((kind) => {
+                      const fam = FAMILY_BY_ID.get(ENEMY_FAMILY[kind] ?? "perto");
+                      const powerId = HUNT_POWER[kind as keyof typeof HUNT_POWER];
+                      const powerDef = powerId ? (MUTATION_BY_ID.get(powerId) ?? ACTIVE_BY_ID.get(powerId)) : undefined;
+                      const marked = hud.huntMark === kind;
+                      return (
+                        <div key={kind} className="rounded-2xl border-2 bg-black/35 px-2 py-2 text-center" style={{ borderColor: marked ? "#ffc24d" : (fam?.color ?? "#555") }}>
+                          <span className="flex justify-center"><EnemyPreview kind={kind as never} size={64} /></span>
+                          <span className="mt-1 block text-[12px] leading-tight font-black" style={{ color: fam?.color }}>
+                            {tr(ENEMY_NAMES[kind as keyof typeof ENEMY_NAMES] ?? kind)}
+                          </span>
+                          <span className="block text-[10px] font-bold text-white/70">
+                            {tr("DNA")} {tr(fam?.name ?? "")}{powerDef ? ` · ${tr(powerDef.name)}` : ""}
+                          </span>
+                          <button type="button" onClick={() => huntUi(kind, "marcar")} aria-pressed={marked}
+                            aria-label={tf("Marcar caça: {0}", tr(ENEMY_NAMES[kind as keyof typeof ENEMY_NAMES] ?? kind))}
+                            className={`mt-1.5 w-full rounded-full px-2 py-1.5 text-[11px] font-black active:scale-95 ${marked ? "bg-[#ffc24d] text-[#3a2703]" : "bg-white/10 text-white"}`}>
+                            {marked ? tr("🎯 Marcada!") : tr("🎯 Marcar")}
+                          </button>
+                          <div className="mt-1 flex gap-1">
+                            <button type="button" onClick={() => huntUi(kind, "fome")} disabled={hud.coins < HUNT_FOME_PRICE}
+                              aria-label={tf("Sentir fome de {0} por {1} moedas: aparece em bando", tr(ENEMY_NAMES[kind as keyof typeof ENEMY_NAMES] ?? kind), HUNT_FOME_PRICE)}
+                              className="flex-1 rounded-full bg-white/10 px-1 py-1 text-[10px] font-black text-white active:scale-95 disabled:opacity-40">
+                              🍽️ {HUNT_FOME_PRICE}
+                            </button>
+                            <button type="button" onClick={() => huntUi(kind, "banir")} disabled={hud.coins < HUNT_BAN_PRICE || hud.bannedSpecies.includes(kind)}
+                              aria-label={tf("Banir {0} da run por {1} moedas", tr(ENEMY_NAMES[kind as keyof typeof ENEMY_NAMES] ?? kind), HUNT_BAN_PRICE)}
+                              className="flex-1 rounded-full bg-white/10 px-1 py-1 text-[10px] font-black text-[#ffb3b3] active:scale-95 disabled:opacity-40">
+                              🚫 {HUNT_BAN_PRICE}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {(hud.hungerSpecies || hud.bannedSpecies.length > 0) && (
+                    <p className="mt-1.5 text-center text-[11px] font-bold text-white/70">
+                      {hud.hungerSpecies ? tf("🍽️ Fome: {0} vem em bando. ", tr(ENEMY_NAMES[hud.hungerSpecies as keyof typeof ENEMY_NAMES] ?? hud.hungerSpecies)) : ""}
+                      {hud.bannedSpecies.length > 0 ? tf("🚫 Banidos: {0}", hud.bannedSpecies.map((k) => tr(ENEMY_NAMES[k as keyof typeof ENEMY_NAMES] ?? k)).join(", ")) : ""}
+                    </p>
+                  )}
+                </div>
+              )}
               {hud.modifiers.includes("sem-loja") ? (
                 <p className="mt-4 rounded-3xl bg-[#0a2a33]/95 px-4 py-5 text-center font-black text-[#ffc24d]">
                   {tr("🚫 Desafio Sem Lojinha: nada de passivas — raridade alta vem mais fácil nas evoluções e cada horda paga 🪙 bônus.")}</p>
@@ -4475,7 +4623,8 @@ export function App() {
                 </div>
                 <h2 className="text-xl font-black sm:text-2xl">{tr("Escolha sua evolução")}</h2>
                 <p className="mt-0.5 text-[11px] font-bold text-white/60">
-                  {tr("Toque pra ver a descrição · confirme no botão verde")}</p>
+                  {tr("Toque pra ver a descrição · confirme no botão verde")}{" · "}
+                  {tf("Poderes absorvidos: {0}/{1}", hud.slotsUsed, MAX_ABSORBED_POWERS)}</p>
               </div>
               <div
                 className="mt-2.5 grid gap-2 sm:gap-3"
@@ -4485,7 +4634,7 @@ export function App() {
               >
                 {hud.pendingMine.map((id) => {
                   const activeDef = ACTIVE_BY_ID.get(id);
-                  const def = activeDef ?? MUTATION_BY_ID.get(id);
+                  const def = activeDef ?? MUTATION_BY_ID.get(id) ?? specialChoiceDef(id, hud.wave);
                   if (!def) return null;
                   const lvl = (build[id] ?? 0) + 1;
                   const previewMuts = { ...build, [id]: lvl };
@@ -4533,6 +4682,11 @@ export function App() {
                         </span>
                       )}
                       <RarityBadge rarity={def.rarity} small />
+                      {!id.startsWith("fusao:") && id !== "recusar-moedas" && (
+                        <span className="mt-0.5 rounded-full px-1.5 py-px text-[9px] font-black" style={{ background: `${FAMILY_BY_ID.get(powerFamily(id))?.color}33`, color: FAMILY_BY_ID.get(powerFamily(id))?.color }}>
+                          {FAMILY_BY_ID.get(powerFamily(id))?.icon} {tr(FAMILY_BY_ID.get(powerFamily(id))?.name ?? "")}
+                        </span>
+                      )}
                       <span className="mt-1 flex h-5 items-center" aria-hidden="true">
                         {activeDef ? (
                           <span className="rounded-full px-2 py-0.5 text-[9px] font-black tracking-widest text-[#03251b]" style={{ background: def.color }}>
@@ -5297,6 +5451,18 @@ export function App() {
               <p className="relative z-[2] text-sm font-black tracking-wide text-white/85 uppercase">{tr(sel.title)}</p>
               <p className="relative z-[2] mx-auto mt-1 max-w-md text-sm font-bold text-white/70">{tr(sel.personality)}</p>
               <p className="relative z-[2] mx-auto mt-1 max-w-md text-[13px] font-bold text-[#a8ffd9]">{tr(sel.desc)}</p>
+              <div className="relative z-[2] mx-auto mt-2.5 grid max-w-lg grid-cols-2 gap-1.5 text-left text-[12px] font-bold">
+                <p className="rounded-2xl bg-black/35 px-2.5 py-2">⚔️ <strong>{tr(sel.basicName)}</strong><br /><span className="text-white/75">{tr(sel.basicDesc)}</span></p>
+                <p className="rounded-2xl bg-black/35 px-2.5 py-2">✨ <strong>{tr(sel.passiveName)}</strong><br /><span className="text-white/75">{tr(sel.passiveDesc)}</span></p>
+                <p className="rounded-2xl bg-black/35 px-2.5 py-2">⚡ <strong>{tr(ACTIVE_BY_ID.get(sel.activeId)?.name ?? "")}</strong><br /><span className="text-white/75">{tr("Ativa própria do personagem.")}</span></p>
+                <p className="rounded-2xl bg-black/35 px-2.5 py-2">🍽️ <strong>{tr("Apetite")}</strong><br /><span className="text-white/75">
+                  {sel.appetiteFamily
+                    ? tf("DNA {0} rende +{1}%", tr(FAMILY_BY_ID.get(sel.appetiteFamily)?.name ?? ""), Math.round((sel.appetiteMul - 1) * 100))
+                    : tf("DNA de todas as famílias rende +{0}%", Math.round((sel.appetiteMul - 1) * 100))}
+                  {" · "}{tf("fome {0}/horda", sel.hunger)}
+                </span></p>
+                <p className="col-span-2 rounded-2xl bg-[#5c1220]/55 px-2.5 py-2 text-[#ffb3b3]">⚠️ {tr(sel.debuffDesc)}</p>
+              </div>
               {equippedNames.length > 0 && (
                 <p className="relative z-[2] mt-1 text-[12px] font-black text-[#ffe9a8]">
                   {tr("Vestindo:")}{" "}{equippedNames.map((n) => tr(n)).join(" · ")}</p>
@@ -6959,7 +7125,7 @@ export function App() {
             <li>{tr("📸 No fim da run,")}{" "}<strong>{tr("compartilhe sua build")}</strong>{" "}{tr("numa imagem com sua ameba evoluída, poderes e horda alcançada. E toda semana tem")}{" "}<strong>{tr("desafio semanal")}</strong>{" "}{tr("valendo 🔮 Fragmentos, com ranking próprio. O que mudou no jogo fica na aba")}{" "}<strong>{tr("📰 Novidades")}</strong>.</li>
             <li>{tr("💨 O botão de")}{" "}<strong>{tr("impulso")}</strong> {" "}{tr("te tira de encrenca (espaço no teclado).")}</li>
             <li>{tr("⏸️ A tela de jogo fica limpa: seus")}{" "}<strong>{tr("poderes e passivas")}</strong> {" "}{tr("moram no")}{" "}<strong>{tr("pause")}</strong> {" "}{tr("(botão ⏸️, ou Esc/P no teclado). Lá você vê seus")}{" "}<strong>{tr("status")}</strong> {" "}{tr("— vida, dano, velocidade, crítico… — e o")}{" "}<strong>{tr("ícone de cada poder e passiva")}</strong> {" "}{tr("da build; toca num ícone pra ver o que ele faz e em que nível está — e dá até pra")}{" "}<strong>{tr("vender nível de passiva")}</strong> {" "}{tr("ali, recuperando metade das moedas pra remontar a build.")}</li>
-            <li>{tr("🧬 Absorva o")}{" "}<strong className="text-[#ffc24d]">{tr("DNA dourado")}</strong> {" "}{tr("e escolha evoluções: são")}{" "}<strong>{MUTATIONS.length} {" "}{tr("mutações")}</strong> {" "}{tr("— amebinhas orbitando, braço musculoso (um braço, depois dois, depois fortão com raios!), aura de fogo, gelo que congela, vento que empurra, olho laser, bumerangue, ovos explosivos, chuva de meteoros, nuvem de tempestade, flor com borboletas… tudo aparece no seu corpo e")}{" "}<strong>{tr("cresce a cada nível")}</strong>{tr(". No")}{" "}<strong className="text-[#ffc24d]">{tr("nível máximo")}</strong> {" "}{tr("o poder ganha animação especial: raios, chamas, vento, pétalas, neve. E os poderes das últimas partidas descansam, pra cada partida ser diferente.")}</li>
+            <li>{tr("🧬 Absorva os bichos e vire o poder deles: o DNA tem família por tipo de dano — físico de perto, físico de longe, explosão, elemental e contínuo. Encher a barrinha de uma família abre a evolução com carta dela; você guarda até 4 poderes absorvidos orbitando seu personagem (nada grudado no corpo), pode recusar por moeda e, com dois poderes no nível máximo, fundir os dois num poder novo liberando espaço. Antes de cada horda, marque a caça na lojinha: aquela espécie aparece mais e o DNA dela rende o dobro. Absorver chefão dá o poder lendário dele, fora dos 4 espaços!")}</li>
             <li>{tr("🌊 São")}{" "}<strong>{tr("20 hordas")}</strong> {" "}{tr("por dificuldade, cada uma mais forte, com bichos novos entrando conforme você avança: vírus, sanguessuga que drena, fantasma quase invisível, água-viva elétrica, caracol blindado (veneno e fogo derretem a casca), protetor que escuda os amigos, hidra que se divide, artilheiro que joga bombas, rotífero que te puxa e bacteriófago que teleporta. E cada dificuldade acima do Normal estreia")}{" "}<strong>{tr("2 bichos próprios")}</strong>{tr(": ouriço de sílica e lampreia relâmpago no Difícil, medusa do abismo e escaravelho blindado no Pesadelo, salamandra de lava e espectro faminto no Inferno, kraken microscópico e serafim corrompido no Apocalipse — e acima dele ainda tem")}{" "}<strong>{tr("Extinção")}</strong> {" "}{tr("e")}{" "}<strong>{tr("Fim da Evolução")}</strong>{tr(", onde a placa corrompe todo mundo: elites coroados bem mais frequentes e sua cura rende bem menos. Da horda 8 em diante aparecem")}{" "}<strong className="text-[#ffc24d]">{tr("elites coroados")}</strong>{tr(": valem uma fortuna. Tudo no")}{" "}<strong>{tr("📖 Compêndio")}</strong> {" "}{tr("do menu!")}</li>
             <li>🎯 <strong>{tr("Nada de ficar rodando no centro:")}</strong> {" "}{tr("três bichos foram feitos pra quebrar esse ciclo — a")}{" "}<strong className="text-[#e8a8ff]">{tr("incubadora viva")}</strong> {" "}{tr("fica parada chocando filhotes (vá até ela matar a mãe, senão a placa enche), o")}{" "}<strong className="text-[#7ae0ff]">{tr("atirador fujão")}</strong> {" "}{tr("atira de longe e corre pros cantos da placa (persiga e encurrale: ele cansa) e o")}{" "}<strong className="text-[#ff9a3c]">{tr("pavio vivo")}</strong> {" "}{tr("corre atrás de você aceso e explode (mate antes ou saia do raio). No minimapa eles têm cor própria: roxo, ciano e laranja.")}</li>
             <li>🧫 <strong>{tr("Eventos da placa:")}</strong> {" "}{tr("entre hordas aparecem decisões rápidas de risco/recompensa (nutriente arriscado, antibiótico, divisão celular…) — cada um escolhe a sua, dá pra pular. Nas hordas 12 e 16 vem a")}{" "}<strong>{tr("escolha de rumo")}</strong>{tr(", que muda o estilo da build. E da horda 8 os")}{" "}<strong>{tr("elites coroados ganham afixo")}</strong> {" "}{tr("visível: veloz, blindado, explosivo, regenerador, divisor ou atirador — pagam mais e quase sempre largam cura. Tudo detalhado na aba")}{" "}<strong>{tr("🧫 Guia da placa")}</strong> {" "}{tr("do compêndio.")}</li>

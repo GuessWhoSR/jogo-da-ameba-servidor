@@ -21,6 +21,12 @@ export interface NewsEntry {
 
 export const NEWS: NewsEntry[] = [
   {
+    icon: "🧬",
+    date: "2026-12-27",
+    title: "Absorver e virar!",
+    body: "Reformulação do arsenal: saiu a mutação grudada no corpo, entrou absorver o bicho e ganhar o poder dele orbitando você. DNA tem família por tipo de dano (perto, longe, explosão, elemental e contínuo), caça marcada antes da horda, até 4 poderes absorvidos, fusão de dois no máximo liberando espaço e poder lendário ao absorver chefão. Cada personagem tem apetite, fome, passiva, ativa própria e ponto fraco. Aura de resistência agora é aleatória (elite/chefão), nunca fixa por espécie. E o boneco parou de andar invertido!",
+  },
+  {
     icon: "🚶",
     date: "2026-12-26",
     title: "Todo mundo andando de verdade!",

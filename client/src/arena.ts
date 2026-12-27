@@ -288,7 +288,7 @@ function spawnEnemy(state: ArenaState, kind?: EnemyKind, near?: ArenaPlayer): En
     xp: base.xp * (elite ? 5 : 1),
     touchCd: 0, poisonT: 0, poisonDps: 0, burnT: 0, burnDps: 0,
     shieldT: 0, gen: k === "boss" ? Math.floor(Math.random() * 4) : 0,
-    elite, affix: elite ? (["veloz", "blindado", "explosivo", "regenerador", "divisor", "atirador"][Math.floor(Math.random() * 6)] ?? null) : null, phase: 0, slowT: 0, slowMul: 0.45, stunT: 0,
+    elite, aura: null, affix: elite ? (["veloz", "blindado", "explosivo", "regenerador", "divisor", "atirador"][Math.floor(Math.random() * 6)] ?? null) : null, phase: 0, slowT: 0, slowMul: 0.45, stunT: 0,
     shootT: rand(1, 3), chargeT: rand(2, 4), abilityT: k === "pavio" ? 4.2 : k === "incubadora" ? 2.6 : rand(2.5, 5),
     telegraphT: 0, wob: Math.random() * Math.PI * 2, flashT: 0,
   };
@@ -1001,7 +1001,7 @@ export function deserializeArena(json: string): ArenaState | null {
         vx: Number(a[10] ?? 0), vy: Number(a[11] ?? 0), hp: Number(a[3]), maxHp: Number(a[4]), r: Number(a[5]),
         speed: 60, dmg: 10, xp: 5, touchCd: 0, poisonT: 0, poisonDps: 0,
         burnT: 0, burnDps: 0, shieldT: 0, gen: Number(a[7] ?? 0),
-        elite: a[6] === 1, affix: null, phase: 0, slowT: 0, slowMul: 0.45, stunT: 0,
+        elite: a[6] === 1, affix: null, aura: null, phase: 0, slowT: 0, slowMul: 0.45, stunT: 0,
         shootT: 2, chargeT: 2, abilityT: 3, telegraphT: 0,
         wob: Number(a[8] ?? 0), flashT: Number(a[9] ?? 0),
       })),
