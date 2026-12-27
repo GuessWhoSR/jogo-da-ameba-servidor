@@ -95,6 +95,9 @@ function sessionCookie(req, token) {
     "HttpOnly",
     "SameSite=Lax",
     `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`,
+    // Expires junto do Max-Age: WebView antigo que ignora Max-Age
+    // ainda guarda a sessão pelos 30 dias em vez de apagar ao fechar.
+    `Expires=${new Date(Date.now() + SESSION_TTL_MS).toUTCString()}`,
   ];
   if (isSecureRequest(req)) attrs.push("Secure");
   return attrs.join("; ");
@@ -107,6 +110,7 @@ function clearedSessionCookie(req) {
     "HttpOnly",
     "SameSite=Lax",
     "Max-Age=0",
+    "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
   ];
   if (isSecureRequest(req)) attrs.push("Secure");
   return attrs.join("; ");
