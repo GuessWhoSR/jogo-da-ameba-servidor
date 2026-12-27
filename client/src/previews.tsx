@@ -5,6 +5,7 @@ import { drawAmeba, drawEnemy } from "./render";
 // Animated ameba preview (menu hero, mutation cards, compendium, shop).
 export function AmebaPreview({
   muts,
+  passives,
   colorIdx,
   size,
   animate = true,
@@ -15,6 +16,8 @@ export function AmebaPreview({
   march = false,
 }: {
   muts: Record<string, number>;
+  // Passivas vestidas no boneco (acessório legível do modelo oficial).
+  passives?: Record<string, number>;
   colorIdx: number;
   size: number;
   animate?: boolean;
@@ -27,6 +30,8 @@ export function AmebaPreview({
   const ref = useRef<HTMLCanvasElement>(null);
   const mutsRef = useRef(muts);
   mutsRef.current = muts;
+  const passivesRef = useRef(passives);
+  passivesRef.current = passives;
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
@@ -42,6 +47,7 @@ export function AmebaPreview({
       const t = animate ? now / 1000 : 1.4;
       drawAmeba(ctx, size / 2, size / 2, size * zoom, Math.sin(t * 0.7) * 0.16, mutsRef.current, colorIdx, t, {
         accessory,
+        passives: passivesRef.current,
         character,
         portrait: true,
         marching: march,

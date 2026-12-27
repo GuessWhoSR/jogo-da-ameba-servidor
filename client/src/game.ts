@@ -4765,8 +4765,9 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
           pierceArmor: has("olhomorte"),
         });
         state.beams.push({
-          x1: p.x + Math.cos(p.facing) * stats.radius * 0.5,
-          y1: p.y + Math.sin(p.facing) * stats.radius * 0.5 - stats.radius * 0.35,
+          // O feixe sai dos olhinhos vermelhos (modelo oficial).
+          x1: p.x + Math.cos(p.facing) * stats.radius * 0.38,
+          y1: p.y - stats.radius * 0.62,
           x2: target.x, y2: target.y,
           color: "#ff4d6d", life: 0.06,
         });

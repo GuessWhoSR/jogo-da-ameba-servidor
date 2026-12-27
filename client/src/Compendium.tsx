@@ -27,6 +27,7 @@ import {
   type PowerRarity,
 } from "./game";
 import { AmebaPreview, EnemyPreview } from "./previews";
+import { bodyPartLabel } from "./modelo";
 import { RarityBadge, rarityCardProps } from "./rarity";
 import { PowerIcon, PowerSprite } from "./sprite-dom";
 
@@ -324,8 +325,16 @@ export function Compendium({
                 >
                   <div className="flex items-start gap-3">
                     {selPower.kind === "passiva" ? (
-                      <div className="flex h-[104px] w-[104px] shrink-0 items-center justify-center">
-                        <PowerIcon powerId={selPower.id} icon={selPower.icon ?? ""} color={selPower.color} size={88} />
+                      <div className="relative shrink-0">
+                        <AmebaPreview
+                          muts={{}}
+                          passives={{ [selPower.id]: selPower.max }}
+                          colorIdx={0}
+                          size={104}
+                        />
+                        <span className="absolute -right-2 -bottom-1 inline-flex">
+                          <PowerIcon powerId={selPower.id} icon={selPower.icon ?? ""} color={selPower.color} size={46} />
+                        </span>
                       </div>
                     ) : (
                       <div className="relative shrink-0">
@@ -355,6 +364,11 @@ export function Compendium({
                         {tr(selPower.name)}
                       </h3>
                       <p className="text-sm font-bold text-white/65">{tr(selPower.tagline)}</p>
+                      {bodyPartLabel(selPower.id) ? (
+                        <p className="mt-1 inline-block rounded-full bg-white/12 px-2 py-0.5 text-[11px] font-black text-white/85">
+                          🧩 {tr(bodyPartLabel(selPower.id)!)}
+                        </p>
+                      ) : null}
                       <p className="mt-2 text-[15px] leading-snug text-[#e6fff5]">
                         <strong className="text-[#8fc7b8]">{tr("Nível 1:")}</strong> {tr(selPower.descAt(1))}
                       </p>
@@ -429,8 +443,17 @@ export function Compendium({
                       >
                         <RarityBadge rarity={p.rarity} small />
                         {p.kind === "passiva" ? (
-                          <span className="flex h-[76px] items-center">
-                            <PowerIcon powerId={p.id} icon={p.icon ?? ""} color={p.color} size={64} animated={p.rarity === "mitico" || p.rarity === "lendario"} />
+                          <span className="relative inline-flex">
+                            <AmebaPreview
+                              muts={{}}
+                              passives={{ [p.id]: Math.min(3, p.max) }}
+                              colorIdx={0}
+                              size={76}
+                              animate={p.rarity === "mitico" || p.rarity === "lendario"}
+                            />
+                            <span className="absolute -right-2 -bottom-1 inline-flex">
+                              <PowerIcon powerId={p.id} icon={p.icon ?? ""} color={p.color} size={38} animated={false} />
+                            </span>
                           </span>
                         ) : (
                           <span className="relative inline-flex">

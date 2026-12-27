@@ -16,6 +16,7 @@ import atlasBichos from "./assets/atlas-bichos.webp";
 import atlasAcessorios from "./assets/atlas-acessorios.webp";
 import atlasPoderes from "./assets/atlas-poderes.webp";
 import atlasAnimacao from "./assets/atlas-animacao.webp";
+import atlasPartes from "./assets/atlas-partes.webp";
 
 export const ATLAS_URLS: Record<string, string> = {
   personagens: atlasPersonagens,
@@ -23,6 +24,7 @@ export const ATLAS_URLS: Record<string, string> = {
   acessorios: atlasAcessorios,
   poderes: atlasPoderes,
   animacao: atlasAnimacao,
+  partes: atlasPartes,
 };
 // Largura fixa do empacotador (artes/montar-atlas.py); altura sai dos retângulos.
 export const ATLAS_W = 2048;
@@ -106,6 +108,8 @@ export const walkSpriteKey = (nome: string, frame: number) =>
 
 export const accessorySpriteKey = (id: string) => `acessorios/${id}`;
 export const powerSpriteKey = (id: string) => `poderes/${id}`;
+// Parte do corpo do modelo oficial (client/src/modelo.ts).
+export const partSpriteKey = (id: string) => `partes/${id}`;
 export const MINI_AMEBA_KEY = "mapas/mini-ameba";
 export const DNA_KEY = "mapas/dna";
 export const HEAL_KEY = "mapas/cura-gota";

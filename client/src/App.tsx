@@ -83,6 +83,7 @@ import {
   type RelayRoomInfo,
 } from "./relay";
 import { AmebaPreview } from "./previews";
+import { bodyPartLabel } from "./modelo";
 import { PowerIcon, PowerSprite, SpriteImg } from "./sprite-dom";
 import "./fonts";
 import menuBgTall from "./assets/menu-bg-tall.webp";
@@ -946,7 +947,7 @@ function BuildPanel({
     >
       <div className="mx-auto w-full max-w-lg px-4 pt-safe pb-safe">
         <div className="flex items-center gap-3 pt-4">
-          <AmebaPreview muts={hud.muts} colorIdx={hud.skin} size={62} character={hud.strain} />
+          <AmebaPreview muts={{ ...hud.muts, ...hud.actives }} passives={hud.passives} colorIdx={hud.skin} size={62} character={hud.strain} />
           <div className="min-w-0 flex-1">
             <h2 className="text-2xl font-black">{guest ? tr("Sua build") : tr("Pausado")}</h2>
             <p className="text-sm font-bold text-white/70">
@@ -1013,6 +1014,11 @@ function BuildPanel({
                   {tr(selected.name)}
                 </h4>
                 <p className="text-sm font-bold text-white/60">{tr(selected.tagline)}</p>
+                {bodyPartLabel(selected.id) ? (
+                  <p className="mt-1 inline-block rounded-full bg-white/12 px-2 py-0.5 text-[11px] font-black text-white/85">
+                    🧩 {tr(bodyPartLabel(selected.id)!)}
+                  </p>
+                ) : null}
                 <p className="mt-1.5 text-[15px] leading-snug">{tr(selected.desc)}</p>
                 {selected.kind === "passiva" && (() => {
                   const def = PASSIVE_BY_ID.get(selected.id);
@@ -4325,6 +4331,11 @@ export function App() {
                               />
                             ))}
                           </span>
+                          {bodyPartLabel(def.id) ? (
+                            <span className="mt-1 rounded-full bg-white/12 px-2 py-0.5 text-[10px] font-black text-white/85">
+                              🧩 {tr(bodyPartLabel(def.id)!)}
+                            </span>
+                          ) : null}
                           <span className="mt-1.5 mb-2 text-[11px] leading-snug font-bold text-white/85 sm:text-xs">
                             {tr(def.desc)}
                           </span>
@@ -4547,7 +4558,7 @@ export function App() {
                         ) : null}
                       </span>
                       <span className="relative inline-flex">
-                        <AmebaPreview muts={previewMuts} colorIdx={hud.skin} size={64} accessory={equippedAccessory} character={hud.strain} />
+                        <AmebaPreview muts={previewMuts} passives={hud.passives} colorIdx={hud.skin} size={64} accessory={equippedAccessory} character={hud.strain} />
                         <span className="absolute -right-2 -bottom-1 inline-flex"><PowerIcon powerId={def.id} icon={def.icon} color={def.color} size={38} /></span>
                       </span>
                       <span
@@ -4556,6 +4567,11 @@ export function App() {
                       >
                         {activeDef ? `${activeDef.icon} ` : ""}{tr(def.name)}
                       </span>
+                      {bodyPartLabel(def.id) ? (
+                        <span className="mt-0.5 rounded-full bg-white/12 px-2 py-0.5 text-[10px] font-black text-white/85">
+                          🧩 {tr(bodyPartLabel(def.id)!)}
+                        </span>
+                      ) : null}
                       <span className="mt-0.5 flex items-center gap-1.5 text-[11px] font-black text-white/70">
                         {tr("Nv")}{" "}{lvl}
                         <span className="flex gap-1" aria-hidden="true">
