@@ -1,22 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { tr, tf, useLang, setLang, getLang, numLocale, type Lang } from "./i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  api,
-  getAuthState,
-  linkAccountCode,
-  loginAccount,
-  logoutAccount,
-  registerAccount,
-  type AuthUserInfo,
-} from "./api";
+import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
+import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
+import type { Actions } from "../../server/src/actions";
+import { api } from "./api";
 import {
   ACCESSORIES,
   ACCESSORIES_RETIRED,
   equippedIds,
-  withAccessorySlot,
-  type AccessorySlot,
-  ACTIVES,
+  withAccessorySlot, ACTIVES,
   ACTIVE_BY_ID,
   BOSSES,
   DIFFICULTIES,
@@ -29,9 +22,7 @@ import {
   PASSIVES,
   PASSIVE_BY_ID,
   PETRI_EVENT_BY_ID,
-  POWER_RARITIES,
-  RARITIES,
-  STRAINS,
+  POWER_RARITIES, STRAINS,
   SIGNAL_DEFS,
   SYNERGIES,
   TALENT_BY_ID,
@@ -60,6 +51,8 @@ import {
   formatTime,
   predictGuestPlayer,
   remainingInWave,
+  serialize,
+  setReady,
   startNextWave,
   statsFor,
   step,
@@ -68,18 +61,14 @@ import {
   type GameState,
   type GuestPrediction,
   type Input,
-  type PowerRarity,
-  type Rarity,
-  type SignalKind
+  type PowerRarity, type SignalKind
 } from "./game";
 import { drawScene, setRenderOptions } from "./render";
-import { isOffensiveName, OFFENSIVE_NAME_MESSAGE } from "./nameFilter";
 import {
   RelayClient,
   RelayError,
   relayErrorText,
   type RelayHandlers,
-  type RelayRoomInfo,
 } from "./relay";
 import { AmebaPreview } from "./previews";
 import { bodyPartLabel } from "./modelo";
@@ -112,31 +101,7 @@ import {
   type ArenaState,
 } from "./arena";
 
-// Versão standalone (Render): limites dos campos iguais aos esquemas do
-// servidor, e a faixa de safe-area vira só um respiro no topo (aqui quem
-// manda no viewport é o próprio jogo).
-const FIELDS = {
-  createRoom: { name: { maxLength: 24 }, serverName: { maxLength: 32 } },
-  joinRoom: { code: { maxLength: 8 } },
-  loginWithCode: { code: { maxLength: 40 } },
-  claimProgress: { code: { maxLength: 4000 } },
-  auth: {
-    username: { maxLength: 24 },
-    password: { maxLength: 128 },
-    linkCode: { maxLength: 40 },
-  },
-};
-function SafeAreaTopScrim({ backgroundColor }: { backgroundColor?: string }) {
-  return (
-    <div
-      aria-hidden="true"
-      style={{
-        height: "env(safe-area-inset-top, 0px)",
-        background: backgroundColor ?? "transparent",
-      }}
-    />
-  );
-}
+const FIELDS = actionFields<typeof Actions>();
 
 type Screen = "menu" | "lobby" | "game" | "arena";
 type MenuTab =
@@ -281,7 +246,7 @@ function OptionsPanel({
       type="button"
       role="switch"
       aria-checked={value}
-      aria-label={tf("{0}: {1}", label, desc)}
+      aria-label={`${label}: ${desc}`}
       onClick={() => apply(!value)}
       className="flex w-full items-center gap-3 rounded-2xl bg-black/30 px-4 py-3 text-left active:scale-[0.99]"
     >
@@ -548,9 +513,10 @@ function PlayerAmebaBubble({
 
 type Mode = "solo" | "host" | "guest" | "arena";
 
-// Transporte do coop: "relay" é a conexão com o servidor autoritativo
-// da sala (mesma origem, ver relay.ts). "reconnecting" enquanto tenta
-// voltar pra mesma sala depois de uma queda.
+// Transporte do coop: "slow" é o polling pelo banco do Space, o
+// caminho que funciona no link público. "relay"/"waking"/
+// "reconnecting" são resquícios da conexão rápida externa, desligada
+// porque ela bloqueava a sincronização do link (ver relay.ts).
 type NetTransport = "idle" | "waking" | "relay" | "slow" | "reconnecting";
 
 interface GuestWireInput {
@@ -585,31 +551,11 @@ interface GuestWireInput {
 // connections by their verified viewer. Anyone else signs in with their
 // fixed access code (clientId becomes "acct:<code>") and the progress
 // saved under that code in this copy of the game loads automatically.
-// Versão standalone (Render): fora da plataforma pode salvar no
-// navegador, então a identidade da sessão e a conta (código fixo) ficam
-// guardadas aqui — fechar e reabrir a página volta pra mesma conta, e o
-// progresso também tem uma cópia local (ver api.ts) caso o servidor
-// reinicie e perca o arquivo de dados.
-const ACCOUNT_KEY = "ameba-conta";
-const SESSION_KEY = "ameba-sessao";
 function getClientId(): string {
-  try {
-    const account = window.localStorage.getItem(ACCOUNT_KEY);
-    if (account) return `acct:${account}`;
-    let session = window.localStorage.getItem(SESSION_KEY);
-    if (!session) {
-      session =
-        globalThis.crypto?.randomUUID?.() ??
-        Math.random().toString(36).slice(2) + Date.now().toString(36);
-      window.localStorage.setItem(SESSION_KEY, session);
-    }
-    return session;
-  } catch {
-    return (
-      globalThis.crypto?.randomUUID?.() ??
-      Math.random().toString(36).slice(2) + Date.now().toString(36)
-    );
-  }
+  return (
+    globalThis.crypto?.randomUUID?.() ??
+    Math.random().toString(36).slice(2) + Date.now().toString(36)
+  );
 }
 
 // ---------- tiny procedural sound ----------
@@ -775,8 +721,6 @@ interface RosterPlayer {
   unlocks: string[];
   avoid: string[];
   talents: Record<string, number>;
-  connected?: boolean;
-  leader?: boolean;
 }
 
 interface Toast { id: number; title: string; body?: string; color: string }
@@ -1135,6 +1079,7 @@ export function App() {
   const [roster, setRoster] = useState<RosterPlayer[]>([]);
   const [mySlot, setMySlot] = useState(0);
   const [shopMinimized, setShopMinimized] = useState(false);
+  const [shopFeedback, setShopFeedback] = useState("");
   // Evolução ao subir de nível: as opções ficam lado a lado, só com
   // imagem e nome curto. Tocar (celular) ou passar o mouse (desktop)
   // destaca uma opção e a descrição dela aparece numa área única
@@ -1146,7 +1091,6 @@ export function App() {
   useEffect(() => {
     setSelectedChoice(null);
   }, [pendingChoiceKey]);
-  const [shopFeedback, setShopFeedback] = useState("");
   const [roomCodeCopied, setRoomCodeCopied] = useState(false);
   // Compartilhar build + desafio semanal + sinais do coop (anti-spam).
   const [shareMsg, setShareMsg] = useState("");
@@ -1167,17 +1111,6 @@ export function App() {
   const [loginCode, setLoginCode] = useState("");
   const [loginMsg, setLoginMsg] = useState("");
   const [codeCopied, setCodeCopied] = useState(false);
-  // Conta com usuário/senha (sessão httpOnly no servidor).
-  const [authUser, setAuthUser] = useState<AuthUserInfo | null>(null);
-  const [authStorage, setAuthStorage] = useState<string>("arquivo");
-  const [authDbReady, setAuthDbReady] = useState(true);
-  const [authMode, setAuthMode] = useState<"entrar" | "criar">("entrar");
-  const [authUsername, setAuthUsername] = useState("");
-  const [authPassword, setAuthPassword] = useState("");
-  const [authPassword2, setAuthPassword2] = useState("");
-  const [authLinkCode, setAuthLinkCode] = useState("");
-  const [authMsg, setAuthMsg] = useState("");
-  const [authBusy, setAuthBusy] = useState(false);
   const [accessCopied, setAccessCopied] = useState(false);
   const saveCodeRef = useRef<HTMLDivElement>(null);
   const [showVictory, setShowVictory] = useState(false);
@@ -1272,10 +1205,6 @@ export function App() {
   rosterRef.current = roster;
   const mySlotRef = useRef(mySlot);
   mySlotRef.current = mySlot;
-  // Vaga no lobby (0..3). Durante a partida, mySlot vira o índice da
-  // minha ameba no snapshot; a vaga do lobby continua guardada aqui
-  // pra saber quem é o líder quando o servidor manda o elenco.
-  const lobbySlotRef = useRef(0);
   const roomDifficultyRef = useRef(roomDifficulty);
   roomDifficultyRef.current = roomDifficulty;
   const netTransportRef = useRef(netTransport);
@@ -1309,15 +1238,23 @@ export function App() {
   }>({ projsSrc: null, alliesSrc: null, meteorsSrc: null });
   const arenaJoinedAtRef = useRef(0);
   const arenaCoinsCreditedRef = useRef(false);
-  // Conexão com o servidor autoritativo da sala (ver relay.ts).
+  // Conexão rápida (desligada, ver relay.ts): sequências pra descartar
+  // pacote velho e buffer de snapshot grande fatiado em pedaços.
   const relayRef = useRef<RelayClient | null>(null);
   const relayEventRef = useRef<RelayHandlers>({});
   const leavingRef = useRef(false);
   const reconnectingRef = useRef(false);
+  const hostRunRef = useRef(0);
   const guestRunRef = useRef(0);
+  const snapshotSeqRef = useRef(0);
   const appliedSnapshotSeqRef = useRef(0);
+  const snapshotChunksRef = useRef(
+    new Map<number, { parts: number; chunks: Map<number, string> }>(),
+  );
   const lastRelaySnapshotAtRef = useRef(0);
   const guestInputSeqRef = useRef(0);
+  const appliedGuestInputSeqRef = useRef([0, 0, 0]);
+  const slowGuestAtRef = useRef(0);
   // Powers picked in recent runs rest in the next ones, so builds stop
   // repeating (gosma + chifre every run was getting old). Saved with the
   // progress on the server, like every other preference.
@@ -1361,7 +1298,7 @@ export function App() {
     [clientId],
   );
 
-  const myIdx = mode === "solo" ? 0 : mySlot;
+  const myIdx = mode === "guest" ? mySlot : 0;
   myIdxRef.current = myIdx;
   const myName = name.trim() || tr("Ameba");
 
@@ -1447,12 +1384,6 @@ export function App() {
     onError: () => {},
   });
 
-  const saveRecord = useMutation({
-    mutationFn: (args: Parameters<typeof api.saveRecord>[0]) => api.saveRecord(args),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["records"] }),
-    onError: () => {},
-  });
-
   const addCoins = useMutation({
     mutationFn: (args: Parameters<typeof api.addCoins>[0]) => api.addCoins(args),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["progress"] }),
@@ -1497,11 +1428,6 @@ export function App() {
   // Switching accounts (sign-in or sync): the session now points at the
   // account's fixed code, and its saved preferences hydrate the menu.
   const switchAccount = useCallback((accountCode: string) => {
-    try {
-      window.localStorage.setItem(ACCOUNT_KEY, accountCode);
-    } catch {
-      /* navegador sem armazenamento: segue só nesta sessão */
-    }
     prefsHydratedRef.current = false;
     prefsDirtyRef.current.clear();
     setClientId(`acct:${accountCode}`);
@@ -1517,7 +1443,7 @@ export function App() {
         setLoginCode("");
         setLoginMsg(
           res.created
-            ? `Conta criada aqui com seu código ${res.accountCode} ✅ Ele continua o mesmo. Se seu progresso está em outro lugar (no Muse ou em outro endereço do jogo), sincroniza com o código comprido aqui embaixo pra trazer ele pra cá. Depois, entrar com o código curtinho carrega o progresso salvo aqui — e se você avançar no outro lugar, é só sincronizar de novo pra trazer o que ganhou lá.`
+            ? `Conta criada aqui com seu código ${res.accountCode} ✅ Ele continua o mesmo. Se seu progresso está em outro lugar (Muse ou navegador), sincroniza com o código comprido aqui embaixo pra trazer ele pra cá. Depois, entrar com o código curtinho carrega o progresso salvo aqui — e se você avançar no outro lugar, é só sincronizar de novo pra trazer o que ganhou lá.`
             : `Você entrou! 🎉 Progresso carregado: 💰 ${res.coins} moedas da loja e ${res.cleared} dificuldade(s) fechada(s). Daqui pra frente tudo que você ganhar fica salvo nessa conta automaticamente.`,
         );
       } else {
@@ -1542,112 +1468,6 @@ export function App() {
     },
     onError: () => setClaimMsg("Não consegui sincronizar agora. Tenta de novo."),
   });
-
-  // Quem está logado neste aparelho (cookie de sessão): carrega uma
-  // vez ao abrir; o progresso já vem da conta pelo servidor.
-  useEffect(() => {
-    let alive = true;
-    void getAuthState().then((state) => {
-      if (!alive) return;
-      setAuthUser(state.user);
-      setAuthStorage(state.storage);
-      setAuthDbReady(state.dbReady);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  const afterAuthChange = useCallback(() => {
-    prefsHydratedRef.current = false;
-    prefsDirtyRef.current.clear();
-    queryClient.invalidateQueries({ queryKey: ["progress"] });
-    queryClient.invalidateQueries({ queryKey: ["records"] });
-    queryClient.invalidateQueries({ queryKey: ["servers"] });
-  }, [queryClient]);
-
-  const submitAuth = useCallback(async () => {
-    const username = authUsername.trim();
-    if (username.length < 3) {
-      setAuthMsg("O nome de usuário precisa ter pelo menos 3 caracteres.");
-      return;
-    }
-    if (authPassword.length < 6) {
-      setAuthMsg("A senha precisa ter pelo menos 6 caracteres.");
-      return;
-    }
-    if (authMode === "criar" && authPassword !== authPassword2) {
-      setAuthMsg("As senhas não batem. Confere aí e tenta de novo.");
-      return;
-    }
-    setAuthBusy(true);
-    setAuthMsg("");
-    try {
-      const result =
-        authMode === "criar"
-          ? await registerAccount({
-              username,
-              password: authPassword,
-              currentClientId: clientId,
-              linkCode: authLinkCode.trim() || undefined,
-            })
-          : await loginAccount({ username, password: authPassword });
-      setAuthUser(result.user);
-      setAuthStorage(result.storage);
-      setAuthDbReady(result.dbReady);
-      setAuthPassword("");
-      setAuthPassword2("");
-      setAuthLinkCode("");
-      afterAuthChange();
-      setAuthMsg(
-        authMode === "criar"
-          ? `Conta criada, ${result.user?.username}! 🎉 Seu progresso (${result.coins} moedas, ${result.cleared} dificuldade(s) fechada(s)) agora mora na sua conta: entra com usuário e senha em qualquer aparelho que ele vem junto, sem código nenhum.`
-          : `Você entrou, ${result.user?.username}! 🎉 Progresso carregado: ${result.coins} moedas e ${result.cleared} dificuldade(s) fechada(s). Tudo que você ganhar fica salvo na conta automaticamente.`,
-      );
-    } catch (err) {
-      setAuthMsg(err instanceof Error ? err.message : "Não consegui agora. Tenta de novo.");
-    } finally {
-      setAuthBusy(false);
-    }
-  }, [authMode, authUsername, authPassword, authPassword2, authLinkCode, clientId, afterAuthChange]);
-
-  const submitLogout = useCallback(async () => {
-    setAuthBusy(true);
-    try {
-      const state = await logoutAccount();
-      setAuthUser(null);
-      setAuthStorage(state.storage);
-      setAuthDbReady(state.dbReady);
-      afterAuthChange();
-      setAuthMsg("Você saiu da conta neste aparelho. Seu progresso continua salvo nela — é só entrar com usuário e senha de novo, aqui ou em outro aparelho.");
-    } catch {
-      setAuthMsg("Não consegui sair agora. Tenta de novo.");
-    } finally {
-      setAuthBusy(false);
-    }
-  }, [afterAuthChange]);
-
-  const submitLinkCode = useCallback(async () => {
-    if (authLinkCode.trim().length < 6) {
-      setAuthMsg("Cola seu código fixo (AMEBA-XXXX-XXXX) pra vincular.");
-      return;
-    }
-    setAuthBusy(true);
-    setAuthMsg("");
-    try {
-      const result = await linkAccountCode(authLinkCode.trim());
-      setAuthUser(result.user);
-      setAuthStorage(result.storage);
-      setAuthDbReady(result.dbReady);
-      setAuthLinkCode("");
-      afterAuthChange();
-      setAuthMsg(`Código vinculado! 🎉 O progresso dele foi juntado na sua conta: agora são ${result.coins} moedas e ${result.cleared} dificuldade(s) fechada(s), e nada foi apagado.`);
-    } catch (err) {
-      setAuthMsg(err instanceof Error ? err.message : "Não consegui vincular agora. Tenta de novo.");
-    } finally {
-      setAuthBusy(false);
-    }
-  }, [authLinkCode, afterAuthChange]);
 
   const savePreferences = useMutation({
     mutationFn: (args: Parameters<typeof api.savePreferences>[0]) =>
@@ -1730,9 +1550,6 @@ export function App() {
   // exactly once, however the run ends: death, quitting to the menu or
   // restarting. Essence is the permanent talent XP.
   const creditRunCoins = useCallback(() => {
-    // No coop quem credita é o servidor da sala (uma vez por jogador);
-    // creditar aqui também dobraria moedas e essência.
-    if (modeRef.current !== "solo") return;
     if (coinsCreditedRef.current) return;
     const state = stateRef.current;
     const me = state?.players[myIdxRef.current];
@@ -1794,7 +1611,6 @@ export function App() {
   // or restarting) — so an endless run records the final wave reached,
   // not just wave 20.
   const saveFinalRecord = useCallback(() => {
-    if (modeRef.current !== "solo") return; // coop: o servidor salva
     if (overSavedRef.current) return;
     const state = stateRef.current;
     if (!state || state.t <= 8) return;
@@ -1974,14 +1790,166 @@ export function App() {
   );
 
   // ---------- transporte do coop ----------
-  // A partida é simulada no servidor do jogo (match.ts): todos os
-  // clientes, inclusive quem criou a sala, só mandam input e
-  // renderizam os snapshots que o servidor manda pra todo mundo ao
-  // mesmo tempo, com predição local da própria ameba. Ninguém hospeda
-  // nada no celular, então o ping é o mesmo pra todos.
+  // Inputs dos convidados e snapshots do anfitrião viajam pelo banco
+  // do Space (polling a ~15/s), com predição/extrapolação no
+  // convidado. A conexão rápida externa está desligada: ela bloqueava
+  // a sincronização do link público (ver relay.ts).
+  const effectiveRoster = useCallback((): RosterPlayer[] => {
+    const rosterNow = rosterRef.current;
+    if (rosterNow.length >= 2) {
+      return rosterNow.map((pl, i) =>
+        i === 0
+          ? {
+              ...pl,
+              name: myName,
+              skin: selSkin,
+              accessory: equippedAccessory,
+              unlocks: myUnlocked,
+              avoid: lastPicksRef.current,
+              talents: myTalents,
+            }
+          : pl,
+      );
+    }
+    const state = stateRef.current;
+    if (state && state.players.length >= 2) {
+      return state.players.map((pl) => ({
+        name: pl.name,
+        skin: pl.skin,
+        accessory: pl.accessory,
+        unlocks: [],
+        avoid: [],
+        talents: pl.talents,
+      }));
+    }
+    return rosterNow;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myName, selSkin, equippedAccessory, myUnlocked, myTalents]);
+
+  const broadcastStart = useCallback(() => {
+    const client = relayRef.current;
+    if (!client?.isOpen || modeRef.current !== "host") return;
+    if (hostRunRef.current < 1) hostRunRef.current = 1;
+    client.sendRelay({
+      kind: "start",
+      runId: hostRunRef.current,
+      difficulty: stateRef.current?.difficulty ?? roomDifficultyRef.current,
+      roster: effectiveRoster(),
+    });
+  }, [effectiveRoster]);
+
+  const sendRelaySnapshot = useCallback((): boolean => {
+    const client = relayRef.current;
+    const state = stateRef.current;
+    if (!client?.isOpen || !state || modeRef.current !== "host") return false;
+    // Cano entupido: pula este snapshot sem drenar os eventos; o
+    // próximo sai fresquinho com tudo junto.
+    if (client.bufferedAmount > 512_000) return false;
+    const snapshot = serialize(state);
+    eventsSeenRef.current = 0;
+    snapshotSeqRef.current = Math.max(snapshotSeqRef.current + 1, Date.now());
+    const seq = snapshotSeqRef.current;
+    const CHUNK = 24_000;
+    const parts = Math.max(1, Math.ceil(snapshot.length / CHUNK));
+    for (let part = 0; part < parts; part++) {
+      const ok = client.sendRelay({
+        kind: "snapshot",
+        seq,
+        part,
+        parts,
+        data: snapshot.slice(part * CHUNK, (part + 1) * CHUNK),
+      });
+      if (!ok) return false;
+    }
+    return true;
+  }, []);
+
+  const applyGuestWireInput = useCallback((slot: number, gi: GuestWireInput) => {
+    const state = stateRef.current;
+    if (!state || slot < 0 || slot > 2) return;
+    if (typeof gi.seq === "number") {
+      if (gi.seq <= (appliedGuestInputSeqRef.current[slot] ?? 0)) return;
+      appliedGuestInputSeqRef.current[slot] = gi.seq;
+    }
+    if (gi.transport === "slow") slowGuestAtRef.current = Date.now();
+    const playerIdx = slot + 1;
+    guestInputsRef.current[slot] = {
+      x: gi.x || 0,
+      y: gi.y || 0,
+      dash: Boolean(gi.dash),
+      actives: [],
+    };
+    if (gi.activeId && gi.activeSeq && gi.activeSeq > (appliedActiveSeq.current[slot] ?? 0)) {
+      appliedActiveSeq.current[slot] = gi.activeSeq;
+      const giRef = guestInputsRef.current[slot];
+      if (giRef) giRef.actives = [gi.activeId];
+    }
+    if (gi.choice && gi.choiceSeq && gi.choiceSeq > (appliedChoiceSeq.current[slot] ?? 0)) {
+      appliedChoiceSeq.current[slot] = gi.choiceSeq;
+      applyChoice(state, playerIdx, gi.choice);
+    }
+    if (gi.buyId && gi.buySeq && gi.buySeq > (appliedBuySeq.current[slot] ?? 0)) {
+      appliedBuySeq.current[slot] = gi.buySeq;
+      buyPassive(state, playerIdx, gi.buyId);
+    }
+    if (gi.sellId && gi.sellSeq && gi.sellSeq > (appliedSellSeq.current[slot] ?? 0)) {
+      appliedSellSeq.current[slot] = gi.sellSeq;
+      sellPassive(state, playerIdx, gi.sellId);
+    }
+    if (gi.rerollSeq && gi.rerollSeq > (appliedRerollSeq.current[slot] ?? 0)) {
+      appliedRerollSeq.current[slot] = gi.rerollSeq;
+      rerollShop(state, playerIdx);
+    }
+    if (gi.readySeq && gi.readySeq > (appliedReadySeq.current[slot] ?? 0)) {
+      appliedReadySeq.current[slot] = gi.readySeq;
+      setReady(state, playerIdx, Boolean(gi.ready));
+    }
+    if (gi.choiceRerollSeq && gi.choiceRerollSeq > (appliedChoiceRerollSeq.current[slot] ?? 0)) {
+      appliedChoiceRerollSeq.current[slot] = gi.choiceRerollSeq;
+      rerollChoice(state, playerIdx);
+    }
+    if (gi.banId && gi.banSeq && gi.banSeq > (appliedBanSeq.current[slot] ?? 0)) {
+      appliedBanSeq.current[slot] = gi.banSeq;
+      banPower(state, playerIdx, gi.banId);
+    }
+    if (gi.eventId && gi.eventSeq && gi.eventSeq > (appliedEventSeq.current[slot] ?? 0)) {
+      appliedEventSeq.current[slot] = gi.eventSeq;
+      if (gi.eventId === "__skip") skipEvent(state, playerIdx);
+      else chooseEvent(state, playerIdx, gi.eventId);
+    }
+    if (
+      gi.signalId &&
+      gi.signalSeq &&
+      gi.signalSeq > (appliedSignalSeq.current[slot] ?? 0) &&
+      SIGNAL_DEFS.some((d) => d.id === gi.signalId)
+    ) {
+      appliedSignalSeq.current[slot] = gi.signalSeq;
+      const giRef = guestInputsRef.current[slot];
+      // Primeiro sinal pendente vence (anti-spam do núcleo decide).
+      if (giRef && !giRef.signal) {
+        giRef.signal = { kind: gi.signalId as SignalKind, seq: gi.signalSeq };
+      }
+    }
+  }, []);
+
   const applyGuestSnapshot = useCallback(
     (snapshot: string) => {
-      if (modeRef.current === "solo") return;
+      if (modeRef.current !== "guest") return;
+      if (screenRef.current === "lobby") {
+        const rosterNow = rosterRef.current;
+        if (rosterNow.length < 2) return;
+        startGame(
+          rosterNow.map((pl) => pl.name),
+          {
+            difficulty: roomDifficultyRef.current,
+            skins: rosterNow.map((pl) => pl.skin),
+            unlocks: rosterNow.map((pl) => pl.unlocks),
+            accessories: rosterNow.map((pl) => pl.accessory),
+            avoids: rosterNow.map((pl) => pl.avoid),
+            talents: rosterNow.map((pl) => pl.talents),
+          },
+        );
+      }
       if (!targetRef.current || snapshot === lastSnapshotRef.current) return;
       lastSnapshotRef.current = snapshot;
       snapshotAtRef.current = performance.now();
@@ -1989,12 +1957,33 @@ export function App() {
         0.45,
         Math.max(0.03, netRttRef.current / 2000 + 0.03),
       );
+      const wasOver = stateRef.current?.over ?? false;
       const events = deserialize(snapshot, targetRef.current);
       if (events.length > 0) handleEvents(events);
+      // Anfitrião recomeçou: reseta a tela pra nova partida.
+      if (wasOver && !targetRef.current.over) {
+        saveFinalRecord();
+        creditRunCoins();
+        const names = targetRef.current.players.map((p) => p.name);
+        stateRef.current = createGame(names, {
+          difficulty: targetRef.current.difficulty,
+          skins: targetRef.current.players.map((p) => p.skin),
+          accessories: targetRef.current.players.map((p) => p.accessory),
+          talents: targetRef.current.players.map((p) => p.talents),
+          map: targetRef.current.map,
+        });
+        overSavedRef.current = false;
+        victorySavedRef.current = false;
+        coinsCreditedRef.current = false;
+        predRef.current = { dashT: 0, dashCd: 0, dashLatched: false };
+        guestFxRef.current = { projsSrc: null, alliesSrc: null, meteorsSrc: null };
+        setShowOver(false);
+        setShowVictory(false);
+        setShopMinimized(false);
+      }
     },
-    [handleEvents],
+    [startGame, handleEvents, saveFinalRecord, creditRunCoins],
   );
-
 
   const buildGuestWireInput = useCallback(
     (captureDash: boolean, transport: string): GuestWireInput => {
@@ -2036,53 +2025,19 @@ export function App() {
     [],
   );
 
-  // Elenco/estado da sala vindos do servidor autoritativo.
-  const applyRoomInfo = useCallback(
-    (info: RelayRoomInfo, updateSlot = false) => {
-      const sorted = [...info.players].sort((a, b) => a.slot - b.slot);
-      setRoster(
-        sorted.map((pl) => ({
-          name: pl.name,
-          skin: pl.skin,
-          accessory: pl.accessory,
-          unlocks: [],
-          avoid: [],
-          talents: {},
-          connected: pl.connected,
-          leader: pl.leader,
-        })),
-      );
-      setRoomDifficulty(info.difficulty);
-      setRoomIsPublic(info.isPublic);
-      setRoomServerName(info.serverName);
-      const leader = sorted.find((pl) => pl.leader);
-      if (leader) setHostName(leader.name);
-      if (updateSlot && info.youSlot >= 0) {
-        lobbySlotRef.current = info.youSlot;
-        if (screenRef.current !== "game") setMySlot(info.youSlot);
-      }
-      if (modeRef.current !== "solo") {
-        setMode(info.leaderSlot === lobbySlotRef.current ? "host" : "guest");
-      }
-    },
-    [],
-  );
-
   const makeRelayHandlers = useCallback(
     (holder: { client: RelayClient | null }): RelayHandlers => ({
       onPing: (ms) => {
         netRttRef.current = netRttRef.current * 0.6 + ms * 0.4;
         setNetPing((prev) => Math.round(prev === null ? ms : prev * 0.6 + ms * 0.4));
       },
-      onSnapshot: (data, seq, runId) =>
-        relayEventRef.current.onSnapshot?.(data, seq, runId),
-      onStart: (info) => relayEventRef.current.onStart?.(info),
-      onRoomState: (room) => relayEventRef.current.onRoomState?.(room),
-      onPlayerJoined: (player) =>
-        relayEventRef.current.onPlayerJoined?.(player),
-      onPlayerLeft: (player) => relayEventRef.current.onPlayerLeft?.(player),
-      onRewards: (coins, essence) =>
-        relayEventRef.current.onRewards?.(coins, essence),
+      onRelay: (from, data) => relayEventRef.current.onRelay?.(from, data),
+      onPlayerJoined: (player, players) =>
+        relayEventRef.current.onPlayerJoined?.(player, players),
+      onPlayerLeft: (player, players) =>
+        relayEventRef.current.onPlayerLeft?.(player, players),
+      onRoomClosed: (code, reason) =>
+        relayEventRef.current.onRoomClosed?.(code, reason),
       onClose: (intentional) => {
         if (intentional || leavingRef.current) return;
         if (relayRef.current !== holder.client) return;
@@ -2094,6 +2049,8 @@ export function App() {
 
   const connectRelayClient = useCallback(
     async (opts: { wakeMs: number; wsMs: number; quiet?: boolean }) => {
+      // Sem conexão rápida nesta versão (ver relay.ts): a tentativa
+      // falha na hora e o chamador segue pelo banco do Space.
       const holder: { client: RelayClient | null } = { client: null };
       const client = await RelayClient.connect(
         makeRelayHandlers(holder),
@@ -2106,143 +2063,178 @@ export function App() {
     [makeRelayHandlers],
   );
 
-  // A conexão caiu: volta pra mesma sala com a mesma identidade. O
-  // servidor guarda a vaga e a ameba por um tempo e manda o estado
-  // atual (start + snapshot) assim que a gente entra de novo — a
-  // partida continua no servidor enquanto isso, pra todo mundo.
   const attemptRelayReconnect = useCallback(async () => {
     if (reconnectingRef.current || leavingRef.current) return;
     const code = roomRef.current;
-    if (!code || modeRef.current === "solo") return;
+    const modeNow = modeRef.current;
+    if (!code || (modeNow !== "host" && modeNow !== "guest")) return;
     if (screenRef.current !== "lobby" && screenRef.current !== "game") return;
     reconnectingRef.current = true;
-    relayRef.current = null;
     setNetTransport("reconnecting");
     setNetMessage(
       "🔄 A conexão da sala caiu — tentando voltar pra mesma sala.",
     );
     const delays = [400, 1000, 2000, 3500, 5000, 7000, 9000, 12000];
     try {
-      for (let attempt = 0; ; attempt++) {
-        const delay = delays[Math.min(attempt, delays.length - 1)] ?? 12000;
+      for (const delay of delays) {
         await new Promise((resolve) => window.setTimeout(resolve, delay));
         if (leavingRef.current || roomRef.current !== code) return;
         try {
-          const client = await connectRelayClient({
-            wakeMs: 8_000,
-            wsMs: 8_000,
-            quiet: true,
-          });
-          const info = await client.joinRoom(code, {
-            clientId,
-            name: myName,
-            skin: selSkin,
-            accessory: equippedAccessory,
-          });
-          relayRef.current = client;
-          applyRoomInfo(info, true);
-          setNetTransport("relay");
-          setNetMessage("🛰️ Reconectado na sala!");
-          client.ping();
-          pushToast("🛰️ Conexão de volta", "Reconectado na mesma sala.", "#2ee6a8");
-          return;
-        } catch (e) {
-          if (e instanceof RelayError && e.code === "room_not_found") {
-            // A sala expirou no servidor (todo mundo sumiu por muito
-            // tempo): volta pro menu em vez de tentar pra sempre.
-            setNetTransport("idle");
-            setNetPing(null);
-            setNetMessage("");
-            pushToast(
-              "🚪 Sala encerrada",
-              "A sala fechou no servidor. Cria outra e chama os amigos!",
-              "#ff8a5c",
-            );
-            setScreen("menu");
-            setRoomCode("");
-            setRoster([]);
-            stateRef.current = null;
-            return;
+          let client = relayRef.current;
+          if (!client?.isOpen) {
+            client = await connectRelayClient({
+              wakeMs: 8_000,
+              wsMs: 8_000,
+              quiet: true,
+            });
           }
-          // Rede piscando, servidor acordando: espera e tenta de novo.
+          if (modeNow === "host") {
+            await client.createRoom(myName, code);
+          } else {
+            await client.joinRoom(code, myName);
+          }
+          relayRef.current = client;
+          setNetTransport("relay");
+          setNetMessage("⚡ Reconectado na sala!");
+          client.ping();
+          if (modeNow === "guest") {
+            client.sendRelay({
+              kind: "hello",
+              slot: mySlotRef.current,
+              name: myName,
+            });
+          } else if (screenRef.current === "game") {
+            broadcastStart();
+            sendRelaySnapshot();
+          }
+          pushToast("⚡ Conexão de volta", "Reconectado na mesma sala.", "#2ee6a8");
+          return;
+        } catch {
+          // Sala ainda não recriada pelo anfitrião, código ainda em
+          // limpeza, rede piscando: espera e tenta de novo.
         }
+      }
+      if (!leavingRef.current && roomRef.current === code) {
+        relayRef.current = null;
+        setNetTransport("slow");
+        setNetPing(null);
+        setNetMessage(
+          "👥 Seguindo na sala pelo caminho normal. O jogo continua.",
+        );
+        pushToast(
+          "👥 Coop online",
+          "A partida segue pelo caminho normal.",
+          "#ffc24d",
+        );
       }
     } finally {
       reconnectingRef.current = false;
     }
-  }, [
-    connectRelayClient,
-    myName,
-    selSkin,
-    equippedAccessory,
-    clientId,
-    applyRoomInfo,
-    pushToast,
-  ]);
+  }, [connectRelayClient, myName, broadcastStart, sendRelaySnapshot, pushToast]);
 
-  // Handlers do servidor da sala com as closures mais recentes (a
-  // conexão vive entre renders; quem trata cada mensagem é sempre a
-  // versão atual).
+  // Handlers do relay com as closures mais recentes (a conexão vive
+  // entre renders; quem trata cada mensagem é sempre a versão atual).
   relayEventRef.current = {
-    onSnapshot: (data, seq) => {
-      if (seq <= appliedSnapshotSeqRef.current) return;
-      appliedSnapshotSeqRef.current = seq;
-      lastRelaySnapshotAtRef.current = Date.now();
-      applyGuestSnapshot(data);
-    },
-    onStart: (info) => {
-      setRoomCode(info.code);
-      setMode(info.leader ? "host" : "guest");
-      setRoomDifficulty(info.difficulty);
-      if (
-        info.runId === guestRunRef.current &&
-        screenRef.current === "game" &&
-        stateRef.current
-      ) {
-        // Reconexão na mesma partida: só confirma meu índice e segue
-        // recebendo snapshot, sem resetar a tela.
-        setMySlot(info.yourIdx);
+    onRelay: (_from, data) => {
+      const msg = data as {
+        kind?: string;
+        slot?: number;
+        input?: GuestWireInput;
+        runId?: number;
+        difficulty?: number;
+        roster?: RosterPlayer[];
+        seq?: number;
+        part?: number;
+        parts?: number;
+        data?: string;
+      } | null;
+      if (!msg || typeof msg.kind !== "string") return;
+      if (modeRef.current === "host") {
+        if (msg.kind === "input" && msg.input) {
+          const slot =
+            typeof msg.input.slot === "number" ? msg.input.slot - 1 : -1;
+          applyGuestWireInput(slot, msg.input);
+        } else if (msg.kind === "hello" && screenRef.current === "game") {
+          broadcastStart();
+          sendRelaySnapshot();
+        }
         return;
       }
-      guestRunRef.current = info.runId;
-      appliedSnapshotSeqRef.current = 0;
-      lastSnapshotRef.current = null;
-      setMySlot(info.yourIdx);
-      setRoster(
-        info.roster.map((pl) => ({ ...pl, connected: true })),
-      );
-      startGame(
-        info.roster.map((pl) => pl.name),
-        {
-          difficulty: info.difficulty,
-          skins: info.roster.map((pl) => pl.skin),
-          unlocks: info.roster.map((pl) => pl.unlocks),
-          accessories: info.roster.map((pl) => pl.accessory),
-          avoids: info.roster.map((pl) => pl.avoid),
-          talents: info.roster.map((pl) => pl.talents),
-        },
-      );
-    },
-    onRoomState: (info) => {
-      applyRoomInfo(info);
+      if (modeRef.current !== "guest") return;
+      if (msg.kind === "start" && Array.isArray(msg.roster) && msg.roster.length >= 2) {
+        const runId = typeof msg.runId === "number" ? msg.runId : 0;
+        if (runId > 0 && runId === guestRunRef.current && screenRef.current === "game") {
+          return;
+        }
+        if (stateRef.current?.over) {
+          saveFinalRecord();
+          creditRunCoins();
+        }
+        guestRunRef.current = runId;
+        setRoster(msg.roster);
+        if (typeof msg.difficulty === "number") setRoomDifficulty(msg.difficulty);
+        startGame(
+          msg.roster.map((pl) => pl.name),
+          {
+            difficulty: msg.difficulty ?? roomDifficultyRef.current,
+            skins: msg.roster.map((pl) => pl.skin),
+            unlocks: msg.roster.map((pl) => pl.unlocks),
+            accessories: msg.roster.map((pl) => pl.accessory),
+            avoids: msg.roster.map((pl) => pl.avoid),
+            talents: msg.roster.map((pl) => pl.talents),
+          },
+        );
+      } else if (
+        msg.kind === "snapshot" &&
+        typeof msg.seq === "number" &&
+        typeof msg.part === "number" &&
+        typeof msg.parts === "number" &&
+        typeof msg.data === "string"
+      ) {
+        if (msg.seq <= appliedSnapshotSeqRef.current) return;
+        let entry = snapshotChunksRef.current.get(msg.seq);
+        if (!entry) {
+          entry = { parts: msg.parts, chunks: new Map() };
+          snapshotChunksRef.current.set(msg.seq, entry);
+          // Só interessa o snapshot mais novo; descarta os velhos.
+          for (const key of snapshotChunksRef.current.keys()) {
+            if (key < msg.seq) snapshotChunksRef.current.delete(key);
+          }
+        }
+        entry.chunks.set(msg.part, msg.data);
+        if (entry.chunks.size >= entry.parts) {
+          let snapshot = "";
+          for (let i = 0; i < entry.parts; i++) {
+            snapshot += entry.chunks.get(i) ?? "";
+          }
+          snapshotChunksRef.current.delete(msg.seq);
+          appliedSnapshotSeqRef.current = msg.seq;
+          lastRelaySnapshotAtRef.current = Date.now();
+          applyGuestSnapshot(snapshot);
+        }
+      }
     },
     onPlayerJoined: (player) => {
       setNetMessage(`👋 ${player.name} entrou na sala.`);
+      if (modeRef.current === "host" && screenRef.current === "game") {
+        broadcastStart();
+        sendRelaySnapshot();
+      }
     },
     onPlayerLeft: (player) => {
-      setNetMessage(
-        `👋 ${player.name} saiu — a partida continua no servidor.`,
-      );
+      setNetMessage(`👋 ${player.name} saiu da sala.`);
     },
-    onRewards: (coins, essence) => {
-      const parts: string[] = [];
-      if (coins > 0) parts.push(`🪙 +${coins} moedas`);
-      if (essence > 0) parts.push(`✨ +${essence} essência`);
-      if (parts.length > 0) {
-        pushToast("🏦 Recompensas salvas", parts.join(" · "), "#ffc24d");
+    onRoomClosed: (_code, reason) => {
+      if (leavingRef.current || modeRef.current !== "guest") return;
+      if (reason === "host_left") {
+        relayRef.current = null;
+        setNetTransport("slow");
+        setNetPing(null);
+        setNetMessage("🚪 O anfitrião saiu e fechou a sala.");
+        pushToast("🚪 Sala fechada", "O anfitrião saiu da sala.", "#ff8a5c");
+        return;
       }
-      queryClient.invalidateQueries({ queryKey: ["progress"] });
-      queryClient.invalidateQueries({ queryKey: ["records"] });
+      void attemptRelayReconnect();
     },
     onClose: () => {
       void attemptRelayReconnect();
@@ -2270,9 +2262,9 @@ export function App() {
     const st = styles[netTransport];
     const label =
       netTransport === "relay"
-        ? tf("🛰️ Servidor da sala{0}", netPing !== null ? tf(" · ping {0} ms", netPing) : "")
+        ? tf("⚡ Conexão rápida{0}", netPing !== null ? ` · ping ${netPing} ms` : "")
         : netTransport === "slow"
-          ? tr("👥 Coop online")
+          ? tr("👥 Coop online · modo compatível")
           : netMessage;
     if (!label) return null;
     return (
@@ -2291,11 +2283,6 @@ export function App() {
 
   // ---------- menu actions ----------
   const playSolo = (daily: string | null = null, weekly: string | null = null) => {
-    if (isOffensiveName(myName)) {
-      setLobbyError(OFFENSIVE_NAME_MESSAGE);
-      pushToast("🚫 Nome ofensivo", OFFENSIVE_NAME_MESSAGE, "#ff8a5c");
-      return;
-    }
     soundRef.current.ensure();
     prefsDirtyRef.current.add("name");
     persistPreferences({ name: name.trim() });
@@ -2373,10 +2360,6 @@ export function App() {
   };
 
   const createRoom = async () => {
-    if (isOffensiveName(myName) || isOffensiveName(serverName)) {
-      setLobbyError(OFFENSIVE_NAME_MESSAGE);
-      return;
-    }
     soundRef.current.ensure();
     prefsDirtyRef.current.add("name");
     persistPreferences({ name: name.trim() });
@@ -2384,26 +2367,23 @@ export function App() {
     setLobbyError("");
     leavingRef.current = false;
     let relayClient: RelayClient | null = null;
+    let relayCode = "";
     try {
-      // A sala nasce no servidor autoritativo (é ele quem simula a
-      // partida; quem cria é só o jogador 1). A ação createRoom só
-      // registra a sala pra lista pública, com o mesmo código.
-      let created: Awaited<ReturnType<typeof api.createRoom>> | null = null;
-      let info: RelayRoomInfo | null = null;
-      for (let attempt = 0; attempt < 3; attempt++) {
+      // A sala nasce no Space (lista pública, elenco e transporte do
+      // coop pelo banco). A tentativa de conexão rápida falha na hora
+      // nesta versão (ver relay.ts).
+      try {
         relayClient = await connectRelayClient({ wakeMs: 60_000, wsMs: 15_000 });
-        info = await relayClient.createRoom({
-          clientId,
-          name: myName,
-          skin: selSkin,
-          accessory: equippedAccessory,
-          strain,
-          modifiers: selModifiers,
-          totalWaves: shortRun ? 10 : TOTAL_WAVES,
-          difficulty: selDifficulty,
-          isPublic: hostPublic,
-          serverName: serverName.trim(),
-        });
+        const createdRelay = await relayClient.createRoom(myName);
+        relayCode = createdRelay.code;
+      } catch {
+        relayClient?.leaveAndClose();
+        relayClient = null;
+        relayCode = "";
+      }
+
+      let created: Awaited<ReturnType<typeof api.createRoom>> | null = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
         created = await api.createRoom({
           clientId,
           name: myName,
@@ -2412,51 +2392,63 @@ export function App() {
           accessory: equippedAccessory,
           isPublic: hostPublic,
           serverName: serverName.trim(),
-          preferredCode: info.code,
+          ...(relayCode ? { preferredCode: relayCode } : {}),
         });
         if (created.ok) break;
-        // Código colidiu com uma sala ativa no banco: sorteia outro.
+        // Código colidiu com uma sala ativa: sorteia outro código.
+        if (!relayClient || created.error !== "code_in_use" || attempt === 2) break;
         relayClient.leaveAndClose();
-        relayClient = null;
-        info = null;
-        if (created.error !== "code_in_use" || attempt === 2) break;
+        relayClient = await connectRelayClient({ wakeMs: 8_000, wsMs: 8_000, quiet: true });
+        relayCode = (await relayClient.createRoom(myName)).code;
       }
-      if (!created?.ok || !info || !relayClient) {
+      if (!created?.ok) {
         relayClient?.leaveAndClose();
         setLobbyError("Não consegui criar a sala agora. Tenta de novo.");
         setNetTransport("idle");
         return;
       }
+
       relayRef.current = relayClient;
-      appliedSnapshotSeqRef.current = 0;
+      if (relayClient) {
+        setNetTransport("relay");
+        setNetMessage("⚡ Sala criada! Passa o código pros amigos.");
+        relayClient.ping();
+      } else {
+        setNetTransport("slow");
+        setNetPing(null);
+        setNetMessage(
+          "👥 Sala criada! Passa o código pros amigos. Modo compatível: pode ter um atrasinho pra quem entra.",
+        );
+      }
       setMode("host");
-      setRoomCode(info.code);
+      setMySlot(0);
+      setRoomCode(created.code);
+      setRoomIsPublic(created.isPublic);
+      setRoomServerName(created.serverName);
       setRoomCodeCopied(false);
-      applyRoomInfo(info, true);
-      setNetTransport("relay");
-      setNetMessage(
-        "🛰️ Sala criada no servidor! Passa o código pros amigos — a partida roda no servidor, com o mesmo ping pra todo mundo.",
-      );
-      relayClient.ping();
+      setHostName(myName);
+      setRoster([
+        {
+          name: myName,
+          skin: selSkin,
+          accessory: equippedAccessory,
+          unlocks: myUnlocked,
+          avoid: lastPicksRef.current,
+          talents: myTalents,
+        },
+      ]);
+      setRoomDifficulty(selDifficulty);
       setScreen("lobby");
     } catch (e) {
       relayClient?.leaveAndClose();
       setNetTransport("idle");
-      setLobbyError(
-        e instanceof RelayError && e.code === "offensive_name"
-          ? OFFENSIVE_NAME_MESSAGE
-          : "Não consegui conectar no servidor da sala. Confere a internet e tenta de novo.",
-      );
+      setLobbyError(e instanceof Error ? e.message : "Não consegui criar a sala.");
     } finally {
       setBusy(false);
     }
   };
 
   const joinRoom = async (rawCode?: string) => {
-    if (isOffensiveName(myName)) {
-      setLobbyError(OFFENSIVE_NAME_MESSAGE);
-      return;
-    }
     soundRef.current.ensure();
     prefsDirtyRef.current.add("name");
     persistPreferences({ name: name.trim() });
@@ -2469,56 +2461,69 @@ export function App() {
     setLobbyError("");
     leavingRef.current = false;
     let relayClient: RelayClient | null = null;
+    let relayErrorCode = "";
+    // Entra pelo Space e joga no transporte pelo banco. A tentativa
+    // de conexão rápida falha na hora nesta versão (ver relay.ts).
+    if (/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{5}$/.test(code)) {
+      try {
+        relayClient = await connectRelayClient({ wakeMs: 60_000, wsMs: 15_000 });
+        await relayClient.joinRoom(code, myName);
+      } catch (e) {
+        relayErrorCode = e instanceof RelayError ? e.code : "connect_failed";
+        relayClient?.leaveAndClose();
+        relayClient = null;
+      }
+    }
     try {
-      relayClient = await connectRelayClient({ wakeMs: 60_000, wsMs: 15_000 });
-      const info = await relayClient.joinRoom(code, {
+      const res = await api.joinRoom({
+        code,
         clientId,
         name: myName,
         skin: selSkin,
         accessory: equippedAccessory,
-        strain,
+        avoid: lastPicksRef.current,
       });
-      relayRef.current = relayClient;
-      appliedSnapshotSeqRef.current = 0;
-      setMode(info.leader ? "host" : "guest");
-      setRoomCode(code);
-      setRoomCodeCopied(false);
-      applyRoomInfo(info, true);
-      setNetTransport("relay");
-      relayClient.ping();
-      if (info.phase === "playing") {
-        // Entrada no meio da partida: o servidor já mandou start +
-        // snapshot; a tela de jogo assume daqui.
-        setNetMessage("🛰️ Você entrou na partida!");
-        if (screenRef.current !== "game") setScreen("lobby");
-      } else {
-        setNetMessage("🛰️ Você entrou na sala!");
-        // Registro no banco pra lista pública/elenco (o servidor da
-        // sala espelha o estado de qualquer forma).
-        try {
-          await api.joinRoom({
-            code,
-            clientId,
-            name: myName,
-            skin: selSkin,
-            accessory: equippedAccessory,
-            avoid: lastPicksRef.current,
-          });
-        } catch {
-          /* a sala no servidor é a que vale */
-        }
-        setScreen("lobby");
+      if (!res.ok || !res.room) {
+        relayClient?.leaveAndClose();
+        setNetTransport("idle");
+        setLobbyError(
+          relayErrorCode === "room_full"
+            ? relayErrorText("room_full")
+            : (res.error ?? "Não consegui entrar na sala."),
+        );
+        return;
       }
+      relayRef.current = relayClient;
+      if (relayClient) {
+        setNetTransport("relay");
+        setNetMessage("⚡ Você entrou na sala!");
+        relayClient.ping();
+        relayClient.sendRelay({
+          kind: "hello",
+          slot: Math.max(1, res.slot),
+          name: myName,
+        });
+      } else {
+        setNetTransport("slow");
+        setNetPing(null);
+        setNetMessage(
+          "👥 Você entrou na sala! Espera o anfitrião começar. Modo compatível: pode ter um atrasinho."
+        );
+      }
+      setMode("guest");
+      setMySlot(Math.max(1, res.slot));
+      setRoomCode(code);
+      setRoomIsPublic(res.room.isPublic);
+      setRoomServerName(res.room.serverName);
+      setRoomCodeCopied(false);
+      setHostName(res.room.hostName);
+      setRoster(res.room.players);
+      setRoomDifficulty(res.room.difficulty);
+      setScreen("lobby");
     } catch (e) {
       relayClient?.leaveAndClose();
       setNetTransport("idle");
-      setLobbyError(
-        e instanceof RelayError
-          ? e.code === "offensive_name"
-            ? OFFENSIVE_NAME_MESSAGE
-            : relayErrorText(e.code)
-          : "Não consegui conectar no servidor da sala. Confere a internet e tenta de novo.",
-      );
+      setLobbyError(e instanceof Error ? e.message : "Não consegui entrar na sala.");
     } finally {
       setBusy(false);
     }
@@ -2530,29 +2535,55 @@ export function App() {
     window.scrollTo(0, 0);
   }, [screen]);
 
-  // Lobby: o elenco vem do servidor da sala (room_state). Este polling
-  // só mantém a sala pública viva na lista (heartbeat no banco).
+  // Lobby polling: everyone watches the roster fill up (up to 4 amebas);
+  // guests jump into the game when the host's first snapshot arrives.
   useEffect(() => {
     if (screen !== "lobby" || !roomCode) return;
+    let alive = true;
     const poll = async () => {
       try {
-        await api.getRoom({ code: roomCode, clientId });
+        const { room, yourSlot } = await api.getRoom({ code: roomCode, clientId });
+        if (!alive || !room) return;
+        setHostName(room.hostName);
+        setRoomIsPublic(room.isPublic);
+        setRoomServerName(room.serverName);
+        setRoomDifficulty(room.difficulty);
+        setRoster(room.players);
+        if (mode === "guest" && yourSlot >= 1) setMySlot(yourSlot);
+        if (
+          mode === "guest" &&
+          room.snapshot &&
+          room.snapshot !== lastSnapshotRef.current
+        ) {
+          const names = room.players.map((pl) => pl.name);
+          myStartBonus();
+          startGame(names.length >= 2 ? names : [room.hostName, myName], {
+            difficulty: room.difficulty,
+            skins: room.players.map((pl) => pl.skin),
+            unlocks: room.players.map((pl) => pl.unlocks.filter((id) => !id.startsWith("frag:"))),
+            accessories: room.players.map((pl) => pl.accessory),
+            talents: room.players.map((pl) => pl.talents),
+          });
+          const target = targetRef.current;
+          if (target) deserialize(room.snapshot, target);
+          lastSnapshotRef.current = room.snapshot;
+          snapshotAtRef.current = performance.now();
+        }
       } catch {
         /* transient */
       }
     };
     void poll();
-    const id = setInterval(poll, 9000);
-    return () => clearInterval(id);
-  }, [screen, roomCode, clientId]);
+    const id = setInterval(poll, 900);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [screen, roomCode, mode, myName, startGame, clientId]);
+
 
   // ---------- Modo Aberto (placa pública, até 30) ----------
   const joinOpenArena = async () => {
-    if (isOffensiveName(myName)) {
-      setLobbyError(OFFENSIVE_NAME_MESSAGE);
-      pushToast("🚫 Nome ofensivo", OFFENSIVE_NAME_MESSAGE, "#ff8a5c");
-      return;
-    }
     soundRef.current.ensure();
     leavingRef.current = true;
     relayRef.current?.leaveAndClose();
@@ -2639,9 +2670,34 @@ export function App() {
   }, [clientId]);
 
   const hostStart = () => {
-    // Quem começa a partida é o servidor; ele manda start + snapshots
-    // pra todo mundo, inclusive pra quem apertou o botão.
-    relayRef.current?.sendCmd("start");
+    if (roster.length < 2) return;
+    hostRunRef.current += 1;
+    const effective = effectiveRoster();
+    startGame(
+      effective.map((pl) => pl.name),
+      {
+        difficulty: roomDifficulty,
+        skins: effective.map((pl) => pl.skin),
+        unlocks: effective.map((pl) => pl.unlocks.filter((id) => !id.startsWith("frag:"))),
+        accessories: effective.map((pl) => pl.accessory),
+        avoids: effective.map((pl) => pl.avoid),
+        talents: effective.map((pl) => pl.talents),
+        strains: effective.map((_, i) => (i === 0 ? selStrain : 0)),
+        startBonuses: effective.map((pl, i) =>
+          i === 0
+            ? myStartBonus()
+            : {
+                passive: pl.unlocks.includes("frag:passiva"),
+                rerollBan: pl.unlocks.includes("frag:reroll"),
+              },
+        ),
+        modifiers: selModifiers,
+        totalWaves: shortRun ? 10 : TOTAL_WAVES,
+      },
+    );
+    // Convidados entram pelo polling da sala; quem estiver atrasado
+    // entra pelo snapshot publicado no Space (reserva).
+    broadcastStart();
   };
 
   const leaveToMenu = useCallback(async () => {
@@ -2653,8 +2709,14 @@ export function App() {
     setNetTransport("idle");
     setNetPing(null);
     setNetMessage("");
-    // Sair não fecha a sala: o servidor credita minhas recompensas e
-    // a partida continua pros outros.
+    const code = roomRef.current;
+    if (code && modeRef.current !== "solo") {
+      try {
+        await api.leaveRoom({ code, clientId });
+      } catch {
+        /* ignore */
+      }
+    }
     setScreen("menu");
     setMenuTab(null);
     setRoomCode("");
@@ -2663,12 +2725,12 @@ export function App() {
     setShowVictory(false);
     setPaused(false);
     stateRef.current = null;
-  }, [creditRunCoins, saveFinalRecord]);
+  }, [clientId, creditRunCoins, saveFinalRecord]);
 
 
   const triggerActive = useCallback((id: string) => {
     soundRef.current.ensure();
-    if (modeRef.current !== "solo") {
+    if (modeRef.current === "guest") {
       activeSeqRef.current = { id, seq: activeSeqRef.current.seq + 1 };
     } else {
       activeQueueRef.current.push(id);
@@ -2745,8 +2807,8 @@ export function App() {
         inputRef.current.y = 0;
       }
 
-      if (modeRef.current !== "solo") {
-        // Render "now", not the server's past: extrapolate the latest
+      if (modeRef.current === "guest") {
+        // Render "now", not the host's past: extrapolate the latest
         // snapshot by its estimated age, predict our own ameba from the
         // local joystick, and damp everything frame-rate independently.
         // (Before, the guest chased stale positions with a fixed
@@ -2862,7 +2924,7 @@ export function App() {
           }
           state.players.length = target.players.length;
           // Our own ameba: predict from the local joystick right now,
-          // then reconcile gently toward the server's extrapolated
+          // then reconcile gently toward the host's extrapolated
           // position. Big errors (respawn, new run, teleport) snap.
           const meIdx = myIdxRef.current;
           const meDisplay = state.players[meIdx];
@@ -2983,7 +3045,7 @@ export function App() {
           gi.signal = undefined;
         }
         inputRef.current.dash = false;
-        // Solo: eventos locais direto pra som/toast.
+        // Local event handling; host keeps events for the snapshot drain.
         const fresh = state.events.slice(eventsSeenRef.current);
         if (fresh.length > 0) {
           handleEvents(fresh);
@@ -3082,30 +3144,120 @@ export function App() {
   }, [screen, myIdx, handleEvents]);
 
   // ---------- network sync ----------
-  // Coop autoritativo: todo cliente manda input pro servidor a ~30/s
-  // (joystick, impulso, habilidades, escolhas, compras, pronto) e
-  // recebe snapshots a 20/s. Quem criou a sala faz exatamente o mesmo
-  // que quem entrou depois — ninguém simula nada no celular.
+  // Transporte do coop pelo banco do Space: anfitrião publica
+  // snapshot e convidado manda input a ~15/s, com a predição local do
+  // convidado por cima disso. A conexão rápida externa está desligada
+  // (bloqueava a sincronização do link público; ver relay.ts), então
+  // este caminho é o principal, no ritmo cheio.
   useEffect(() => {
     if (screen !== "game" || mode === "solo" || !roomCode) return;
     let alive = true;
-    let timer = 0;
-    const tick = () => {
+    let relayTimer = 0;
+    let slowTimer = 0;
+
+    const relayTick = () => {
       if (!alive) return;
       const client = relayRef.current;
       if (client?.isOpen && netTransportRef.current === "relay") {
-        const wire = buildGuestWireInput(true, "server");
-        const ok = client.sendInput(wire);
-        if (!ok && wire.dash) inputRef.current.dash = true;
+        if (mode === "host") {
+          sendRelaySnapshot();
+        } else {
+          const wire = buildGuestWireInput(true, "relay");
+          const ok = client.sendRelay({ kind: "input", input: wire });
+          if (!ok && wire.dash) inputRef.current.dash = true;
+        }
       }
-      timer = window.setTimeout(tick, 33);
+      relayTimer = window.setTimeout(relayTick, mode === "host" ? 50 : 33);
     };
-    tick();
+
+    const slowTick = async () => {
+      if (!alive) return;
+      const startedAt = performance.now();
+      let failed = false;
+      let dashSent = false;
+      const relayUp =
+        netTransportRef.current === "relay" && Boolean(relayRef.current?.isOpen);
+      try {
+        if (mode === "host") {
+          const state = stateRef.current;
+          if (!state) return;
+          const snapshot = serialize(state);
+          eventsSeenRef.current = 0;
+          const res = await api.publishSnapshot({
+            code: roomCode,
+            clientId,
+            snapshot,
+            status: state.over ? "finished" : "playing",
+          });
+          (res.guestInputs ?? []).forEach((raw, slot) => {
+            if (!raw) return;
+            try {
+              applyGuestWireInput(slot, JSON.parse(raw) as GuestWireInput);
+            } catch {
+              /* ignore malformed */
+            }
+          });
+        } else {
+          // Sem conexão rápida, este caminho carrega tudo: impulso,
+          // sequência e escolhas do convidado.
+          const wire = buildGuestWireInput(!relayUp, "slow");
+          dashSent = wire.dash;
+          const res = await api.sendInput({
+            code: roomCode,
+            clientId,
+            input: JSON.stringify(wire),
+          });
+          // Snapshot publicado pelo anfitrião entra direto.
+          const relayStale = Date.now() - lastRelaySnapshotAtRef.current > 1200;
+          if (res.snapshot && (!relayUp || relayStale)) {
+            applyGuestSnapshot(res.snapshot);
+          }
+        }
+      } catch {
+        failed = true;
+        if (dashSent) inputRef.current.dash = true;
+      } finally {
+        const elapsed = performance.now() - startedAt;
+        if (!failed && netTransportRef.current !== "relay") {
+          netRttRef.current = netRttRef.current * 0.7 + elapsed * 0.3;
+        }
+        if (alive) {
+          const slowGuestRecent = Date.now() - slowGuestAtRef.current < 4000;
+          const target = failed
+            ? 250
+            : relayUp
+              ? mode === "host" && slowGuestRecent
+                ? 100
+                : 2000
+              : netTransportRef.current === "reconnecting"
+                ? 150
+                : 66;
+          slowTimer = window.setTimeout(
+            () => void slowTick(),
+            Math.max(0, target - elapsed),
+          );
+        }
+      }
+    };
+
+    relayTick();
+    void slowTick();
     return () => {
       alive = false;
-      window.clearTimeout(timer);
+      window.clearTimeout(relayTimer);
+      window.clearTimeout(slowTimer);
     };
-  }, [screen, mode, roomCode, buildGuestWireInput]);
+  }, [
+    screen,
+    mode,
+    roomCode,
+    clientId,
+    netTransport,
+    sendRelaySnapshot,
+    buildGuestWireInput,
+    applyGuestWireInput,
+    applyGuestSnapshot,
+  ]);
 
   // ---------- Modo Aberto loop ----------
   useEffect(() => {
@@ -3329,12 +3481,10 @@ export function App() {
   useEffect(() => {
     if (!hud.victory || screen !== "game" || victorySavedRef.current) return;
     victorySavedRef.current = true;
-    if (modeRef.current === "solo") {
-      const difficultyIdx = stateRef.current?.difficulty ?? hud.difficulty;
-      // Run curta comemora igual, mas desbloquear dificuldade é da run cheia.
-      if ((stateRef.current?.totalWaves ?? TOTAL_WAVES) >= TOTAL_WAVES) {
-        saveVictory.mutate({ clientId, difficulty: difficultyIdx });
-      }
+    const difficultyIdx = stateRef.current?.difficulty ?? hud.difficulty;
+    // Run curta comemora igual, mas desbloquear dificuldade é da run cheia.
+    if ((stateRef.current?.totalWaves ?? TOTAL_WAVES) >= TOTAL_WAVES) {
+      saveVictory.mutate({ clientId, difficulty: difficultyIdx });
     }
     const id = setTimeout(() => setShowVictory(true), 900);
     return () => clearTimeout(id);
@@ -3408,9 +3558,9 @@ export function App() {
 
   const chooseMutation = (id: string) => {
     soundRef.current.ensure();
-    if (mode !== "solo") {
+    if (mode === "guest") {
       choiceRef.current = { id, seq: choiceRef.current.seq + 1 };
-      // Optimistic: hide the sheet; server confirms via next snapshot.
+      // Optimistic: hide the sheet; host confirms via next snapshot.
       setHud((h) => ({ ...h, pendingMine: null }));
     } else if (stateRef.current) {
       applyChoice(stateRef.current, 0, id);
@@ -3419,9 +3569,9 @@ export function App() {
   };
 
   const restart = () => {
+    saveFinalRecord();
+    creditRunCoins();
     if (mode === "solo") {
-      saveFinalRecord();
-      creditRunCoins();
       const cfg = runConfigRef.current;
       startGame([myName], {
         difficulty: stateRef.current?.difficulty ?? selDifficulty,
@@ -3437,10 +3587,29 @@ export function App() {
         startBonuses: [myStartBonus()],
         daily: cfg.daily,
       });
-    } else {
-      // Qualquer jogador pode pedir outra partida na mesma sala; o
-      // servidor credita a anterior e manda start pra todo mundo.
-      relayRef.current?.sendCmd("restart");
+    } else if (mode === "host" && roster.length >= 2) {
+      hostRunRef.current += 1;
+      const effective = effectiveRoster();
+      startGame(
+        effective.map((pl) => pl.name),
+        {
+          difficulty: roomDifficulty,
+          skins: effective.map((pl) => pl.skin),
+          unlocks: effective.map((pl) => pl.unlocks.filter((id) => !id.startsWith("frag:"))),
+          accessories: effective.map((pl) => pl.accessory),
+          avoids: effective.map((pl) => pl.avoid),
+          talents: effective.map((pl) => pl.talents),
+          startBonuses: effective.map((pl, i) =>
+            i === 0
+              ? myStartBonus()
+              : {
+                  passive: pl.unlocks.includes("frag:passiva"),
+                  rerollBan: pl.unlocks.includes("frag:reroll"),
+                },
+          ),
+        },
+      );
+      broadcastStart();
     }
   };
 
@@ -3464,7 +3633,7 @@ export function App() {
       );
       return;
     }
-    if (mode !== "solo") {
+    if (mode === "guest") {
       setShopFeedback("");
       buySeqRef.current = { id, seq: buySeqRef.current.seq + 1 };
     } else if (stateRef.current) {
@@ -3481,7 +3650,7 @@ export function App() {
 
   const sellPassiveUi = (id: string) => {
     soundRef.current.ensure();
-    if (mode !== "solo") {
+    if (mode === "guest") {
       sellSeqRef.current = { id, seq: sellSeqRef.current.seq + 1 };
     } else if (stateRef.current) {
       sellPassive(stateRef.current, 0, id);
@@ -3497,7 +3666,7 @@ export function App() {
       );
       return;
     }
-    if (mode !== "solo") {
+    if (mode === "guest") {
       setShopFeedback("");
       rerollSeqRef.current += 1;
     } else if (stateRef.current) {
@@ -3508,7 +3677,7 @@ export function App() {
 
   const rerollChoiceUi = () => {
     soundRef.current.ensure();
-    if (mode !== "solo") {
+    if (mode === "guest") {
       choiceRerollSeqRef.current += 1;
     } else if (stateRef.current) {
       rerollChoice(stateRef.current, 0);
@@ -3517,7 +3686,7 @@ export function App() {
 
   const banUi = (id: string) => {
     soundRef.current.ensure();
-    if (mode !== "solo") {
+    if (mode === "guest") {
       banSeqRef.current = { id, seq: banSeqRef.current.seq + 1 };
     } else if (stateRef.current) {
       banPower(stateRef.current, 0, id);
@@ -3526,7 +3695,7 @@ export function App() {
 
   const chooseEventUi = (id: string) => {
     soundRef.current.ensure();
-    if (mode !== "solo") {
+    if (mode === "guest") {
       eventSeqRef.current = { id, seq: eventSeqRef.current.seq + 1 };
       setHud((h) => ({ ...h, pendingEvent: null }));
     } else if (stateRef.current) {
@@ -3544,9 +3713,7 @@ export function App() {
 
   const nextWaveUi = () => {
     soundRef.current.ensure();
-    if (mode !== "solo") {
-      // Pronto individual: a próxima horda começa quando todos os
-      // jogadores conectados estiverem prontos (o servidor decide).
+    if (mode === "guest") {
       const next = !readySeqRef.current.ready;
       readySeqRef.current = { ready: next, seq: readySeqRef.current.seq + 1 };
     } else if (stateRef.current) {
@@ -3557,12 +3724,7 @@ export function App() {
 
   const continueEndlessUi = () => {
     soundRef.current.ensure();
-    if (mode !== "solo") {
-      // Qualquer jogador pode mandar continuar no infinito.
-      relayRef.current?.sendCmd("endless");
-      setShowVictory(false);
-      setShopMinimized(false);
-    } else if (stateRef.current) {
+    if (mode !== "guest" && stateRef.current) {
       continueEndless(stateRef.current);
       setShowVictory(false);
       setShopMinimized(false);
@@ -4416,16 +4578,16 @@ export function App() {
                   onClick={nextWaveUi}
                   className="pulse-glow flex-1 rounded-full bg-[#2ee6a8] px-6 py-3.5 text-lg font-black text-[#03251b] active:scale-95"
                 >
-                  {mode !== "solo"
+                  {mode === "guest"
                     ? hud.readyMine
-                      ? tr("✓ Pronto! Esperando os outros…")
+                      ? tr("✓ Pronto! Esperando o anfitrião…")
                       : tf("Estou pronto pra horda {0} ▶", hud.wave + 1)
                     : tf("▶ Começar a horda {0}{1}", hud.wave + 1, isBossWave(hud.wave + 1) ? " 👹" : "")}
                 </button>
               </div>
               {mode !== "solo" && hud.partners.length > 0 && (
                 <p className="pb-1 text-center text-xs font-bold text-[#a8e2ff]">
-                  {hud.partners.map((partner) => tf("{0}: {1}", partner.name, partner.ready ? tr("pronto ✓") : tr("comprando…"))).join(" · ")}
+                  {hud.partners.map((partner) => `${partner.name}: ${partner.ready ? tr("pronto ✓") : tr("comprando…")}`).join(" · ")}
                 </p>
               )}
             </div>
@@ -4446,7 +4608,7 @@ export function App() {
                 onClick={nextWaveUi}
                 className="pulse-glow rounded-full bg-[#2ee6a8] px-6 py-3.5 font-black text-[#03251b] active:scale-95"
               >
-                {mode !== "solo"
+                {mode === "guest"
                   ? hud.readyMine
                     ? tr("✓ Pronto!")
                     : tf("Pronto pra horda {0} ▶", hud.wave + 1)
@@ -4700,7 +4862,8 @@ export function App() {
                   modifiers: hud.modifiers,
                   totalWaves: hud.totalWaves,
                 }) * (STRAINS[hud.strain]?.id === "primordial" ? 1.1 : 1) * (essenceBoostRuns > 0 ? 2 : 1))}{" "}
-                {tr("de essência pra árvore de talentos")}{" "}{tr("(e sobe se continuar no infinito)")}</p>
+                {tr("de essência pra árvore de talentos")}{mode !== "guest" ? tr(" (e sobe se continuar no infinito)") : ""}
+              </p>
               <p className="mt-2 text-sm font-bold text-white/80">
                 {tr("E agora? Continue nas hordas infinitas — 21, 22, 23… cada vez mais fortes — pra ver até onde sua evolução aguenta, ou volte ao menu com a glória.")}</p>
               <div className="mt-4 space-y-1.5 text-left text-sm font-bold">
@@ -4720,12 +4883,17 @@ export function App() {
                   })}
               </div>
               <div className="mt-6 flex flex-col gap-2.5">
-                <button
-                  type="button"
-                  onClick={continueEndlessUi}
-                  className="pulse-glow rounded-full bg-[#ffc24d] px-8 py-4 text-lg font-black text-[#3a2703] active:scale-95"
-                >
-                  {tr("♾️ Continuar: horda")}{" "}{hud.totalWaves + 1} {" "}{tr("e além!")}</button>
+                {mode === "guest" ? (
+                  <p className="rounded-full bg-black/30 px-6 py-4 font-bold text-[#a8e2ff]">
+                    {tr("Esperando")}{" "}{hostName || tr("o anfitrião")} {" "}{tr("decidir: hordas infinitas ou menu…")}</p>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={continueEndlessUi}
+                    className="pulse-glow rounded-full bg-[#ffc24d] px-8 py-4 text-lg font-black text-[#3a2703] active:scale-95"
+                  >
+                    {tr("♾️ Continuar: horda")}{" "}{hud.totalWaves + 1} {" "}{tr("e além!")}</button>
+                )}
                 {shareButton}
                 <button
                   type="button"
@@ -4789,24 +4957,25 @@ export function App() {
                 </p>
               )}
               {(() => {
-                const rows = Object.entries(hud.dmgByPower)
+                const allRows = Object.entries(hud.dmgByPower)
                   .filter(([, v]) => v > 0)
-                  .sort((a, b) => b[1] - a[1])
-                  .slice(0, 6);
+                  .sort((a, b) => b[1] - a[1]);
+                const rows = allRows.slice(0, 6);
                 if (rows.length === 0) return null;
-                const total = rows.reduce((acc, [, v]) => acc + v, 0) || 1;
+                const total = allRows.reduce((acc, [, v]) => acc + v, 0) || 1;
                 return (
                   <div className="mt-4 rounded-3xl bg-black/35 px-4 py-3.5 text-left">
                     <h3 className="font-black text-[#ffc24d]">{tr("⚔️ Quem fez o estrago")}</h3>
                     <ul className="mt-2 space-y-1.5">
                       {rows.map(([id, v]) => {
                         const def =
-                          MUTATION_BY_ID.get(id) ?? ACTIVE_BY_ID.get(id) ?? PASSIVE_BY_ID.get(id);
+                          MUTATION_BY_ID.get(id) ?? ACTIVE_BY_ID.get(id) ?? PASSIVE_BY_ID.get(id) ?? TALENT_BY_ID.get(id);
                         const share = Math.round((v / total) * 100);
+                        const defColor = def && "color" in def ? def.color : "#c792ff";
                         return (
                           <li key={id}>
                             <span className="flex items-baseline justify-between text-sm font-black">
-                              <span style={{ color: def?.color ?? "#fff" }}>
+                              <span style={{ color: defColor }}>
                                 {def?.icon ?? "🧬"} {tr(def?.name) ?? id}
                               </span>
                               <span className="text-white/75">
@@ -4816,7 +4985,7 @@ export function App() {
                             <span className="mt-0.5 block h-2 overflow-hidden rounded-full bg-white/12">
                               <span
                                 className="block h-full rounded-full"
-                                style={{ width: `${share}%`, background: def?.color ?? "#2ee6a8" }}
+                                style={{ width: `${share}%`, background: defColor }}
                               />
                             </span>
                           </li>
@@ -4827,15 +4996,17 @@ export function App() {
                 );
               })()}
               <div className="mt-6 flex flex-col gap-2.5">
-                <button
-                  type="button"
-                  onClick={restart}
-                  className="pulse-glow rounded-full bg-[#2ee6a8] px-8 py-4 text-lg font-black text-[#03251b] active:scale-95"
-                >
-                  {mode === "solo"
-                    ? tr("Nascer de novo como bolinha")
-                    : tr("▶ Jogar de novo na mesma sala")}
-                </button>
+                {mode !== "guest" ? (
+                  <button
+                    type="button"
+                    onClick={restart}
+                    className="pulse-glow rounded-full bg-[#2ee6a8] px-8 py-4 text-lg font-black text-[#03251b] active:scale-95"
+                  >
+                    {tr("Nascer de novo como bolinha")}</button>
+                ) : (
+                  <p className="rounded-full bg-black/30 px-6 py-4 font-bold text-[#a8e2ff]">
+                    {tr("Esperando")}{" "}{hostName || tr("seu amigo")} {" "}{tr("começar outra partida…")}</p>
+                )}
                 {shareButton}
                 <button
                   type="button"
@@ -4978,7 +5149,7 @@ export function App() {
                   />
                   <span className="font-bold">
                     {player
-                      ? `${player.name}${isMe ? tr(" (você)") : ""}${player.leader ? tr(" · líder") : ""}${player.connected === false ? tr(" · desconectado") : ""}`
+                      ? `${player.name}${isMe ? tr(" (você)") : ""}${slot === 0 ? tr(" · anfitrião") : ""}`
                       : slot === 1
                         ? tr("Esperando um amigo entrar…")
                         : tr("Vaga livre — chama mais um!")}
@@ -4990,17 +5161,17 @@ export function App() {
           {mode === "host" ? (
             <button
               type="button"
-              disabled={roster.filter((pl) => pl.connected !== false).length < 2}
+              disabled={roster.length < 2}
               onClick={hostStart}
               className="mt-7 w-full rounded-full bg-[#2ee6a8] px-8 py-4 text-lg font-black text-[#03251b] transition active:scale-95 disabled:opacity-40"
             >
-              {roster.filter((pl) => pl.connected !== false).length < 2
+              {roster.length < 2
                 ? tr("Aguardando pelo menos 1 amigo…")
-                : tf("▶ Começar com {0} jogadores!", roster.filter((pl) => pl.connected !== false).length)}
+                : tf("▶ Começar com {0} jogadores!", roster.length)}
             </button>
           ) : (
             <p className="mt-7 animate-pulse font-black text-[#38c8ff]">
-              {tr("Aguardando")}{" "}{hostName || tr("o líder da sala")} {" "}{tr("começar…")}</p>
+              {tr("Aguardando")}{" "}{hostName || tr("o anfitrião")} {" "}{tr("começar…")}</p>
           )}
           <button
             type="button"
@@ -5036,18 +5207,6 @@ export function App() {
         className="inline-flex items-center gap-1.5 rounded-full border border-[#c792ff]/60 bg-black/45 px-3 py-1.5 text-sm font-black text-[#e3ccff] backdrop-blur-sm transition active:scale-95 min-[900px]:px-4 min-[900px]:text-base"
       >
         ✨ {essence}<span className="hidden sm:inline">{" "}{tr("essência")} · 🌳 {myTalentPoints}{" "}{tr("talentos")}</span></button>
-      <button
-        type="button"
-        onClick={() => setMenuTab("progresso")}
-        aria-label={
-          authUser
-            ? tf("Conta de {0}: abrir progresso e conta", authUser.username)
-            : tr("Entrar ou criar conta: abrir progresso e conta")
-        }
-        className="inline-flex items-center gap-1.5 rounded-full border border-[#38c8ff]/60 bg-black/45 px-3 py-1.5 text-sm font-black text-[#bdeaff] backdrop-blur-sm transition active:scale-95 min-[900px]:px-4 min-[900px]:text-base"
-      >
-        👤 {authUser ? authUser.username : tr("Entrar")}
-      </button>
       {menuTab !== null && !ACCESSORIES_RETIRED && equippedAccessory && (
         <span className="rounded-full border border-white/20 bg-black/45 px-3 py-1.5 text-sm font-bold text-white/85 backdrop-blur-sm">
           {tr("Vestindo:")}{" "}{equippedNames.map((n) => tr(n)).join(" · ")}
@@ -5122,7 +5281,7 @@ export function App() {
                         ? "menu-item pulse-glow col-span-3 flex min-h-[60px] items-center gap-3 rounded-2xl bg-[linear-gradient(92deg,#2fbf1f_0%,#63e62e_55%,#a8f53c_100%)] pr-5 pl-4 text-left min-[900px]:min-h-[60px]"
                         : isMulti
                           ? "menu-item col-span-3 flex min-h-[52px] items-center gap-3 rounded-2xl bg-[linear-gradient(92deg,#241436,#3b1d5e)] pr-4 pl-3.5 text-left min-[900px]:min-h-[44px]"
-                          : "menu-item flex min-h-[68px] flex-col items-center justify-center gap-1 rounded-2xl bg-[#101e26]/92 px-1 py-2 text-center min-[900px]:min-h-[38px] min-[900px]:flex-row min-[900px]:justify-start min-[900px]:gap-3 min-[900px]:py-1 min-[900px]:pr-4 min-[900px]:pl-3.5 min-[900px]:text-left"
+                          : "menu-item flex min-h-[68px] flex-col items-center justify-center gap-1 rounded-2xl bg-[#101e26]/92 px-1 py-2 text-center min-[900px]:min-h-[38px] min-[900px]:py-1 min-[900px]:flex-row min-[900px]:justify-start min-[900px]:gap-3 min-[900px]:pr-4 min-[900px]:pl-3.5 min-[900px]:text-left"
                     }
                     style={{ animationDelay: `${i * 45}ms` }}
                   >
@@ -5204,11 +5363,6 @@ export function App() {
           autoComplete="off"
           className="mt-1.5 w-full rounded-2xl border border-[#2ee6a8]/40 bg-black/35 px-4 py-3.5 text-lg font-bold text-white placeholder:text-white/35 focus:border-[#2ee6a8] focus:outline-none"
         />
-        {isOffensiveName(myName) && (
-          <p role="alert" className="mt-2 rounded-2xl bg-[#5c1220]/70 px-4 py-2.5 text-center text-sm font-bold text-[#ffb3b3]">
-            {OFFENSIVE_NAME_MESSAGE}
-          </p>
-        )}
 
         <div className="mt-6 flex items-center gap-3">
           <h2 className="text-xl font-black" style={{ color: "#2ee6a8" }}>{tr("🎮 Jogar")}</h2>
@@ -5526,12 +5680,12 @@ export function App() {
         <button
           type="button"
           onClick={() => setMenuTab("multi")}
-          aria-label={tr("Abrir o Multijogador: criar sala no servidor, entrar com código ou escolher uma sala da lista")}
+          aria-label={tr("Abrir o Multijogador: hospedar servidor, entrar com código ou escolher um servidor da lista")}
           className="mt-3 w-full rounded-full border-2 border-[#38c8ff] bg-[#38c8ff]/15 px-8 py-4 text-lg font-black text-[#a8e2ff] transition active:scale-95"
         >
           {tr("👥 Multijogador — servidores e salas")}</button>
         <p className="mt-2 text-center text-sm font-bold text-white/70">
-          {tr("Crie uma sala no servidor do jogo pra galera entrar, entre com o código de um amigo ou escolha uma sala aberta na lista. E tem a placa pública do Modo Aberto, pra até 30 amebas!")}</p>
+          {tr("Hospede um servidor pra galera entrar, entre com o código de um amigo ou escolha um servidor aberto na lista. E tem a placa pública do Modo Aberto, pra até 30 amebas!")}</p>
 
           </>
         )}
@@ -5543,7 +5697,7 @@ export function App() {
           <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
         </div>
         <p className="mt-1 text-sm font-bold text-white/60">
-          {tr("Crie uma sala no servidor do jogo pra galera entrar, entre com o código de um amigo ou escolha uma sala aberta na lista — até 4 amebas por partida. A partida roda no servidor, não no celular de ninguém: todo mundo joga com o mesmo ping.")}</p>
+          {tr("Hospede um servidor pra galera entrar, entre com o código de um amigo ou escolha um servidor aberto na lista — até 4 amebas por partida.")}</p>
 
         {netStatusBadge("mt-3 text-center")}
 
@@ -5562,11 +5716,6 @@ export function App() {
           autoComplete="off"
           className="mt-1.5 w-full rounded-2xl border border-[#38c8ff]/40 bg-black/35 px-4 py-3.5 text-lg font-bold text-white placeholder:text-white/35 focus:border-[#38c8ff] focus:outline-none"
         />
-        {isOffensiveName(myName) && (
-          <p role="alert" className="mt-2 rounded-2xl bg-[#5c1220]/70 px-4 py-2.5 text-center text-sm font-bold text-[#ffb3b3]">
-            {OFFENSIVE_NAME_MESSAGE}
-          </p>
-        )}
 
         {lobbyError && (
           <p role="alert" className="mt-3 rounded-2xl bg-[#5c1220]/70 px-4 py-3 text-center font-bold text-[#ffb3b3]">
@@ -5575,10 +5724,10 @@ export function App() {
         )}
 
         <h3 className="mt-6 text-sm font-black tracking-wide text-[#8fc7b8]">
-          {tr("🛰️ CRIAR SALA NO SERVIDOR")}</h3>
-        <section className="mt-2 rounded-3xl bg-black/28 p-4" aria-label={tr("Criar sala no servidor")}>
+          {tr("🖥️ HOSPEDAR UM SERVIDOR")}</h3>
+        <section className="mt-2 rounded-3xl bg-black/28 p-4" aria-label={tr("Hospedar um servidor")}>
           <label className="block text-sm font-bold text-[#8fc7b8]" htmlFor="server-name">
-            {tr("Nome da sala")}{" "}<span className="font-bold text-white/45">{tr("(opcional)")}</span>
+            {tr("Nome do servidor")}{" "}<span className="font-bold text-white/45">{tr("(opcional)")}</span>
           </label>
           <input
             {...FIELDS.createRoom.serverName}
@@ -5589,11 +5738,6 @@ export function App() {
             autoComplete="off"
             className="mt-1.5 w-full rounded-2xl border border-white/25 bg-black/35 px-4 py-3 text-base font-bold text-white placeholder:text-white/35 focus:border-[#38c8ff] focus:outline-none"
           />
-          {isOffensiveName(serverName) && (
-            <p role="alert" className="mt-2 rounded-2xl bg-[#5c1220]/70 px-4 py-2.5 text-center text-sm font-bold text-[#ffb3b3]">
-              {OFFENSIVE_NAME_MESSAGE}
-            </p>
-          )}
 
           <p className="mt-4 text-sm font-bold text-[#8fc7b8]">{tr("Dificuldade da partida")}</p>
           <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label={tr("Dificuldade do servidor")}>
@@ -5675,7 +5819,7 @@ export function App() {
             onClick={() => void createRoom()}
             className="mt-3 w-full rounded-full bg-[#38c8ff] px-8 py-4 text-lg font-black text-[#04263b] transition active:scale-95 disabled:opacity-50"
           >
-            {hostPublic ? tr("🌐 Criar sala pública") : tr("🔒 Criar sala privada")}
+            {hostPublic ? tr("🖥️ Hospedar servidor público") : tr("🔒 Criar sala privada")}
           </button>
         </section>
 
@@ -5702,7 +5846,7 @@ export function App() {
               {tr("Entrar")}</button>
           </div>
           <p className="mt-2 text-sm font-bold text-white/65">
-            {tr("Quem criou a sala copia o código e te manda — cola aqui e entra direto, sem procurar na lista. Dá pra entrar até no meio da partida, se ainda tiver vaga.")}</p>
+            {tr("Quem hospeda copia o código na sala dele e te manda — cola aqui e entra direto, sem procurar na lista.")}</p>
         </section>
 
         <div className="mt-6 flex items-center gap-3">
@@ -5723,7 +5867,7 @@ export function App() {
           </button>
         </div>
         <p className="mt-1 text-sm font-bold text-white/60">
-          {tr("Salas esperando companhia pra começar. A lista se atualiza sozinha a cada poucos segundos.")}</p>
+          {tr("Gente hospedando agora, esperando companhia pra começar. A lista se atualiza sozinha a cada poucos segundos.")}</p>
 
         {servers.isPending ? (
           <p className="mt-3 rounded-3xl bg-black/28 px-4 py-6 text-center font-bold text-white/70" aria-live="polite">
@@ -5745,7 +5889,7 @@ export function App() {
             <p className="mt-1 font-black text-white/85">
               {tr("Nenhum servidor aberto agora")}</p>
             <p className="mt-1 text-sm font-bold text-white/65">
-              {tr("A placa tá quietinha… Cria uma sala pública aí em cima e seja o primeiro da lista — ou chama um amigo pelo código!")}</p>
+              {tr("A placa tá quietinha… Hospeda um servidor público aí em cima e seja o primeiro da lista — ou chama um amigo pelo código!")}</p>
           </div>
         ) : (
           <ul className="mt-3 space-y-2.5" aria-label={tr("Lista de servidores abertos")}>
@@ -5773,7 +5917,7 @@ export function App() {
                         {s.isMine && <span className="text-[#38c8ff]"> {" "}{tr("(seu)")}</span>}
                       </p>
                       <p className="truncate text-sm font-bold text-white/65">
-                        {tr("Criador:")}{" "}{s.hostName}
+                        {tr("Anfitrião:")}{" "}{s.hostName}
                         {s.playerCount > 1
                           ? tf(" · na sala: {0}", s.players.map((pl) => pl.name).join(", "))
                           : tr(" · esperando companhia")}
@@ -5817,7 +5961,7 @@ export function App() {
                       aria-label={
                         s.isMine
                           ? tf("Servidor {0} é seu", s.serverName)
-                          : tf("Entrar na sala {0}, criada por {1}, {2} de {3} jogadores, dificuldade {4}", s.serverName, s.hostName, s.playerCount, s.maxPlayers, tr(diff.name))
+                          : tf("Entrar no servidor {0}, do anfitrião {1}, {2} de {3} jogadores, dificuldade {4}", s.serverName, s.hostName, s.playerCount, s.maxPlayers, tr(diff.name))
                       }
                       className="flex-1 rounded-2xl bg-[#38c8ff] px-6 py-3 text-lg font-black text-[#04263b] transition active:scale-95 disabled:opacity-50"
                     >
@@ -5847,7 +5991,7 @@ export function App() {
             : ""}
         </button>
         <p className="mt-2 text-center text-sm font-bold text-white/70">
-          {tr("Sem hordas e sem fim: comida farta brotando no chão, mobs pra farmar XP, PvP pra absorver os rivais e ranking ao vivo de quem está mais fidado. Bots completam a placa até 30 — chama a galera pelo link do jogo! (O Modo Aberto ainda roda no aparelho de quem entra primeiro na placa, então pode ter um atrasinho; as salas do coop já rodam no servidor.)")}</p>
+          {tr("Sem hordas e sem fim: comida farta brotando no chão, mobs pra farmar XP, PvP pra absorver os rivais e ranking ao vivo de quem está mais fidado. Bots completam a placa até 30 — chama a galera pelo link do jogo!")}</p>
 
           </>
         )}
@@ -6031,6 +6175,11 @@ export function App() {
                 );
               })}
             </div>
+            {shopMsg && (
+              <p role="status" className="mt-3 rounded-2xl bg-black/35 px-4 py-2.5 text-center text-sm font-black text-[#e8ccff]">
+                {tr(shopMsg)}
+              </p>
+            )}
           </section>
         )}
 
@@ -6283,217 +6432,8 @@ export function App() {
           <h2 className="text-xl font-black" style={{ color: "#2ee6a8" }}>{tr("📱 Seu progresso")}</h2>
           <span className="h-px flex-1 bg-white/15" aria-hidden="true" />
         </div>
-        <p className="mt-1 text-sm font-bold text-white/60">{tr("Conta com usuário e senha, progresso salvo automaticamente em qualquer aparelho.")}</p>
-        <section
-          className="mt-3 rounded-3xl border border-[#38c8ff]/40 bg-[linear-gradient(160deg,rgba(10,60,90,0.55),rgba(0,20,40,0.55))] p-5"
-          aria-label={tr("Sua conta com usuário e senha")}
-        >
-          {authUser ? (
-            <>
-              <div className="flex flex-wrap items-center gap-3">
-                <span
-                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[linear-gradient(180deg,#7ae0ff,#1c9fd8)] text-2xl shadow-[0_8px_20px_rgba(56,200,255,0.4)]"
-                  aria-hidden="true"
-                >
-                  👤
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-lg font-black text-white">
-                    {authUser.username}
-                  </p>
-                  <p className="text-sm font-bold text-[#8fc7b8]">
-                    {tr("✅ Logado — progresso salvo na sua conta")}</p>
-                </div>
-                <button
-                  type="button"
-                  disabled={authBusy}
-                  onClick={() => void submitLogout()}
-                  aria-label={tr("Sair da conta neste aparelho")}
-                  className="rounded-full border border-white/30 px-4 py-2.5 text-sm font-black text-white/85 active:scale-95 disabled:opacity-40"
-                >
-                  {authBusy ? tr("Saindo…") : tr("Sair")}
-                </button>
-              </div>
-              <p className="mt-3 text-[15px] leading-snug text-[#c8ece0]">
-                {tr("Moedas, essência, talentos, acessórios, skins, dificuldades e recordes ficam salvos")}{" "}<strong>{tr("na conta")}</strong> {" "}{tr("enquanto você joga. Em outro celular ou PC, é só")}{" "}
-                <strong>{tr("entrar com seu usuário e senha")}</strong> {" "}{tr("que o progresso vem junto — sem código de sincronização.")}</p>
-              {authUser.linkedCode ? (
-                <p className="mt-2.5 text-sm font-bold text-[#8fc7b8]">
-                  {tr("🔗 Código fixo")}{" "}{authUser.linkedCode} {" "}{tr("já vinculado a esta conta.")}</p>
-              ) : (
-                <div className="mt-4 border-t border-white/10 pt-4">
-                  <h3 className="text-base font-black text-[#7ae0ff]">
-                    {tr("🔗 Já jogava com código fixo?")}</h3>
-                  <p className="mt-1 text-[15px] leading-snug text-[#c8ece0]">
-                    {tr("Vincula ele aqui uma vez: o progresso do código é juntado na sua conta (o melhor dos dois lados, nada apaga).")}</p>
-                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                    <input
-                      {...FIELDS.auth.linkCode}
-                      value={authLinkCode}
-                      onChange={(e) => setAuthLinkCode(e.target.value.toUpperCase())}
-                      placeholder={tr("Seu código fixo (AMEBA-XXXX-XXXX)")}
-                      aria-label={tr("Código fixo para vincular à conta")}
-                      autoCapitalize="characters"
-                      autoCorrect="off"
-                      className="min-w-0 basis-full rounded-full border border-white/25 bg-black/40 px-4 py-2.5 font-bold tracking-widest text-white placeholder:text-white/35 sm:basis-auto sm:flex-1"
-                    />
-                    <button
-                      type="button"
-                      disabled={authBusy || authLinkCode.trim().length < 6}
-                      onClick={() => void submitLinkCode()}
-                      aria-label={tr("Vincular meu código fixo à conta")}
-                      className="rounded-full bg-[#38c8ff] px-5 py-2.5 text-sm font-black text-[#03253b] active:scale-95 disabled:opacity-40"
-                    >
-                      {authBusy ? tr("Vinculando…") : tr("Vincular")}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </>
-          ) : (
-            <>
-              <h3 className="text-lg font-black text-white">
-                {tr("👤 Sua conta no jogo")}</h3>
-              <p className="mt-1 text-[15px] leading-snug text-[#c8ece0]">
-                {tr("Com")}{" "}<strong>{tr("usuário e senha")}</strong>{tr(", seu progresso fica salvo na conta e te segue em qualquer aparelho — sem ficar sincronizando código. Sem conta você continua jogando como convidado, do mesmo jeito de sempre.")}</p>
-              <div
-                className="mt-3 grid grid-cols-2 gap-1 rounded-full border border-white/15 bg-black/40 p-1"
-                role="tablist"
-                aria-label={tr("Entrar ou criar conta")}
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={authMode === "entrar"}
-                  onClick={() => {
-                    setAuthMode("entrar");
-                    setAuthMsg("");
-                  }}
-                  className={
-                    authMode === "entrar"
-                      ? "rounded-full bg-[#38c8ff] px-4 py-2.5 text-sm font-black text-[#03253b] active:scale-95"
-                      : "rounded-full px-4 py-2.5 text-sm font-black text-white/70 active:scale-95"
-                  }
-                >
-                  {tr("Entrar")}</button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={authMode === "criar"}
-                  onClick={() => {
-                    setAuthMode("criar");
-                    setAuthMsg("");
-                  }}
-                  className={
-                    authMode === "criar"
-                      ? "rounded-full bg-[#2ee6a8] px-4 py-2.5 text-sm font-black text-[#03251b] active:scale-95"
-                      : "rounded-full px-4 py-2.5 text-sm font-black text-white/70 active:scale-95"
-                  }
-                >
-                  {tr("Criar conta")}</button>
-              </div>
-              <form
-                className="mt-3 flex flex-col gap-2.5"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void submitAuth();
-                }}
-              >
-                <label className="text-sm font-bold text-[#8fc7b8]" htmlFor="auth-username">
-                  {tr("Nome de usuário")}</label>
-                <input
-                  {...FIELDS.auth.username}
-                  id="auth-username"
-                  value={authUsername}
-                  onChange={(e) => setAuthUsername(e.target.value)}
-                  placeholder={tr("Ex.: JulioAmeba")}
-                  aria-label={tr("Nome de usuário")}
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  className="w-full rounded-2xl border border-[#38c8ff]/40 bg-black/40 px-4 py-3 text-base font-bold text-white placeholder:text-white/35 focus:border-[#38c8ff] focus:outline-none"
-                />
-                <label className="text-sm font-bold text-[#8fc7b8]" htmlFor="auth-password">
-                  {tr("Senha")}</label>
-                <input
-                  {...FIELDS.auth.password}
-                  id="auth-password"
-                  type="password"
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                  placeholder={tr("Sua senha (mínimo 6 caracteres)")}
-                  aria-label={tr("Senha")}
-                  autoComplete={authMode === "criar" ? "new-password" : "current-password"}
-                  className="w-full rounded-2xl border border-[#38c8ff]/40 bg-black/40 px-4 py-3 text-base font-bold text-white placeholder:text-white/35 focus:border-[#38c8ff] focus:outline-none"
-                />
-                {authMode === "criar" && (
-                  <>
-                    <label className="text-sm font-bold text-[#8fc7b8]" htmlFor="auth-password2">
-                      {tr("Repete a senha")}</label>
-                    <input
-                      {...FIELDS.auth.password}
-                      id="auth-password2"
-                      type="password"
-                      value={authPassword2}
-                      onChange={(e) => setAuthPassword2(e.target.value)}
-                      placeholder={tr("A mesma senha de novo")}
-                      aria-label={tr("Repete a senha")}
-                      autoComplete="new-password"
-                      className="w-full rounded-2xl border border-[#38c8ff]/40 bg-black/40 px-4 py-3 text-base font-bold text-white placeholder:text-white/35 focus:border-[#38c8ff] focus:outline-none"
-                    />
-                    <label className="text-sm font-bold text-[#8fc7b8]" htmlFor="auth-link-code">
-                      {tr("Já jogava com código fixo? (opcional)")}</label>
-                    <input
-                      {...FIELDS.auth.linkCode}
-                      id="auth-link-code"
-                      value={authLinkCode}
-                      onChange={(e) => setAuthLinkCode(e.target.value.toUpperCase())}
-                      placeholder={tr("AMEBA-XXXX-XXXX — traz seu progresso pra conta")}
-                      aria-label={tr("Código fixo para trazer o progresso para a conta nova")}
-                      autoCapitalize="characters"
-                      autoCorrect="off"
-                      className="w-full rounded-2xl border border-white/25 bg-black/40 px-4 py-3 font-bold tracking-widest text-white placeholder:text-white/35 focus:border-[#38c8ff] focus:outline-none"
-                    />
-                    <p className="text-sm leading-snug font-bold text-[#ffe9b3]">
-                      {tr("⚠️ Não pedimos e-mail, então")}{" "}
-                      <strong>{tr("não tem como recuperar a senha")}</strong> {" "}{tr("se você esquecer. Guarda ela bem, tá? O progresso que você já tem neste aparelho entra na conta nova automaticamente.")}</p>
-                  </>
-                )}
-                <button
-                  type="submit"
-                  disabled={authBusy}
-                  aria-label={authMode === "criar" ? tr("Criar minha conta") : tr("Entrar na minha conta")}
-                  className={
-                    authMode === "criar"
-                      ? "mt-1 w-full rounded-full bg-[linear-gradient(92deg,#12d98a,#2ee6a8)] px-5 py-3.5 text-base font-black text-[#03251b] shadow-[0_10px_30px_rgba(46,230,168,0.35)] active:scale-95 disabled:opacity-40"
-                      : "mt-1 w-full rounded-full bg-[linear-gradient(92deg,#1c9fd8,#38c8ff)] px-5 py-3.5 text-base font-black text-[#03253b] shadow-[0_10px_30px_rgba(56,200,255,0.35)] active:scale-95 disabled:opacity-40"
-                  }
-                >
-                  {authBusy
-                    ? authMode === "criar"
-                      ? tr("Criando…")
-                      : tr("Entrando…")
-                    : authMode === "criar"
-                      ? tr("🎉 Criar conta e salvar meu progresso")
-                      : tr("🔑 Entrar")}
-                </button>
-              </form>
-            </>
-          )}
-          {authMsg && (
-            <p className="mt-3 text-sm font-bold text-[#ffe9b3]" aria-live="polite">
-              {tr(authMsg)}
-            </p>
-          )}
-          {authStorage !== "postgres" ? (
-            <p className="mt-3 rounded-2xl bg-[#5c3a12]/60 px-4 py-2.5 text-sm font-bold text-[#ffd9a0]">
-              {tr("⚠️ O banco na nuvem ainda não está ligado neste servidor (falta a DATABASE_URL no Render): por enquanto conta e progresso ficam no arquivo do servidor e podem resetar num redeploy.")}</p>
-          ) : !authDbReady ? (
-            <p className="mt-3 rounded-2xl bg-[#5c3a12]/60 px-4 py-2.5 text-sm font-bold text-[#ffd9a0]">
-              {tr("⏳ Conectando no banco na nuvem… se demorar, ele pode estar acordando; o jogo segue normal.")}</p>
-          ) : null}
-        </section>
-        <section className="mt-3 rounded-3xl border border-[#2ee6a8]/35 bg-black/28 p-5" aria-label={tr("Código fixo e sincronização")}>
+        <p className="mt-1 text-sm font-bold text-white/60">{tr("Um código fixo seu, progresso salvo automaticamente.")}</p>
+        <section className="mt-3 rounded-3xl border border-[#2ee6a8]/35 bg-black/28 p-5" aria-label={tr("Sua conta e seu progresso")}>
           {progress.data?.signedIn ? (
             <>
               <p className="text-[15px] leading-snug text-[#c8ece0]">
@@ -6538,11 +6478,6 @@ export function App() {
                     onClick={() => {
                       prefsHydratedRef.current = false;
                       prefsDirtyRef.current.clear();
-                      try {
-                        window.localStorage.removeItem(ACCOUNT_KEY);
-                      } catch {
-                        /* sem armazenamento: nada a esquecer */
-                      }
                       setClientId(getClientId());
                       setLoginMsg("Você saiu da conta neste aparelho. Seu progresso continua salvo — é só entrar com seu código de novo.");
                       queryClient.invalidateQueries({ queryKey: ["progress"] });
@@ -6565,7 +6500,6 @@ export function App() {
               {tr("— anota ele: é com ele que você entra da próxima vez.")}</p>
           )}
 
-          {!authUser && (
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <input
               {...FIELDS.loginWithCode.code}
@@ -6590,19 +6524,14 @@ export function App() {
               {loginWithCode.isPending ? tr("Entrando…") : tr("🔑 Entrar")}
             </button>
           </div>
-          )}
           {loginMsg && <p className="mt-2.5 text-sm font-bold text-[#ffe9b3]">{tr(loginMsg)}</p>}
 
           <div className="mt-5 border-t border-white/10 pt-4">
             <h3 className="text-base font-black text-[#ffc24d]">{tr("🔄 Trocou de lugar? Sincroniza")}</h3>
             <p className="mt-1.5 text-[15px] leading-snug text-[#c8ece0]">
-              {tr("Sendo bem direto:")}{" "}<strong>{tr("aqui")}</strong>{tr(", com conta de usuário e senha, seu progresso mora no")}{" "}
-              <strong>{tr("banco na nuvem")}</strong> {" "}{tr("e te segue em qualquer aparelho sozinho — código nenhum pra sincronizar. Já o jogo no")}{" "}<strong>{tr("Muse")}</strong> {" "}{tr("guarda o progresso em outro lugar e não conversa com este banco, então entre lá e aqui ele não se sincroniza sozinho. Só quando você")}{" "}
-              <strong>{tr("trocar entre o Muse e aqui")}</strong> {" "}{tr("e quiser trazer o que ganhou lá, usa o")}{" "}
-              <strong>{tr("código de sincronização")}</strong> {" "}{tr("comprido: copia lá, cola aqui embaixo (ou o contrário). Ele junta o melhor dos dois lados, nunca apaga nada")}{authUser
-                ? tr(" — e colando aqui logado, cai direto na sua conta.")
-                : tr(", e seu código fixo continua o mesmo.")}
-            </p>
+              {tr("Sendo bem direto: o jogo aqui no")}{" "}<strong>{tr("Muse")}</strong> {" "}{tr("e o")}{" "}
+              <strong>{tr("link do navegador")}</strong> {" "}{tr("guardam o progresso em lugares separados, e a plataforma não deixa os dois compartilharem o mesmo banco — então o progresso não se sincroniza sozinho entre eles. O que dá pra fazer (e é o que o jogo faz): seu")}{" "}<strong>{tr("código fixo")}</strong> {" "}{tr("te coloca na sua conta em cada lugar, com o progresso salvo automaticamente onde você estiver jogando. Só quando você")}{" "}
+              <strong>{tr("trocar de lugar")}</strong> {" "}{tr("e quiser trazer o que ganhou lá, usa o")}{" "}<strong>{tr("código de sincronização")}</strong> {" "}{tr("comprido: copia aqui, cola lá embaixo no outro lugar (ou o contrário). Ele junta o melhor dos dois lados, nunca apaga nada, e seu código fixo continua o mesmo.")}</p>
             <div className="mt-3">
               <div
                 ref={saveCodeRef}
@@ -6746,7 +6675,7 @@ export function App() {
             <li>{tr("📸 No fim da run,")}{" "}<strong>{tr("compartilhe sua build")}</strong>{" "}{tr("numa imagem com sua ameba evoluída, poderes e horda alcançada. E toda semana tem")}{" "}<strong>{tr("desafio semanal")}</strong>{" "}{tr("valendo 🔮 Fragmentos, com ranking próprio. O que mudou no jogo fica na aba")}{" "}<strong>{tr("📰 Novidades")}</strong>.</li>
             <li>{tr("💨 O botão de")}{" "}<strong>{tr("impulso")}</strong> {" "}{tr("te tira de encrenca (espaço no teclado).")}</li>
             <li>{tr("⏸️ A tela de jogo fica limpa: seus")}{" "}<strong>{tr("poderes e passivas")}</strong> {" "}{tr("moram no")}{" "}<strong>{tr("pause")}</strong> {" "}{tr("(botão ⏸️, ou Esc/P no teclado). Lá você vê seus")}{" "}<strong>{tr("status")}</strong> {" "}{tr("— vida, dano, velocidade, crítico… — e o")}{" "}<strong>{tr("ícone de cada poder e passiva")}</strong> {" "}{tr("da build; toca num ícone pra ver o que ele faz e em que nível está — e dá até pra")}{" "}<strong>{tr("vender nível de passiva")}</strong> {" "}{tr("ali, recuperando metade das moedas pra remontar a build.")}</li>
-            <li>{tr("🧬 Absorva o")}{" "}<strong className="text-[#ffc24d]">{tr("DNA dourado")}</strong> {" "}{tr("e escolha evoluções: são")}{" "}<strong>{MUTATIONS.length} {" "}{tr("mutações")}</strong> {" "}{tr("— amebinhas orbitando, braço musculoso (um braço, depois dois, depois fortão com raios!), aura de fogo, gelo que congela, vento que empurra, olho laser, bumerangue, ovos explosivos, chuva de meteoros, nuvem de tempestade, flor com borboletas… tudo aparece no seu corpo e")}{" "}<strong>{tr("cresce a cada nível")}</strong>{tr(". No")}{" "}<strong className="text-[#ffc24d]">{tr("nível máximo")}</strong> {" "}{tr("o poder ganha animação especial: raios, chamas, vento, pétalas, neve. E os poderes das últimas partidas descansam, pra cada partida ser diferente.")}</li>
+            <li>{tr("🧬 Absorva o")}{" "}<strong className="text-[#ffc24d]">{tr("DNA dourado")}</strong> {" "}{tr("e escolha evoluções: são")}{" "}<strong>{MUTATIONS.length} {" "}{tr("mutações")}</strong> {" "}{tr("— manopla de garra de cristal, capa de fogo, coroa de gelo, turbina de vento, óculos laser, bumerangue de osso, cinto de ovos-bomba, capacete de meteoro, coroa da tempestade, chapéu flor… cada evolução é um equipamento grande que você veste em camadas (costas, botas, armadura, cinto, armas, cabeça e rosto) e")}{" "}<strong>{tr("cresce a cada nível")}</strong>{tr(". No")}{" "}<strong className="text-[#ffc24d]">{tr("nível máximo")}</strong> {" "}{tr("o poder ganha animação especial: raios, chamas, vento, pétalas, neve. E os poderes das últimas partidas descansam, pra cada partida ser diferente.")}</li>
             <li>{tr("🌊 São")}{" "}<strong>{tr("20 hordas")}</strong> {" "}{tr("por dificuldade, cada uma mais forte, com bichos novos entrando conforme você avança: vírus, sanguessuga que drena, fantasma quase invisível, água-viva elétrica, caracol blindado (veneno e fogo derretem a casca), protetor que escuda os amigos, hidra que se divide, artilheiro que joga bombas, rotífero que te puxa e bacteriófago que teleporta. E cada dificuldade acima do Normal estreia")}{" "}<strong>{tr("2 bichos próprios")}</strong>{tr(": ouriço de sílica e lampreia relâmpago no Difícil, medusa do abismo e escaravelho blindado no Pesadelo, salamandra de lava e espectro faminto no Inferno, kraken microscópico e serafim corrompido no Apocalipse — e acima dele ainda tem")}{" "}<strong>{tr("Extinção")}</strong> {" "}{tr("e")}{" "}<strong>{tr("Fim da Evolução")}</strong>{tr(", onde a placa corrompe todo mundo: elites coroados bem mais frequentes e sua cura rende bem menos. Da horda 8 em diante aparecem")}{" "}<strong className="text-[#ffc24d]">{tr("elites coroados")}</strong>{tr(": valem uma fortuna. Tudo no")}{" "}<strong>{tr("📖 Compêndio")}</strong> {" "}{tr("do menu!")}</li>
             <li>🎯 <strong>{tr("Nada de ficar rodando no centro:")}</strong> {" "}{tr("três bichos foram feitos pra quebrar esse ciclo — a")}{" "}<strong className="text-[#e8a8ff]">{tr("incubadora viva")}</strong> {" "}{tr("fica parada chocando filhotes (vá até ela matar a mãe, senão a placa enche), o")}{" "}<strong className="text-[#7ae0ff]">{tr("atirador fujão")}</strong> {" "}{tr("atira de longe e corre pros cantos da placa (persiga e encurrale: ele cansa) e o")}{" "}<strong className="text-[#ff9a3c]">{tr("pavio vivo")}</strong> {" "}{tr("corre atrás de você aceso e explode (mate antes ou saia do raio). No minimapa eles têm cor própria: roxo, ciano e laranja.")}</li>
             <li>🧫 <strong>{tr("Eventos da placa:")}</strong> {" "}{tr("entre hordas aparecem decisões rápidas de risco/recompensa (nutriente arriscado, antibiótico, divisão celular…) — cada um escolhe a sua, dá pra pular. Nas hordas 12 e 16 vem a")}{" "}<strong>{tr("escolha de rumo")}</strong>{tr(", que muda o estilo da build. E da horda 8 os")}{" "}<strong>{tr("elites coroados ganham afixo")}</strong> {" "}{tr("visível: veloz, blindado, explosivo, regenerador, divisor ou atirador — pagam mais e quase sempre largam cura. Tudo detalhado na aba")}{" "}<strong>{tr("🧫 Guia da placa")}</strong> {" "}{tr("do compêndio.")}</li>
@@ -6763,7 +6692,7 @@ export function App() {
             <li>{tr("🗺️ Cada dificuldade tem")}{" "}<strong>{tr("4 mapas")}</strong> {" "}{tr("que alternam a cada partida — da Lagoa Azul ao Abismo Violeta.")}</li>
             <li>{tr("🧭 O")}{" "}<strong>{tr("minimapa")}</strong> {" "}{tr("no canto mostra a placa inteira: 🔴 bichos (chefão piscando em rosa, elite com anel dourado, incubadora roxa, fujão ciano, pavio laranja pulsante), 🟡 comida/DNA, ✚ verde é vida, 🔵 parceiros e rivais — e você é o ponto verde com setinha.")}</li>
             <li>🌐 <strong>{tr("Modo Aberto:")}</strong> {" "}{tr("uma placa pública gigante pra até")}{" "}<strong>{tr("30 amebas")}</strong>{tr(", sem hordas e sem fim. Comida spawna no chão o tempo todo (e de vez em quando tem floração de nutrientes!), mobs infinitos pra matar e coletar XP, e")}{" "}<strong>{tr("PvP")}</strong>{tr(": encostou, mordeu — quem está maior morde mais forte. Morreu, seu corpo vira comida e você renasce como bolinha. O")}{" "}<strong>{tr("ranking ao vivo")}</strong> {" "}{tr("mostra quem está mais fidado, e segurar o")}{" "}<strong>{tr("turbo")}</strong> {" "}{tr("acelera gastando seu tamanho. Bots completam a placa quando falta gente de verdade.")}</li>
-            <li>{tr("⚡ Algumas escolhas são")}{" "}<strong>{tr("habilidades ativas")}</strong> {" "}{tr("com botão próprio (até 4 por partida): cura, gosma, rugido, bolha, explosão celular, salto quântico que teleporta, fúria, vórtice que suga todo mundo, zero absoluto que congela tudo e chamada do enxame. No teclado: Q, E, R, F.")}</li>
+            <li>{tr("⚡ Algumas escolhas são")}{" "}<strong>{tr("habilidades ativas")}</strong> {" "}{tr("com botão próprio (até 4 por partida): cinto médico, canhão de gosma, máscara megafone, peitoral bolha, cinto de dinamite, botas de mola que teleportam, capacete de fúria, manopla vórtice, coroa do zero absoluto e mochila do enxame. No teclado: Q, E, R, F.")}</li>
             <li>{tr("★ Combine poderes para ativar")}{" "}<strong className="text-[#ffc24d]">{tr("combos")}</strong>{tr(": espinhos + toxina, flagelo + garra, cauda + veneno, tentáculos + elétrico…")}</li>
             <li>🏆 <strong>{tr("Feche a dificuldade")}</strong> {" "}{tr("vencendo as 20 hordas e o chefão final: libera a próxima dificuldade e poderes bloqueados — com recompensa de DNA maior.")}</li>
             <li>{tr("⚠ Cuidado: os bichos também têm habilidades. Se um")}{" "}<strong className="text-[#ff8a8a]">{tr("tremer com um !")}</strong>{tr(", ele vai investir ou explodir — desvie!")}</li>

@@ -21,6 +21,12 @@ export interface NewsEntry {
 
 export const NEWS: NewsEntry[] = [
   {
+    icon: "🧥",
+    date: "2026-12-27",
+    title: "Personagens refeitos em camadas: habilidade virou equipamento!",
+    body: "Os 6 personagens foram redesenhados num molde só, pensado pra vestir: costas com capa, asa ou mochila, botas nos pés, armadura no tronco, cinto na cintura, uma arma em cada braço, peça na cabeça e óculos ou máscara no rosto. As habilidades mudaram de nome e de cara pra encaixar nas camadas — Olho Laser virou Óculos Laser, Nuvem de Tempestade virou Coroa da Tempestade, Presas Vampíricas viraram Máscara Vampírica, Salto Quântico virou Botas de Mola — mas o efeito e o balanceamento são exatamente os mesmos. Nada mais flutua nem fica colado: cada poder é uma peça grande vestida no boneco, andando, virando e atacando junto com ele, nos 6 personagens.",
+  },
+  {
     icon: "🔄",
     date: "2026-12-27",
     title: "Virada suave e poder no lugar certo!",

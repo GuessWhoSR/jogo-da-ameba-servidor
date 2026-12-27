@@ -86,9 +86,9 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "garra",
     rarity: "raro",
-    name: "Pseudópode com Garra",
+    name: "Manopla de Garra de Cristal",
     icon: "🐾",
-    tagline: "Um braço de verdade, enfim",
+    tagline: "Uma garra de verdade, enfim",
     desc: (l) => `Golpeia o inimigo mais perto: ${15 + l * 8} de dano em arco.`,
     color: "#ffb84d",
     max: 5,
@@ -96,9 +96,9 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "flagelo",
     rarity: "comum",
-    name: "Flagelo Propulsor",
+    name: "Botas Propulsoras",
     icon: "🌊",
-    tagline: "Uma cauda que empurra",
+    tagline: "Hélices que empurram",
     desc: (l) => `+${l * 8}% de velocidade e impulso recarrega ${l * 10}% mais rápido.`,
     color: "#38c8ff",
     max: 5,
@@ -106,7 +106,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "espinhos",
     rarity: "comum",
-    name: "Espinhos de Sílica",
+    name: "Manto de Espinhos de Sílica",
     icon: "🌵",
     tagline: "Quem encosta, se fura",
     desc: (l) => `Inimigos que te tocam levam ${14 + l * 12} de dano e são empurrados.`,
@@ -116,9 +116,9 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "olho",
     rarity: "raro",
-    name: "Olho Primitivo",
+    name: "Óculos de Mira do Predador",
     icon: "👁️",
-    tagline: "Enxergar o ponto fraco",
+    tagline: "Enxerga o ponto fraco",
     desc: (l) => `+${l * 7}% de chance de crítico (dano dobrado) e +${l * 10}% de alcance.`,
     color: "#c792ff",
     max: 5,
@@ -126,7 +126,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "carapaca",
     rarity: "comum",
-    name: "Carapaça de Calcário",
+    name: "Armadura de Carapaça",
     icon: "🐚",
     tagline: "Uma armadura mineral",
     desc: (l) => `Bloqueia ${l * 2} de cada golpe e +${l * 18} de vida máxima.`,
@@ -136,9 +136,9 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "veneno",
     rarity: "raro",
-    name: "Glândula de Toxina",
+    name: "Cinto de Frascos de Toxina",
     icon: "☠️",
-    tagline: "Veneno em cada toque",
+    tagline: "Frascos que envenenam cada toque",
     desc: (l) => `Seus ataques envenenam: ${6 + l * 5} de dano por segundo por 3,5s.`,
     color: "#7ee83c",
     max: 5,
@@ -146,7 +146,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "acido",
     rarity: "raro",
-    name: "Vacúolo Ácido",
+    name: "Canhão de Ácido",
     icon: "🧪",
     tagline: "Cospe ácido nos inimigos",
     desc: (l) => `Cospe uma bolha ácida de ${12 + l * 8} de dano a cada ${Math.max(0.55, 1.15 - l * 0.12).toFixed(2)}s.`,
@@ -156,9 +156,9 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "eletrico",
     rarity: "epico",
-    name: "Cílios Elétricos",
+    name: "Capacete Bobina Tesla",
     icon: "⚡",
-    tagline: "Pelos que dão choque",
+    tagline: "Bobinas que dão choque",
     desc: (l) => `Um raio salta entre ${2 + l} inimigos causando ${9 + l * 6} de dano.`,
     color: "#ffe14d",
     max: 5,
@@ -166,7 +166,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "nucleo",
     rarity: "comum",
-    name: "Núcleo Magnético",
+    name: "Cinto Magnético",
     icon: "🧲",
     tagline: "Atrai nutrientes de longe",
     desc: (l) => `Atrai DNA de ${l * 45}% mais longe e ganha +${l * 10}% de DNA.`,
@@ -176,7 +176,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "foto",
     rarity: "raro",
-    name: "Cloroplastos",
+    name: "Chapéu Solar de Folhas",
     icon: "☀️",
     tagline: "Fotossíntese que cura",
     desc: (l) => `Regenera ${(l * 0.62).toFixed(1).replace(".", ",")} de vida por segundo; parte disso cura seu parceiro perto.`,
@@ -186,9 +186,9 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "divisao",
     rarity: "lendario",
-    name: "Fissão",
+    name: "Mochila de Ovos",
     icon: "🦠",
-    tagline: "Você, em miniatura",
+    tagline: "Você, em miniatura, na mochila",
     desc: (l) => `${l} mini-ameba${l > 1 ? "s" : ""} orbitando e mordendo quem chega perto.`,
     color: "#2ee6a8",
     max: 4,
@@ -196,7 +196,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "boca",
     rarity: "epico",
-    name: "Boca Voraz",
+    name: "Máscara Mandíbula Voraz",
     icon: "👄",
     tagline: "Absorve e se fortalece",
     desc: (l) => `Encostar absorve ${15 + l * 8} de dano/s e devolve um pouco de vida a você (com teto por segundo).`,
@@ -206,7 +206,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "membrana",
     rarity: "comum",
-    name: "Membrana Elástica",
+    name: "Colete de Membrana Elástica",
     icon: "🎈",
     tagline: "Maior, mais difícil de derrubar",
     desc: (l) => `+${l * 22} de vida máxima, corpo maior e empurrões te afetam menos.`,
@@ -216,7 +216,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "chifre",
     rarity: "raro",
-    name: "Chifre de Rinoceronte",
+    name: "Capacete de Chifre",
     icon: "🦏",
     tagline: "Impulso vira investida",
     desc: (l) => `Durante o impulso, atravessar inimigos causa ${55 + l * 35} de dano/s e empurra forte.`,
@@ -226,7 +226,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "cauda",
     rarity: "epico",
-    name: "Cauda de Escorpião",
+    name: "Cauda de Escorpião Mecânica",
     icon: "🦂",
     tagline: "Um ferrão que ataca sozinho",
     desc: (l) => `A cada ${Math.max(1.1, 2.4 - l * 0.26).toFixed(1)}s, ferroa o inimigo mais perto: ${20 + l * 13} de dano e veneno.`,
@@ -236,7 +236,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "tentaculos",
     rarity: "mitico",
-    name: "Tentáculos de Polvo",
+    name: "Mochila de Tentáculos",
     icon: "🐙",
     tagline: "Quem chega perto, fica preso",
     desc: (l) => `Inimigos ao redor ficam ${34 + l * 8}% mais lentos e levam ${15 + l * 10} de dano/s dos tentáculos.`,
@@ -256,7 +256,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "presas",
     rarity: "lendario",
-    name: "Presas Vampíricas",
+    name: "Máscara Vampírica",
     icon: "🦷",
     tagline: "Bebe a vida de quem absorve",
     desc: (l) => `Cada inimigo absorvido cura ${(0.45 + l * 0.45).toFixed(1).replace(".", ",")} de vida; críticos curam ${(0.8 + l * 0.8).toFixed(1).replace(".", ",")}. O roubo de vida tem um teto baixo por segundo.`,
@@ -266,7 +266,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "camaleao",
     rarity: "epico",
-    name: "Pele de Camaleão",
+    name: "Capa de Camaleão",
     icon: "🦎",
     tagline: "Some na frente de todo mundo",
     desc: (l) => `De tempos em tempos você fica invisível por ${(0.9 + l * 0.3).toFixed(1)}s: inimigos te perdem de vista e seus críticos aumentam.`,
@@ -276,7 +276,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "patas",
     rarity: "comum",
-    name: "Patinhas de Tardígrado",
+    name: "Botas de Tardígrado",
     icon: "👣",
     tagline: "Oito perninhas, zero tombo",
     desc: (l) => `+${l * 6}% de velocidade, arranque mais rápido e empurrões quase não te movem.`,
@@ -286,7 +286,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "orbita",
     rarity: "epico",
-    name: "Amebinhas Orbitais",
+    name: "Cinto Orbital",
     icon: "🪐",
     tagline: "Satélites vivos girando ao seu redor",
     desc: (l) => `${1 + l} amebinhas girando rápido ao seu redor: ${11 + l * 5} de dano/s e empurram quem encosta.`,
@@ -296,20 +296,20 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "braco",
     rarity: "epico",
-    name: "Braço Musculoso",
+    name: "Manopla de Pedra",
     icon: "🦾",
-    tagline: "Um soco de verdade, enfim",
+    tagline: "Um soco de pedra, enfim",
     desc: (l) =>
       l === 1
-        ? `Um braço soca o inimigo mais perto: ${24 + l * 12} de dano e empurrão forte.`
-        : `${l >= 2 ? "Dois braços" : "Um braço"} socando: ${24 + l * 12} de dano por soco e empurrão forte${l >= 5 ? ", com raios nos punhos" : ""}.`,
+        ? `A manopla soca o inimigo mais perto: ${24 + l * 12} de dano e empurrão forte.`
+        : `${l >= 2 ? "Duas manoplas" : "Uma manopla"} socando: ${24 + l * 12} de dano por soco e empurrão forte${l >= 5 ? ", com raios nos punhos" : ""}.`,
     color: "#ff9a5c",
     max: 5,
   },
   {
     id: "fogo",
     rarity: "epico",
-    name: "Mitocôndria Flamejante",
+    name: "Capa de Fogo",
     icon: "🔥",
     tagline: "Você virou uma fogueira viva",
     desc: (l) => `Aura de fogo: ${7 + l * 5} de dano/s ao redor e incendeia (${4 + l * 3}/s por 2,5s).`,
@@ -319,7 +319,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "gelo",
     rarity: "epico",
-    name: "Cristais de Gelo",
+    name: "Coroa de Gelo",
     icon: "❄️",
     tagline: "Congela a placa inteira",
     desc: (l) => `Pulso de gelo a cada ${Math.max(2, 4 - l * 0.4).toFixed(1)}s: ${12 + l * 8} de dano, congela e deixa todo mundo lento.`,
@@ -329,7 +329,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "vento",
     rarity: "raro",
-    name: "Redemoinho",
+    name: "Manopla Turbina de Vento",
     icon: "🌪️",
     tagline: "Ninguém fica perto de você",
     desc: (l) => `Rajada de vento a cada ${Math.max(2, 4.2 - l * 0.45).toFixed(1)}s: joga os inimigos longe com ${20 + l * 14} de dano.`,
@@ -339,7 +339,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "laser",
     rarity: "lendario",
-    name: "Olho Laser",
+    name: "Óculos Laser",
     icon: "🔆",
     tagline: "Um raio que derrete quem olhar",
     desc: (l) => `Um feixe contínuo derrete o inimigo mais perto: ${18 + l * 11} de dano/s.`,
@@ -349,7 +349,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "bumerangue",
     rarity: "raro",
-    name: "Espinho Bumerangue",
+    name: "Bumerangue de Osso",
     icon: "🪃",
     tagline: "Vai, fura todo mundo e volta",
     desc: (l) => `Arremessa um espinho que atravessa inimigos na ida e na volta: ${20 + l * 12} de dano.`,
@@ -359,9 +359,9 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "mina",
     rarity: "epico",
-    name: "Ovos Explosivos",
+    name: "Cinto de Ovos-Bomba",
     icon: "🥚",
-    tagline: "Você bota ovos. Eles explodem.",
+    tagline: "Ovos-bomba no cinto. Eles explodem.",
     desc: (l) => `Deixa um ovo-bomba no chão a cada ${Math.max(1.8, 3.8 - l * 0.5).toFixed(1)}s: explode com ${44 + l * 28} de dano em área.`,
     color: "#ffb3d1",
     max: 4,
@@ -369,7 +369,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "chuva",
     rarity: "lendario",
-    name: "Chuva de Meteoros",
+    name: "Capacete de Meteoro",
     icon: "☄️",
     tagline: "O céu da placa está caindo",
     desc: (l) => `A cada ${Math.max(3.2, 5.4 - l * 0.45).toFixed(1)}s, ${2 + l} meteoros caem nos inimigos: ${25 + l * 13} de dano em área.`,
@@ -379,7 +379,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "bolha",
     rarity: "comum",
-    name: "Bolhas Explosivas",
+    name: "Canhão de Bolhas",
     icon: "🫧",
     tagline: "Bolhas que perseguem e estouram",
     desc: (l) => `Solta bolhas teleguiadas que estouram nos inimigos: ${15 + l * 8} de dano em área.`,
@@ -389,7 +389,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "lingua",
     rarity: "raro",
-    name: "Língua de Camaleão",
+    name: "Chicote de Língua",
     icon: "👅",
     tagline: "Puxa a comida pra perto",
     desc: (l) => `A língua agarra o inimigo mais perto e puxa pra você: ${26 + l * 14} de dano e ele fica bem lento.`,
@@ -399,17 +399,17 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "nuvem",
     rarity: "lendario",
-    name: "Nuvem de Tempestade",
+    name: "Coroa da Tempestade",
     icon: "🌩️",
-    tagline: "Uma nuvenzinha brava te seguindo",
-    desc: (l) => `Uma nuvem te segue e fulmina inimigos com raios de ${38 + l * 19} de dano que atordoam.`,
+    tagline: "A tempestade mora na sua cabeça",
+    desc: (l) => `A coroa fulmina inimigos com raios de ${38 + l * 19} de dano que atordoam.`,
     color: "#ffe14d",
     max: 5,
   },
   {
     id: "flor",
     rarity: "raro",
-    name: "Flor da Vida",
+    name: "Chapéu Flor da Vida",
     icon: "🌸",
     tagline: "Borboletas trabalhando pra você",
     desc: (l) => `Borboletas trazem DNA de ${l * 28}% mais longe e a flor regenera ${(l * 0.42).toFixed(1).replace(".", ",")} de vida/s.`,
@@ -419,7 +419,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "espelho",
     rarity: "epico",
-    name: "Membrana Espelho",
+    name: "Armadura Espelho",
     icon: "🪞",
     tagline: "Bateu, levou de volta",
     desc: (l) => `Devolve ${30 + l * 28}% de todo dano que você recebe para quem te atacou, com empurrão.`,
@@ -429,17 +429,17 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "casca",
     rarity: "raro",
-    name: "Casca Explosiva",
+    name: "Mochila Casca Explosiva",
     icon: "💣",
     tagline: "Encostou, explodiu",
-    desc: (l) => `Quando te acertam, sua casca explode: ${18 + l * 13} de dano e empurrão em tudo ao redor.`,
+    desc: (l) => `Quando te acertam, sua mochila explode: ${18 + l * 13} de dano e empurrão em tudo ao redor.`,
     color: "#e8c88a",
     max: 5,
   },
   {
     id: "adrenalina",
     rarity: "raro",
-    name: "Adrenalina Primordial",
+    name: "Cinto de Adrenalina",
     icon: "❤️‍🔥",
     tagline: "Machucado, você vira um monstro",
     desc: (l) => `Com menos de 55% de vida: +${l * 7}% de velocidade, +${l * 9}% de dano e impulso recarrega mais rápido.`,
@@ -459,7 +459,7 @@ export const MUTATIONS: MutationDef[] = [
   {
     id: "sorte",
     rarity: "mitico",
-    name: "Núcleo da Sorte",
+    name: "Cinto da Sorte",
     icon: "🎲",
     tagline: "A placa conspira a seu favor",
     desc: (l) => `Críticos causam ×${(2 + l * 0.35).toFixed(2)} de dano, +${l * 5}% de moedas e DNA às vezes vem em dobro.`,
@@ -487,7 +487,7 @@ export const ACTIVES: ActiveDef[] = [
   {
     id: "cura",
     rarity: "raro",
-    name: "Cura Celular",
+    name: "Cinto Médico de Cura",
     tagline: "Fecha as feridas na hora",
     desc: (l) => `Recupera ${13 + l * 5}% da vida máxima na hora.`,
     color: "#3ce88a",
@@ -498,7 +498,7 @@ export const ACTIVES: ActiveDef[] = [
   {
     id: "gosma",
     rarity: "raro",
-    name: "Gosma Venenosa",
+    name: "Canhão de Gosma",
     tagline: "Deixa uma poça de veneno no chão",
     desc: (l) => `Deixa uma poça por ${4.5 + l * 0.8}s: quem pisar leva ${10 + l * 7} de dano/s e fica lento.`,
     color: "#7ee83c",
@@ -509,7 +509,7 @@ export const ACTIVES: ActiveDef[] = [
   {
     id: "onda",
     rarity: "epico",
-    name: "Rugido Sônico",
+    name: "Máscara Megafone Sônico",
     tagline: "Uma onda que joga todo mundo longe",
     desc: (l) => `Onda ao redor: ${22 + l * 15} de dano, empurrão forte e atordoa por ${(0.4 + l * 0.22).toFixed(1)}s.`,
     color: "#38c8ff",
@@ -520,7 +520,7 @@ export const ACTIVES: ActiveDef[] = [
   {
     id: "escudo",
     rarity: "raro",
-    name: "Bolha Protetora",
+    name: "Peitoral Bolha Protetora",
     tagline: "Uma bolha que aguenta o tranco",
     desc: (l) => `Bolha por ${3.5 + l * 0.7}s que absorve ${28 + l * 24} de dano.`,
     color: "#c792ff",
@@ -531,7 +531,7 @@ export const ACTIVES: ActiveDef[] = [
   {
     id: "explosao",
     rarity: "epico",
-    name: "Explosão Celular",
+    name: "Cinto de Dinamite",
     tagline: "Você vira uma bomba viva",
     desc: (l) => `Explode ao seu redor: ${52 + l * 38} de dano e joga todo mundo longe.`,
     color: "#ff7a3c",
@@ -542,7 +542,7 @@ export const ACTIVES: ActiveDef[] = [
   {
     id: "salto",
     rarity: "raro",
-    name: "Salto Quântico",
+    name: "Botas de Mola",
     tagline: "Some aqui, aparece ali",
     desc: (l) => `Teletransporta pra frente atravessando inimigos com ${22 + l * 12} de dano, sem poder ser acertado.`,
     color: "#a86bff",
@@ -553,7 +553,7 @@ export const ACTIVES: ActiveDef[] = [
   {
     id: "furia",
     rarity: "lendario",
-    name: "Fúria Primordial",
+    name: "Capacete Crista de Fúria",
     tagline: "O modo monstro da ameba",
     desc: (l) => `Por ${(3.6 + l * 0.7).toFixed(1)}s: +${36 + l * 11}% de dano e +30% de velocidade.`,
     color: "#ff4d4d",
@@ -564,7 +564,7 @@ export const ACTIVES: ActiveDef[] = [
   {
     id: "vortice",
     rarity: "epico",
-    name: "Vórtice",
+    name: "Manopla Vórtice",
     tagline: "Um buraco que suga todo mundo",
     desc: (l) => `Suga os inimigos ao redor pra perto de você com ${26 + l * 17} de dano e atordoamento longo.`,
     color: "#38c8ff",
@@ -575,7 +575,7 @@ export const ACTIVES: ActiveDef[] = [
   {
     id: "zero",
     rarity: "mitico",
-    name: "Zero Absoluto",
+    name: "Coroa do Zero Absoluto",
     tagline: "Congela tudo, sem exceção",
     desc: (l) => `Congela todos os inimigos ao redor por ${(1 + l * 0.28).toFixed(1)}s com ${15 + l * 12} de dano.`,
     color: "#a8e8ff",
@@ -586,7 +586,7 @@ export const ACTIVES: ActiveDef[] = [
   {
     id: "enxame",
     rarity: "lendario",
-    name: "Chamada do Enxame",
+    name: "Mochila do Enxame",
     tagline: "Suas filhas vieram ajudar",
     desc: (l) => `Chama ${3 + l} amebinhas guerreiras por ${(8 + l * 1.2).toFixed(0)}s que perseguem e mordem os inimigos.`,
     color: "#2ee6a8",
@@ -1159,7 +1159,7 @@ export interface FragmentItemDef {
 }
 export const FRAGMENT_ITEMS: FragmentItemDef[] = [
   { id: "acessorio-semana", name: "Acessório da Semana", icon: "🎩", price: 120, kind: "permanente", desc: "Um acessório exclusivo em destaque, trocando toda semana. Comprou, é seu pra sempre — o da semana que vem é outro!" },
-  { id: "cepa-primordial", name: "Personagem: Astra Primordial", icon: "🔮", price: 90, kind: "permanente", desc: "Desbloqueia a personagem rara Astra, a Primordial: nasce com Núcleo, +8% de dano, +8% de vida e +10% de essência no fim da partida, mas nada 5% mais devagar." },
+  { id: "cepa-primordial", name: "Personagem: Astra Primordial", icon: "🔮", price: 90, kind: "permanente", desc: "Desbloqueia a personagem rara Astra, a Primordial: nasce com Cinto Magnético, +8% de dano, +8% de vida e +10% de essência no fim da partida, mas nada 5% mais devagar." },
   { id: "titulo-lenda", name: "Título: Lenda da Placa", icon: "👑", price: 70, kind: "permanente", desc: "Vaidade pura: seu nome no ranking ganha o título 👑 Lenda da Placa com moldura dourada brilhando." },
   { id: "essencia-dobrada", name: "Essência Dobrada ×3 runs", icon: "✨", price: 25, kind: "boost", desc: "As próximas 3 partidas pagam o dobro de Essência Primordial. Empilha se comprar de novo." },
   { id: "passiva-inicial", name: "Passiva Inicial Sorteada", icon: "🎁", price: 15, kind: "consumivel", desc: "Na próxima partida você já nasce com 1 passiva sorteada no corpo, de graça. A carga é gasta ao começar a run." },
@@ -1572,13 +1572,13 @@ export interface StrainDef {
 }
 export const STRAINS: StrainDef[] = [
   { id: "classica", name: "Gronk", title: "O Equilibrado", personality: "O clássico da placa. Faz de tudo bem, sem frescura.", icon: "🫧", color: "#63e62e", desc: "Sem regra extra: o personagem de sempre, bom pra aprender a placa.", startPower: null, shape: { bulk: 1, arm: 1, brow: 1, fangs: 1, ears: false, spikes: false, minis: 0, shard: false, tuft: true } },
-  { id: "tanque", name: "Brutus", title: "O Tanque", personality: "Paredão de músculo. Segura a linha e nem pisca.", icon: "🧱", color: "#38c8ff", desc: "Nasce com Carapaça: +30% de vida, +2 de armadura extra e +5% de dano, mas nada 3% mais devagar.", startPower: "carapaca", shape: { bulk: 1.22, arm: 1.45, brow: 1.3, fangs: 0, ears: false, spikes: false, minis: 0, shard: false, tuft: false } },
-  { id: "predadora", name: "Vex", title: "O Predador", personality: "Magro, rápido e sem piedade. Sorri antes de morder.", icon: "🐾", color: "#ff5c3c", desc: "Nasce com Garra: +12% de dano e +6% de velocidade, mas -8% de vida.", startPower: "garra", shape: { bulk: 0.86, arm: 0.9, brow: 1.15, fangs: 2, ears: false, spikes: true, minis: 0, shard: false, tuft: false } },
-  { id: "enxame", name: "Murk", title: "O Enxame", personality: "Pequeno sozinho. Perigoso em grupo — e ele traz o grupo.", icon: "🐜", color: "#c792ff", desc: "Nasce com Divisão Celular: mini-amebas desde o começo e +20% de ímã de DNA, mas -8% de vida.", startPower: "divisao", shape: { bulk: 1.05, arm: 0.95, brow: 1, fangs: 1, ears: false, spikes: false, minis: 3, shard: false, tuft: true } },
-  { id: "vampira", name: "Noctis", title: "O Vampiro", personality: "Frio, preciso e sempre com fome. Se alimenta de quem encosta.", icon: "🩸", color: "#e8e4f4", desc: "Nasce com Presas: rouba vida ao bater e ao absorver, mas -6% de vida.", startPower: "presas", shape: { bulk: 0.98, arm: 1, brow: 0.9, fangs: 2, ears: true, spikes: false, minis: 0, shard: false, tuft: true } },
+  { id: "tanque", name: "Brutus", title: "O Tanque", personality: "Paredão de músculo. Segura a linha e nem pisca.", icon: "🧱", color: "#38c8ff", desc: "Nasce com Armadura de Carapaça: +30% de vida, +2 de armadura extra e +5% de dano, mas nada 3% mais devagar.", startPower: "carapaca", shape: { bulk: 1.22, arm: 1.45, brow: 1.3, fangs: 0, ears: false, spikes: false, minis: 0, shard: false, tuft: false } },
+  { id: "predadora", name: "Vex", title: "O Predador", personality: "Magro, rápido e sem piedade. Sorri antes de morder.", icon: "🐾", color: "#ff5c3c", desc: "Nasce com Manopla de Garra: +12% de dano e +6% de velocidade, mas -8% de vida.", startPower: "garra", shape: { bulk: 0.86, arm: 0.9, brow: 1.15, fangs: 2, ears: false, spikes: true, minis: 0, shard: false, tuft: false } },
+  { id: "enxame", name: "Murk", title: "O Enxame", personality: "Pequeno sozinho. Perigoso em grupo — e ele traz o grupo.", icon: "🐜", color: "#c792ff", desc: "Nasce com Mochila de Ovos: mini-amebas desde o começo e +20% de ímã de DNA, mas -8% de vida.", startPower: "divisao", shape: { bulk: 1.05, arm: 0.95, brow: 1, fangs: 1, ears: false, spikes: false, minis: 3, shard: false, tuft: true } },
+  { id: "vampira", name: "Noctis", title: "O Vampiro", personality: "Frio, preciso e sempre com fome. Se alimenta de quem encosta.", icon: "🩸", color: "#e8e4f4", desc: "Nasce com Máscara Vampírica: rouba vida ao bater e ao absorver, mas -6% de vida.", startPower: "presas", shape: { bulk: 0.98, arm: 1, brow: 0.9, fangs: 2, ears: true, spikes: false, minis: 0, shard: false, tuft: true } },
   // Personagem raro da lojinha de Fragmentos 🔮 (desbloqueio permanente;
   // quem já tinha a cepa mantém a Astra desbloqueada).
-  { id: "primordial", name: "Astra", title: "A Primordial", personality: "Nasceu antes da placa ter nome. Carrega um fragmento do começo.", icon: "🔮", color: "#c792ff", desc: "Personagem rara dos Fragmentos: nasce com Núcleo, +8% de dano, +8% de vida e +10% de essência no fim, mas nada 5% mais devagar.", startPower: "nucleo", shape: { bulk: 1, arm: 1.05, brow: 1, fangs: 1, ears: false, spikes: false, minis: 0, shard: true, tuft: false } },
+  { id: "primordial", name: "Astra", title: "A Primordial", personality: "Nasceu antes da placa ter nome. Carrega um fragmento do começo.", icon: "🔮", color: "#c792ff", desc: "Personagem rara dos Fragmentos: nasce com Cinto Magnético, +8% de dano, +8% de vida e +10% de essência no fim, mas nada 5% mais devagar.", startPower: "nucleo", shape: { bulk: 1, arm: 1.05, brow: 1, fangs: 1, ears: false, spikes: false, minis: 0, shard: true, tuft: false } },
 ];
 // Nome novo da mesma lista: cepa virou personagem.
 export const CHARACTERS = STRAINS;
@@ -1646,16 +1646,16 @@ export interface PetriEventDef {
 export const PETRI_EVENTS: PetriEventDef[] = [
   { id: "nutriente-risco", kind: "petri", icon: "🧪", name: "Nutriente Arriscado", desc: "Perde 15% da vida máxima, mas ganha +8% de dano pelo resto da partida.", color: "#ff8a5c" },
   { id: "antibiotico", kind: "petri", icon: "💊", name: "Antibiótico", desc: "A próxima horda vem 18% mais dura e rápida — e paga +45% de moedas e DNA.", color: "#38c8ff" },
-  { id: "divisao-evento", kind: "petri", icon: "🫧", name: "Divisão Celular", desc: "Ganha +1 nível de Divisão Celular (ou Órbita) e recupera 12% da vida.", color: "#e8a8ff" },
+  { id: "divisao-evento", kind: "petri", icon: "🫧", name: "Divisão Celular", desc: "Ganha +1 nível de Mochila de Ovos (ou Cinto Orbital) e recupera 12% da vida.", color: "#e8a8ff" },
   { id: "mutagenico", kind: "petri", icon: "☢️", name: "Mutagênico Instável", desc: "Uma evolução aleatória sobe de nível na hora, mas sua vida máxima cai 6%.", color: "#a8e83c" },
   { id: "placa-dourada", kind: "petri", icon: "🪙", name: "Placa Dourada", desc: "Moedas na hora pra lojinha — mas a próxima horda traz 25% mais bichos.", color: "#ffc24d" },
   { id: "banho-nutriente", kind: "petri", icon: "🛁", name: "Banho de Nutrientes", desc: "Recupera 45% da vida, ganha 1 banimento de volta e a próxima escolha garante épico+.", color: "#3ce88a" },
-  { id: "rumo-predadora", kind: "rumo", icon: "🐾", name: "Rumo: Predadora", desc: "+28% de dano e +1 de Garra, mas -12% de vida máxima. Mata antes de apanhar.", color: "#ffb84d" },
-  { id: "rumo-colosso", kind: "rumo", icon: "🧱", name: "Rumo: Colosso", desc: "+35% de vida máxima, +4 de armadura e +1 de Carapaça, mas -8% de velocidade.", color: "#d8b48a" },
-  { id: "rumo-enxame", kind: "rumo", icon: "🐜", name: "Rumo: Enxame", desc: "+2 de Divisão Celular e +1 de Órbita, mas -6% de dano. Você vira uma colônia.", color: "#e8a8ff" },
-  { id: "rumo-vampira", kind: "rumo", icon: "🩸", name: "Rumo: Vampira", desc: "Roubo de vida forte, +0,5 de regeneração e +1 de Presas, mas -6% de vida máxima.", color: "#ff4d6d" },
-  { id: "rumo-relampago", kind: "rumo", icon: "⚡", name: "Rumo: Relâmpago", desc: "+16% de velocidade, impulso recarrega 25% mais rápido, +8% de crítico e +1 de Flagelo.", color: "#ffe14d" },
-  { id: "rumo-toxina", kind: "rumo", icon: "🧪", name: "Rumo: Toxina", desc: "+2 de Veneno, +1 de Espinhos e +10% de dano. A placa inteira derrete.", color: "#a8e83c" },
+  { id: "rumo-predadora", kind: "rumo", icon: "🐾", name: "Rumo: Predadora", desc: "+28% de dano e +1 de Manopla de Garra, mas -12% de vida máxima. Mata antes de apanhar.", color: "#ffb84d" },
+  { id: "rumo-colosso", kind: "rumo", icon: "🧱", name: "Rumo: Colosso", desc: "+35% de vida máxima, +4 de armadura e +1 de Armadura de Carapaça, mas -8% de velocidade.", color: "#d8b48a" },
+  { id: "rumo-enxame", kind: "rumo", icon: "🐜", name: "Rumo: Enxame", desc: "+2 de Mochila de Ovos e +1 de Cinto Orbital, mas -6% de dano. Você vira uma colônia.", color: "#e8a8ff" },
+  { id: "rumo-vampira", kind: "rumo", icon: "🩸", name: "Rumo: Vampira", desc: "Roubo de vida forte, +0,5 de regeneração e +1 de Máscara Vampírica, mas -6% de vida máxima.", color: "#ff4d6d" },
+  { id: "rumo-relampago", kind: "rumo", icon: "⚡", name: "Rumo: Relâmpago", desc: "+16% de velocidade, impulso recarrega 25% mais rápido, +8% de crítico e +1 de Botas Propulsoras.", color: "#ffe14d" },
+  { id: "rumo-toxina", kind: "rumo", icon: "🧪", name: "Rumo: Toxina", desc: "+2 de Cinto de Toxina, +1 de Manto de Espinhos e +10% de dano. A placa inteira derrete.", color: "#a8e83c" },
 ];
 export const PETRI_EVENT_BY_ID = new Map(PETRI_EVENTS.map((e) => [e.id, e]));
 
