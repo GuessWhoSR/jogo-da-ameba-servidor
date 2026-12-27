@@ -8,9 +8,11 @@ import {
 } from "./game";
 import {
   BOSS_NAMES, BOSS_SPRITES, CHARACTER_NAMES, CHARACTER_SPRITES, DNA_KEY,
-  ENEMY_SPRITES, HEAL_KEY, MINI_AMEBA_KEY, accessorySpriteKey, animSpriteKey,
-  drawSprite, hasSprite, powerSpriteKey, spriteAspect, spritesReady,
+  ENEMY_SPRITES, HEAL_KEY, MINI_AMEBA_KEY, WALK_FRAME_COUNT,
+  accessorySpriteKey, animSpriteKey, drawSprite, hasSprite,
+  powerSpriteKey, spriteAspect, spritesReady, walkSpriteKey,
 } from "./sprites";
+import { WALK_DRAW, WALK_HEAD } from "./walk-fit";
 import { tr, tf } from "./i18n";
 
 // Opções de clareza/performance (menu Opções + pause): opacidade dos
@@ -118,6 +120,14 @@ export interface AmebaOpts {
   marching?: boolean;
   vx?: number;
   vy?: number;
+  // Identidade do jogador pra fase do ciclo de andar acumular por
+  // pessoa (sem isto, todo mundo marcharia sincronizado e a fase
+  // pularia ao mudar de velocidade). Quem chama passa o objeto do
+  // jogador; retrato/menu usa uma chave por personagem.
+  entity?: object;
+  // Velocidade real em px/s: o ritmo do passo sai daqui (passada de
+  // tamanho fixo), não de um relógio genérico.
+  speed?: number;
 }
 
 // Little animated helpers for max-level power auras.
@@ -2600,11 +2610,33 @@ function drawMutationsFront(
   void color;
 }
 
+// Fase do ciclo de andar por jogador: acumula com a distância
+// percorrida (passada de tamanho fixo), então o pé acompanha o
+// deslocamento em qualquer velocidade, sem deslizar nem pular de
+// quadro ao acelerar/frear. flip guarda o último lado pra andar pra
+// cima/baixo não ficar espelhando o boneco a cada quadro.
+interface WalkState { phase: number; lastT: number; flip: boolean }
+const walkStates = new WeakMap<object, WalkState>();
+const portraitWalkKeys = CHARACTER_NAMES.map(() => ({}));
+function walkStateFor(key: object, t: number): WalkState {
+  let ws = walkStates.get(key);
+  if (!ws) {
+    ws = { phase: 0, lastT: t, flip: false };
+    walkStates.set(key, ws);
+  }
+  return ws;
+}
+
 // Personagem com sprite de verdade + acessórios nos três encaixes +
-// mutações por cima. Andar de verdade: ciclo passo-a/base/passo-b com
-// gingado, balanço e poeira nos pés; parado respira; pose de ataque
-// ao usar poder, pose de dano ao apanhar. Acessório e mutação seguem
-// o mesmo balanço/inclinação do corpo, ancorados nas medidas de cada
+// mutações por cima. Andar de verdade: ciclo DESENHADO de 4 quadros
+// (passo plantado, passagem com joelho levantado, passo oposto,
+// passagem oposta — artes/recortar-andar.py), perna alternando e
+// braço balançando em oposição, no ritmo da velocidade real. O
+// sobe-e-desce vem dos quadros; por cima só um gingado leve e poeira
+// no pé que planta — nada de imagem fixa pulando/flutuando. Parado,
+// pose base respirando de leve, pés no chão. Pose de ataque ao usar
+// poder, pose de dano ao apanhar. Acessório e mutação seguem a
+// cabeça de cada quadro (WALK_HEAD) ancorados nas medidas de cada
 // personagem (CHAR_FIT) — nada flutua desencontrado do boneco.
 function drawAmebaSprite(
   ctx: CanvasRenderingContext2D,
@@ -2618,44 +2650,74 @@ function drawAmebaSprite(
   const ch = STRAINS[charIdx] ?? STRAINS[0]!;
   const marching = Boolean(opts.portrait && opts.marching);
   const moving = marching ? 0.55 : opts.portrait ? 0 : Math.min(1, opts.moving ?? 0.55);
+  const ws = walkStateFor(opts.entity ?? portraitWalkKeys[charIdx]!, t);
+  const dt = Math.min(0.1, Math.max(0, t - ws.lastT));
+  ws.lastT = t;
   // Sprites nascem virados pra esquerda: espelha quando anda pra
   // direita (era o contrário — boneco invertido, relato do Julio).
-  // Correção mantida na reversão da reformulação de poderes.
-  const flip = !opts.portrait && Math.cos(facing) > 0.08;
+  // Andando pra cima/baixo mantém o último lado (histerese), então
+  // a marcha continua legível sem inverter errado.
+  if (!opts.portrait && Math.abs(Math.cos(facing)) > 0.22) {
+    ws.flip = Math.cos(facing) > 0;
+  }
+  const flip = !opts.portrait && ws.flip;
   const dirSign = flip ? 1 : -1;
-  // Fase do passo: avança com a velocidade, então pé e deslocamento
-  // combinam (sem deslizar congelado). Parado, o ciclo congela e só
-  // a respiração mexe.
-  const phase = t * (5.2 + moving * 4.6);
-  const stepSin = Math.sin(phase * Math.PI * 0.5);
-  const bob = Math.abs(stepSin) * r * 0.11 * moving
-    + Math.sin(t * 2.7) * r * 0.028 * (1 - moving * 0.6);
-  const squashY = 1 + Math.abs(stepSin) * 0.045 * moving
-    + Math.sin(t * 2.7) * 0.02 * (1 - moving)
-    + (opts.hurt ? -0.07 : 0) + (opts.attacking ? 0.04 : 0);
-  const squashX = 1 - Math.abs(stepSin) * 0.035 * moving
-    + (opts.dashing ? 0.16 : 0) + (opts.hurt ? 0.09 : 0);
-  const height = spriteHeightFor(set.base, r, 2.58);
-  const spriteW = height * spriteAspect(set.base);
-  const cy = y - r * 0.3 - bob;
-  const sway = stepSin * r * 0.05 * moving;
-  const tilt = opts.down
-    ? (flip ? 1 : -1) * 1.25
-    : stepSin * 0.05 * moving
-      + (opts.portrait ? Math.sin(t * 1.3) * 0.02 : Math.sin(facing) * 0.06 * moving)
-      + (opts.dashing ? (flip ? -0.16 : 0.16) : 0)
-      + (opts.hurt ? (flip ? 0.14 : -0.14) : 0);
+  // Ritmo do passo = velocidade real / tamanho da passada. Parado,
+  // o ciclo congela onde está e o boneco volta pra pose idle.
+  const speedPx = opts.speed ?? moving * 230;
+  if (marching) ws.phase += dt * 1.55;
+  else if (moving > 0.06 && !opts.down) {
+    ws.phase += (dt * speedPx) / Math.max(28, r * 3.6);
+  }
+  const phase = ws.phase;
+  const walking = (marching || moving > 0.08) && !opts.down;
+  const frame = Math.floor(phase * WALK_FRAME_COUNT) % WALK_FRAME_COUNT;
+  const walkKey = walkSpriteKey(nome, frame);
   const key = opts.hurt ? set.dano
     : opts.attacking ? set.ataque
-    : walkFrameKey(nome, set.base, phase, moving);
+    : walking && hasSprite(walkKey) ? walkKey
+    : set.base;
   if (!hasSprite(key)) return false;
-  // Quadro de passo tem folga de recorte: compensa pra não encolher.
-  const drawH = height * (key.includes("animacao/") ? 1.06 : 1);
+  const inWalk = key === walkKey;
+  const wd = WALK_DRAW[nome];
+  const headFit = inWalk ? WALK_HEAD[nome]?.[frame] : undefined;
+  const height = spriteHeightFor(set.base, r, 2.58);
+  const spriteW = height * spriteAspect(set.base);
+  // Quadro de andar tem quadro próprio (mais alto, perna desenhada):
+  // escala por wd.k e alinha pela linha dos pés, pra não encolher
+  // nem flutuar ao sair do idle.
+  const drawH = inWalk && wd ? height * wd.k : height;
+  const stepSin = Math.sin(phase * Math.PI * 2);
+  const breathe = Math.sin(t * 2.2) * (1 - moving);
+  const bob = inWalk
+    ? Math.abs(Math.sin(phase * Math.PI * 4)) * r * 0.015 * moving
+    : breathe * r * 0.014;
+  const squashY = 1
+    + (inWalk ? Math.sin(phase * Math.PI * 4) * 0.012 * moving : breathe * 0.014)
+    + (opts.hurt ? -0.07 : 0) + (opts.attacking ? 0.04 : 0);
+  const squashX = 1
+    - (inWalk ? Math.sin(phase * Math.PI * 4) * 0.01 * moving : breathe * 0.01)
+    + (opts.dashing ? 0.16 : 0) + (opts.hurt ? 0.09 : 0);
+  const cy = y - r * 0.3 - bob;
+  const spriteCy = inWalk && wd
+    ? cy + height / 2 - drawH * (wd.foot - 0.5)
+    : cy;
+  const sway = stepSin * r * 0.035 * moving;
+  const tilt = opts.down
+    ? (flip ? 1 : -1) * 1.25
+    : stepSin * 0.03 * moving
+      + (opts.portrait ? Math.sin(t * 1.3) * 0.02 : Math.sin(facing) * 0.07 * moving)
+      + (opts.dashing ? (flip ? -0.16 : 0.16) : 0)
+      + (opts.hurt ? (flip ? 0.14 : -0.14) : 0);
+  // Deslocamento da cabeça neste quadro (acessório/mutação seguem).
+  const headDx = dirSign * (headFit?.dx ?? 0) * spriteW;
+  const headDy = (headFit?.dy ?? 0) * height;
+  const accBoost = inWalk && wd ? wd.boost : 1;
 
   ctx.save();
   if (opts.down) ctx.globalAlpha = 0.6;
   if (opts.invis) ctx.globalAlpha = 0.34;
-  // Brilho do personagem + sombra dura (encolhe quando o pé levanta).
+  // Brilho do personagem + sombra dura no chão, sob os pés.
   const glow = ctx.createRadialGradient(x, cy, r * 0.4, x, cy, r * 2.3);
   glow.addColorStop(0, `${ch.color}44`);
   glow.addColorStop(1, "rgba(0,0,0,0)");
@@ -2665,19 +2727,20 @@ function drawAmebaSprite(
   ctx.fill();
   ctx.fillStyle = "rgba(4,12,16,0.38)";
   ctx.beginPath();
-  ctx.ellipse(x, y + r * 0.96, r * (0.98 - bob / (r * 5)), r * 0.27, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y + r * 0.96, r * 0.98, r * 0.27, 0, 0, Math.PI * 2);
   ctx.fill();
-  // Poeirinha do passo, alternando o pé.
-  if (moving > 0.45 && !opts.down && !opts.portrait) {
-    const frac = phase % 1;
-    if (frac < 0.4) {
-      const side = Math.floor(phase) % 2 === 0 ? -1 : 1;
-      ctx.fillStyle = `rgba(210,240,225,${0.34 * (1 - frac / 0.4)})`;
+  // Poeirinha quando o pé planta (quadros 1 e 3 do ciclo),
+  // alternando o lado do passo.
+  if (inWalk && moving > 0.3 && !opts.portrait && frame % 2 === 0) {
+    const frac = (phase * WALK_FRAME_COUNT) % 1;
+    if (frac < 0.45) {
+      const side = (frame === 0 ? -1 : 1) * (flip ? -1 : 1);
+      ctx.fillStyle = `rgba(210,240,225,${0.34 * (1 - frac / 0.45)})`;
       for (let i = 0; i < 3; i++) {
         ctx.beginPath();
         ctx.ellipse(
-          x + side * r * 0.55 - dirSign * frac * r * 0.8 + (i - 1) * r * 0.22,
-          y + r * 0.94 - frac * r * 0.24,
+          x + side * r * 0.5 - dirSign * frac * r * 0.7 + (i - 1) * r * 0.22,
+          y + r * 0.94 - frac * r * 0.22,
           r * (0.14 + frac * 0.22), r * (0.07 + frac * 0.1), 0, 0, Math.PI * 2,
         );
         ctx.fill();
@@ -2699,19 +2762,19 @@ function drawAmebaSprite(
   const drawFit = (id: string) => {
     const slot = ACCESSORY_BY_ID.get(id)?.slot ?? "cabeca";
     const f = ACCESSORY_FIT[id] ?? SLOT_FIT[slot] ?? SLOT_FIT.cabeca!;
-    const w = f.w * r * (f.anchor === "costas" ? 1 : fit.headW);
+    const w = f.w * r * (f.anchor === "costas" ? 1 : fit.headW) * accBoost;
     const aspect = spriteAspect(accessorySpriteKey(id));
     const h = w / Math.max(0.2, aspect);
     const dx = dirSign * (f.dx ?? 0) * r;
     const dy = (f.dy ?? 0) * r;
-    let ax = headCx + dx;
+    let ax = headCx + headDx + dx;
     let ay = 0;
-    if (f.anchor === "topo") ay = yAt(fit.top) + dy - h / 2 + r * 0.22;
-    else if (f.anchor === "olhos") ay = yAt(fit.eye) + dy;
-    else if (f.anchor === "boca") ay = yAt(fit.mouth) + dy;
-    else if (f.anchor === "pescoco") ay = yAt(fit.neck) + dy;
-    else if (f.anchor === "flutua") ay = yAt(fit.top) + dy - h / 2 + Math.sin(t * 3.4) * r * 0.05;
-    else { ax = dx; ay = r * 0.1 + dy; }
+    if (f.anchor === "topo") ay = yAt(fit.top) + headDy + dy - h / 2 + r * 0.22;
+    else if (f.anchor === "olhos") ay = yAt(fit.eye) + headDy + dy;
+    else if (f.anchor === "boca") ay = yAt(fit.mouth) + headDy + dy;
+    else if (f.anchor === "pescoco") ay = yAt(fit.neck) + headDy * 0.8 + dy;
+    else if (f.anchor === "flutua") ay = yAt(fit.top) + headDy + dy - h / 2 + Math.sin(t * 3.4) * r * 0.05;
+    else { ax = dx + headDx * 0.5; ay = r * 0.1 + headDy * 0.7 + dy; }
     drawSprite(ctx, accessorySpriteKey(id), ax, ay, h, {
       flip,
       rotation: dirSign * (f.rot ?? 0),
@@ -2744,9 +2807,12 @@ function drawAmebaSprite(
     }
   }
 
+  ctx.save();
+  ctx.translate(headDx * 0.4, headDy * 0.6);
   drawMutationsBehind(ctx, r, t, muts, dirSign < 0, ch.color, fit);
+  ctx.restore();
 
-  const ok = drawSprite(ctx, key, 0, 0, drawH, {
+  const ok = drawSprite(ctx, key, 0, spriteCy - cy, drawH, {
     flip,
     scaleX: squashX,
     scaleY: squashY,
@@ -2760,7 +2826,7 @@ function drawAmebaSprite(
   }
 
   ctx.save();
-  ctx.translate(headCx, 0);
+  ctx.translate(headCx + headDx, headDy);
   drawMutationsFront(ctx, r, t, muts, dirSign < 0, ch.color, fit, height);
   ctx.restore();
 
@@ -7676,6 +7742,8 @@ export function drawScene(
       character: p.strain,
       attacking: p.swipeT > 0 || p.spitT > 0 || p.zapT > 0 || p.dashT > 0,
       moving: Math.min(1, Math.hypot(p.vx, p.vy) / 230),
+      speed: Math.hypot(p.vx, p.vy),
+      entity: p,
     });
     // Name + level
     ctx.save();

@@ -84,7 +84,7 @@ export const ENEMY_SPRITES: Record<string, string> = {
   pavio: "bichos/pavio",
 };
 
-// Quadros de animação (artes/animacao/, gerados por
+// Quadros de animação de bicho/chefão (artes/animacao/, gerados por
 // artes/gerar-animacoes.py a partir do sprite base aprovado):
 // passo-a/passo-b = ciclo de andar, ataque = pose de atacar do bicho.
 // Convenção pelo nome do arquivo base, sem registro manual.
@@ -93,6 +93,16 @@ export const BOSS_NAMES = ["mafioso", "pirata", "rainha", "caos"] as const;
 export type AnimFrame = "passo-a" | "passo-b" | "ataque";
 export const animSpriteKey = (nome: string, frame: AnimFrame) =>
   `animacao/${nome}-${frame}`;
+
+// Ciclo de andar DESENHADO dos personagens jogáveis: 4 quadros por
+// personagem (passo plantado, passagem com joelho levantado, passo
+// oposto, passagem oposta), folhas em artes/fontes/andar-*.webp e
+// recorte/alinhamento em artes/recortar-andar.py. Personagem novo:
+// gerar a folha, rodar o recorte + montar-atlas e o ciclo já funciona
+// por esta convenção de nome.
+export const WALK_FRAME_COUNT = 4;
+export const walkSpriteKey = (nome: string, frame: number) =>
+  `animacao/${nome}-andar-${(frame % WALK_FRAME_COUNT) + 1}`;
 
 export const accessorySpriteKey = (id: string) => `acessorios/${id}`;
 export const powerSpriteKey = (id: string) => `poderes/${id}`;
