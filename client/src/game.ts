@@ -1718,6 +1718,12 @@ export interface Player {
   swipeT: number;
   spitT: number;
   zapT: number;
+  // Instante (state.t) do último ataque de verdade (garra/ácido/
+  // elétrico/ativa). Só desenho: a pose de ataque dura ~0,24s depois
+  // dele. swipeT/spitT/zapT são COOLDOWNS (>0 quase sempre) e usá-los
+  // como "atacando" prendia o boneco na pose estática e escondia o
+  // ciclo de andar dentro da partida.
+  lastAttackT: number;
   speedSurgeT: number;
   announcedSynergies: string[];
   // Teto de roubo de vida: uma reserva que enche só ~0,9% da vida máxima
@@ -2151,6 +2157,7 @@ function makePlayer(
     swipeT: 0,
     spitT: 0,
     zapT: 0,
+    lastAttackT: -10,
     speedSurgeT: 0,
     announcedSynergies: [],
     lifestealPool: 0,
@@ -3705,6 +3712,7 @@ function fireActive(state: GameState, p: Player, id: string) {
   const stats = statsFor(p);
   const has = (s: string) => stats.synergies.some((x) => x.id === s);
   p.activeCds[id] = def.cooldown(lvl) * (id === "cura" && has("coracao") ? 0.85 : 1);
+  p.lastAttackT = state.t;
   if (id === "cura") {
     const heal = p.maxHp * (0.13 + lvl * 0.05);
     p.hp = Math.min(p.maxHp, p.hp + heal);
@@ -4455,6 +4463,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
           (best.slowT > 0 && stats.synergies.some((s) => s.id === "polvo") ? 0.55 : 1) *
           (stats.synergies.some((s) => s.id === "quatrobracos") ? 0.72 : 1);
         p.swipeT = Math.max(0.34, 0.78 - garra * 0.07) * cdMul;
+        p.lastAttackT = state.t;
         const angle = Math.atan2(best.y - p.y, best.x - p.x);
         p.facing = angle;
         state.swipes.push({ x: p.x, y: p.y, angle, range, life: 0.18, color: p.idx === 0 ? "#2ee6a8" : "#38c8ff" });
@@ -4491,6 +4500,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       }
       if (best) {
         p.spitT = Math.max(0.55, 1.15 - acido * 0.12);
+        p.lastAttackT = state.t;
         const a = Math.atan2(best.y - p.y, best.x - p.x);
         state.projs.push({
           x: p.x + Math.cos(a) * stats.radius, y: p.y + Math.sin(a) * stats.radius,
@@ -4523,6 +4533,7 @@ export function step(state: GameState, inputs: Input[], rawDt: number) {
       const anyNear = state.enemies.some((e) => e.hp > 0 && dist2(p.x, p.y, e.x, e.y) < 270 * 270);
       if (anyNear) {
         p.zapT = Math.max(0.95, 1.8 - eletrico * 0.16);
+        p.lastAttackT = state.t;
         zapChain(state, p, p.x, p.y, 2 + eletrico, 9 + eletrico * 6);
       } else {
         p.zapT = 0.2;
@@ -6262,6 +6273,7 @@ export function serialize(state: GameState): string {
         shopCoins: p.shopCoinsRun,
         bonusBans: p.bonusBans,
         bonusRerolls: p.bonusChoiceRerolls,
+        atk: r1(p.lastAttackT),
       },
     ]),
     puddles: state.puddles.map((pud) => [r0(pud.x), r0(pud.y), r0(pud.r), r1(pud.life / pud.maxLife), pud.kind === "fogo" ? 1 : 0]),
@@ -6303,6 +6315,7 @@ interface PlayerExtra {
   shopCoins?: number;
   bonusBans?: number;
   bonusRerolls?: number;
+  atk?: number;
 }
 
 export function deserialize(json: string, into: GameState): GameEvent[] {
@@ -6388,6 +6401,7 @@ export function deserialize(json: string, into: GameState): GameEvent[] {
       p.shopCoinsRun = extra.shopCoins ?? p.shopCoinsRun;
       p.bonusBans = extra.bonusBans ?? p.bonusBans;
       p.bonusChoiceRerolls = extra.bonusRerolls ?? p.bonusChoiceRerolls;
+      p.lastAttackT = extra.atk ?? p.lastAttackT;
     }
     return p;
   });

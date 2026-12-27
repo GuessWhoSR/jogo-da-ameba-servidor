@@ -1229,6 +1229,7 @@ export function drawArena(
     ctx.fill();
     drawAmeba(ctx, p.x, p.y, r, p.facing, p.muts, p.skin, state.t, {
       hurt: p.hurtT > 0,
+      hurtT: p.hurtT,
       accessory: p.accessory,
       character: p.skin % 6,
       moving: Math.min(1, Math.hypot(p.vx, p.vy) / 230),

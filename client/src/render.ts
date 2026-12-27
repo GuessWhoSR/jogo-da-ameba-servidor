@@ -102,6 +102,9 @@ function blobPath(
 
 export interface AmebaOpts {
   hurt?: boolean;
+  // Tempo restante do flash de dano: a pose de apanhar só segura o
+  // começo dele, senão ela também esconde o ciclo de andar.
+  hurtT?: number;
   down?: boolean;
   dashing?: boolean;
   shield?: boolean;
@@ -2627,6 +2630,21 @@ function walkStateFor(key: object, t: number): WalkState {
   return ws;
 }
 
+// Olhos no sprite base (fração da largura/altura), medidos na arte:
+// parado, o boneco pisca de verdade em vez de ficar estátua.
+const CHAR_EYES: { lx: number; rx: number; y: number }[] = [
+  { lx: 0.38, rx: 0.58, y: 0.385 }, // Gronk
+  { lx: 0.36, rx: 0.55, y: 0.335 }, // Brutus
+  { lx: 0.40, rx: 0.57, y: 0.345 }, // Vex
+  { lx: 0.38, rx: 0.56, y: 0.425 }, // Murk
+  { lx: 0.40, rx: 0.60, y: 0.425 }, // Noctis
+  { lx: 0.34, rx: 0.52, y: 0.445 }, // Astra
+];
+// Quanto o corpo acompanha o passo além dos quadros desenhados.
+// Murk/Astra são redondinhos e o pezinho é curto no desenho: o
+// gingado/balanço maior é o que deixa o andar inegável neles.
+const WALK_AMP = [1, 0.9, 1.1, 1.8, 1.15, 1.4];
+
 // Personagem com sprite de verdade + acessórios nos três encaixes +
 // mutações por cima. Andar de verdade: ciclo DESENHADO de 4 quadros
 // (passo plantado, passagem com joelho levantado, passo oposto,
@@ -2667,16 +2685,25 @@ function drawAmebaSprite(
   const speedPx = opts.speed ?? moving * 230;
   if (marching) ws.phase += dt * 1.55;
   else if (moving > 0.06 && !opts.down) {
-    ws.phase += (dt * speedPx) / Math.max(28, r * 3.6);
+    ws.phase += (dt * speedPx) / Math.max(26, r * 3.15);
   }
   const phase = ws.phase;
   const walking = (marching || moving > 0.08) && !opts.down;
   const frame = Math.floor(phase * WALK_FRAME_COUNT) % WALK_FRAME_COUNT;
   const walkKey = walkSpriteKey(nome, frame);
-  const key = opts.hurt ? set.dano
+  // Pose de apanhar só no comecinho do flash; pose de ataque quem
+  // chama já limita a ~0,24s do golpe de verdade. Fora isso, andando
+  // é quadro de andar — nada de pose estática cobrindo a marcha.
+  const hurtPose = Boolean(opts.hurt) && (opts.hurtT === undefined || opts.hurtT > 0.16);
+  // Andando, o ciclo de pernas/braços manda: nem ataque (garra pode
+  // bater a cada ~0,21s com sinergia) nem dano trocam o quadro —
+  // o golpe aparece no arco/efeito e no tranco do corpo, o dano no
+  // flash vermelho. Pose de ataque/dano só com o boneco parado.
+  const key = walking && hasSprite(walkKey) ? walkKey
+    : hurtPose ? set.dano
     : opts.attacking ? set.ataque
-    : walking && hasSprite(walkKey) ? walkKey
     : set.base;
+  const amp = WALK_AMP[charIdx] ?? 1;
   if (!hasSprite(key)) return false;
   const inWalk = key === walkKey;
   const wd = WALK_DRAW[nome];
@@ -2690,23 +2717,24 @@ function drawAmebaSprite(
   const stepSin = Math.sin(phase * Math.PI * 2);
   const breathe = Math.sin(t * 2.2) * (1 - moving);
   const bob = inWalk
-    ? Math.abs(Math.sin(phase * Math.PI * 4)) * r * 0.015 * moving
-    : breathe * r * 0.014;
+    ? Math.abs(Math.sin(phase * Math.PI * 4)) * r * 0.022 * amp * moving
+    : breathe * r * 0.02;
   const squashY = 1
-    + (inWalk ? Math.sin(phase * Math.PI * 4) * 0.012 * moving : breathe * 0.014)
+    + (inWalk ? Math.sin(phase * Math.PI * 4) * 0.018 * amp * moving : breathe * 0.02)
     + (opts.hurt ? -0.07 : 0) + (opts.attacking ? 0.04 : 0);
   const squashX = 1
-    - (inWalk ? Math.sin(phase * Math.PI * 4) * 0.01 * moving : breathe * 0.01)
+    - (inWalk ? Math.sin(phase * Math.PI * 4) * 0.014 * amp * moving : breathe * 0.014)
     + (opts.dashing ? 0.16 : 0) + (opts.hurt ? 0.09 : 0);
   const cy = y - r * 0.3 - bob;
   const spriteCy = inWalk && wd
     ? cy + height / 2 - drawH * (wd.foot - 0.5)
     : cy;
-  const sway = stepSin * r * 0.035 * moving;
+  const sway = stepSin * r * 0.05 * amp * moving;
   const tilt = opts.down
     ? (flip ? 1 : -1) * 1.25
-    : stepSin * 0.03 * moving
-      + (opts.portrait ? Math.sin(t * 1.3) * 0.02 : Math.sin(facing) * 0.07 * moving)
+    : stepSin * 0.045 * amp * moving
+      + (opts.portrait ? Math.sin(t * 1.3) * 0.02
+        : Math.sin(facing) * 0.07 * moving + Math.sin(t * 1.6) * 0.016 * (1 - moving))
       + (opts.dashing ? (flip ? -0.16 : 0.16) : 0)
       + (opts.hurt ? (flip ? 0.14 : -0.14) : 0);
   // Deslocamento da cabeça neste quadro (acessório/mutação seguem).
@@ -2725,17 +2753,18 @@ function drawAmebaSprite(
   ctx.beginPath();
   ctx.arc(x, cy, r * 2.3, 0, Math.PI * 2);
   ctx.fill();
+  const plant = inWalk ? Math.abs(Math.sin(phase * Math.PI * 4)) : 0;
   ctx.fillStyle = "rgba(4,12,16,0.38)";
   ctx.beginPath();
-  ctx.ellipse(x, y + r * 0.96, r * 0.98, r * 0.27, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y + r * 0.96, r * (0.98 - plant * 0.07 * moving), r * 0.27, 0, 0, Math.PI * 2);
   ctx.fill();
   // Poeirinha quando o pé planta (quadros 1 e 3 do ciclo),
   // alternando o lado do passo.
   if (inWalk && moving > 0.3 && !opts.portrait && frame % 2 === 0) {
     const frac = (phase * WALK_FRAME_COUNT) % 1;
-    if (frac < 0.45) {
+    if (frac < 0.6) {
       const side = (frame === 0 ? -1 : 1) * (flip ? -1 : 1);
-      ctx.fillStyle = `rgba(210,240,225,${0.34 * (1 - frac / 0.45)})`;
+      ctx.fillStyle = `rgba(210,240,225,${0.42 * (1 - frac / 0.6)})`;
       for (let i = 0; i < 3; i++) {
         ctx.beginPath();
         ctx.ellipse(
@@ -2830,8 +2859,34 @@ function drawAmebaSprite(
   drawMutationsFront(ctx, r, t, muts, dirSign < 0, ch.color, fit, height);
   ctx.restore();
 
+  // Piscar: parado (ou no retrato) o olho fecha rapidinho a cada
+  // poucos segundos. Andando, quem dá vida é o ciclo desenhado.
+  const rosto0 = bySlot("rosto");
+  if (key === set.base && !rosto0 && !opts.down && !opts.hurt && !opts.attacking) {
+    const eyes = CHAR_EYES[charIdx];
+    const period = 3.4 + charIdx * 0.37;
+    const bt = (t + charIdx * 1.7) % period;
+    const closed = bt < 0.16 ? Math.sin((bt / 0.16) * Math.PI) : 0;
+    if (eyes && closed > 0.04) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(8,18,22,${0.88 * closed})`;
+      ctx.lineWidth = Math.max(1.8, height * 0.024);
+      ctx.lineCap = "round";
+      const ey = (eyes.y - 0.5) * height * squashY;
+      const len = spriteW * 0.085;
+      for (const frac of [eyes.lx, eyes.rx]) {
+        const ex = (flip ? 0.5 - frac : frac - 0.5) * spriteW;
+        ctx.beginPath();
+        ctx.moveTo(ex - len / 2, ey - len * 0.08);
+        ctx.quadraticCurveTo(ex, ey + len * 0.16, ex + len / 2, ey - len * 0.08);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
   // Rosto e cabeça por cima, encaixados nas medidas do personagem.
-  const rosto = bySlot("rosto");
+  const rosto = rosto0;
   if (rosto) drawFit(rosto);
   const cabeca = bySlot("cabeca");
   if (cabeca) drawFit(cabeca);
@@ -7733,6 +7788,7 @@ export function drawScene(
     ctx.restore();
     drawAmeba(ctx, p.x, p.y, stats.radius, p.facing, { ...p.muts, ...p.actives }, p.skin, t, {
       hurt: p.hurtT > 0,
+      hurtT: p.hurtT,
       down: p.down,
       dashing: p.dashT > 0,
       shield: p.shieldT > 0,
@@ -7740,7 +7796,12 @@ export function drawScene(
       buff: p.buffT > 0,
       accessory: p.accessory,
       character: p.strain,
-      attacking: p.swipeT > 0 || p.spitT > 0 || p.zapT > 0 || p.dashT > 0,
+      // Pose de ataque só nos ~0,24s depois do golpe de verdade.
+      // swipeT/spitT/zapT são cooldowns (>0 quase sempre): usá-los
+      // aqui prendia o boneco na pose estática de ataque e o ciclo
+      // de andar nunca aparecia dentro da partida. Dash também não
+      // entra: impulsionar é andar bem rápido, perna mexendo.
+      attacking: t - p.lastAttackT >= 0 && t - p.lastAttackT < 0.24,
       moving: Math.min(1, Math.hypot(p.vx, p.vy) / 230),
       speed: Math.hypot(p.vx, p.vy),
       entity: p,
