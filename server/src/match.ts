@@ -35,7 +35,6 @@ import {
   STRAINS,
   TOTAL_WAVES,
   applyChoice,
-  applyHuntAction,
   banPower,
   buyPassive,
   chooseEvent,
@@ -100,7 +99,6 @@ interface Seqs {
   ban: number;
   event: number;
   signal: number;
-  hunt: number;
 }
 
 interface MatchPlayer {
@@ -290,7 +288,7 @@ function parseStringList(json: unknown): string[] {
 function freshSeqs(keepInput = 0): Seqs {
   return {
     input: keepInput, choice: 0, active: 0, buy: 0, sell: 0, reroll: 0,
-    ready: 0, choiceReroll: 0, ban: 0, event: 0, signal: 0, hunt: 0,
+    ready: 0, choiceReroll: 0, ban: 0, event: 0, signal: 0,
   };
 }
 
@@ -888,16 +886,6 @@ export class MatchServer {
           seq: raw.signalSeq,
         };
       }
-    }
-    if (
-      typeof raw.huntKind === "string" &&
-      raw.huntKind.length <= 40 &&
-      (raw.huntMode === "marcar" || raw.huntMode === "fome" || raw.huntMode === "banir") &&
-      typeof raw.huntSeq === "number" &&
-      raw.huntSeq > player.seqs.hunt
-    ) {
-      player.seqs.hunt = raw.huntSeq;
-      applyHuntAction(state, idx, raw.huntKind, raw.huntMode);
     }
     if (typeof raw.readySeq === "number" && raw.readySeq > player.seqs.ready) {
       player.seqs.ready = raw.readySeq;
